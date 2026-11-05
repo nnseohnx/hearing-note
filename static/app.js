@@ -62,14 +62,16 @@
   });
 
   // 업로드 중 안내
-  var form = document.getElementById("upload");
+  var form = document.getElementById("upload") || (document.getElementById("submit") && document.getElementById("submit").form);
   if (form) form.addEventListener("submit", function () {
     var st = document.getElementById("status"), btn = document.getElementById("submit");
-    if (st) st.textContent = "변환 중입니다. 그래프가 많으면 1~2분 걸릴 수 있습니다. 끝나면 결과 화면으로 이동합니다.";
-    if (btn) { btn.setAttribute("aria-disabled", "true"); btn.textContent = "변환 중…"; }
+    if (st) st.textContent = "처리 중입니다. 그래프가 많으면 1~2분 걸릴 수 있습니다. 끝나면 결과 화면으로 이동합니다.";
+    if (btn) { btn.setAttribute("aria-disabled", "true"); btn.textContent = "처리 중…"; }
   });
 
   // 결과 화면: 첫 제목으로 초점 이동 (스크린리더가 바로 결과를 읽기 시작)
   var h1 = document.querySelector("main h1");
-  if (h1 && document.querySelector(".toc")) { h1.setAttribute("tabindex", "-1"); h1.focus(); }
+  var aiH = document.getElementById("ai-h");
+  if (aiH) aiH.focus();
+  else if (h1 && document.querySelector(".toc")) { h1.setAttribute("tabindex", "-1"); h1.focus(); }
 })();

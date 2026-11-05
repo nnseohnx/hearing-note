@@ -60,3 +60,30 @@ def test_ai_path_with_fake_response(monkeypatch):
     monkeypatch.setattr(fd, "_ask_gemini", lambda png, prompt: fake)
     d = fd.describe(b"", {"lecture": "", "cur": "", "prev": "", "next": ""}, ["412"], "")
     assert d["kind"] == "막대그래프" and d["data"][1] == ["버블", "412"]
+
+
+def test_aihub_score():
+    from hearing_note import aihub
+    item = {"numbers": ["49,012", "27,019"], "description": "남성 49,012건", "title": "2020년 규모",
+            "kind": "원그래프", "folder": "원형"}
+    s = aihub.score("원형 그래프. 남성 49012건, 여성 27,019건, 2020년, 합계 99", item)
+    assert s["value_recall"] == 1.0 and s["kind_ok"] and s["extra_numbers"] == ["99"]
+
+
+def test_dataset_pages(monkeypatch):
+    """데이터가 있을 때만 시범 화면을 확인한다."""
+    import pytest
+    from hearing_note import aihub
+    if not aihub.load():
+        pytest.skip("AI Hub 데이터 없음")
+    import app as webapp
+    import hearing_note.figure_describe as fd
+    c = webapp.app.test_client()
+    assert c.get("/dataset").status_code == 200
+    it = aihub.load()[0]
+    assert c.get(f"/dataset/{it['id']}").status_code == 200
+    assert c.get(f"/dataset/image/{it['id']}").status_code == 200
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_gemini", lambda png, prompt: '{"summary":"테스트","detail":"%s","data":[]}' % " ".join(it["numbers"]))
+    html = c.post(f"/dataset/{it['id']}").get_data(as_text=True)
+    assert "100%" in html

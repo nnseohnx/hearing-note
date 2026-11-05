@@ -65,5 +65,47 @@ def download(job):
     return send_file(path, as_attachment=True, download_name="들리는강의노트_결과.html")
 
 
+# ---------------- AI Hub 차트 데이터 시범 ----------------
+from hearing_note import aihub                                   # noqa: E402
+from hearing_note.figure_describe import describe, _provider    # noqa: E402
+
+
+@app.get("/dataset")
+def dataset():
+    items = aihub.load()
+    groups = {}
+    for it in items:
+        groups.setdefault(it["kind"], []).append(it)
+    return render_template("dataset.html", groups=groups, total=len(items), provider=provider_name())
+
+
+@app.get("/dataset/image/<cid>")
+def dataset_image(cid):
+    it = aihub.get(cid)
+    if not it:
+        abort(404)
+    return send_file(it["img"])
+
+
+@app.route("/dataset/<cid>", methods=["GET", "POST"])
+def dataset_item(cid):
+    it = aihub.get(cid)
+    if not it:
+        abort(404)
+    ai, sc = None, None
+    if request.method == "POST":
+        if _provider() is None:
+            ai = {"error": "AI 키가 설정되지 않아 설명을 만들 수 없습니다. README의 'AI 그래프 설명 켜기'를 참고하세요."}
+        else:
+            ctx = {"lecture": "(그래프만 보고 설명)", "cur": "(없음)", "prev": "(없음)", "next": "(없음)"}
+            ai = describe(aihub.png_bytes(it["img"]), ctx, [], "")
+            sc = aihub.score(f"{ai.get('summary', '')} {ai.get('detail', '')} {ai.get('data', '')}", it)
+    items = aihub.load()
+    idx = next(i for i, x in enumerate(items) if x["id"] == cid)
+    nav = {"prev": items[idx - 1]["id"] if idx > 0 else None,
+           "next": items[idx + 1]["id"] if idx + 1 < len(items) else None}
+    return render_template("dataset_item.html", it=it, ai=ai, sc=sc, nav=nav, provider=provider_name())
+
+
 if __name__ == "__main__":
     app.run(debug=True, port=int(os.getenv("PORT", 5000)))
