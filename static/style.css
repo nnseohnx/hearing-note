@@ -1,0 +1,91 @@
+/* 들리는 강의노트 - 화면 스타일  [담당: 남서현]
+   원칙: 큰 글자, 넉넉한 줄 간격, 명도 대비 4.5:1 이상, 키보드 초점이 잘 보이게 */
+:root {
+  --bg: #ffffff; --fg: #1a1a1a; --muted: #4a4a4a; --line: #8a8a8a;
+  --accent: #0b4fb3; --accent-fg: #ffffff; --soft: #eef3fb;
+  --warn-bg: #fff4d6; --warn-fg: #5c3b00; --focus: #ffbf00;
+  --scale: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121212; --fg: #f0f0f0; --muted: #c8c8c8; --line: #8a8a8a;
+    --accent: #8ab4ff; --accent-fg: #0b0b0b; --soft: #1e2633;
+    --warn-bg: #3a2c00; --warn-fg: #ffe08a;
+  }
+}
+/* 고대비: 검은 바탕에 노란 글자 (저시력 사용자가 많이 쓰는 조합) */
+:root[data-contrast="high"] {
+  --bg: #000000; --fg: #ffff00; --muted: #ffff00; --line: #ffffff;
+  --accent: #00ffff; --accent-fg: #000000; --soft: #000000;
+  --warn-bg: #000000; --warn-fg: #ffffff; --focus: #ff00ff;
+}
+@media (prefers-contrast: more) {
+  :root:not([data-contrast="normal"]) { --muted: var(--fg); --line: var(--fg); }
+}
+
+* { box-sizing: border-box; }
+html { font-size: calc(112.5% * var(--scale)); }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  line-height: 1.75; word-break: keep-all;
+}
+main { max-width: 52rem; margin: 0 auto; padding: 1rem 16px 4rem; }
+main:focus { outline: none; }
+h1 { font-size: 1.7rem; line-height: 1.35; margin: 1rem 0 .5rem; }
+h2 { font-size: 1.35rem; margin: 2.5rem 0 .75rem; border-bottom: 2px solid var(--line); padding-bottom: .25rem; }
+h3 { font-size: 1.15rem; margin: 0 0 .5rem; }
+.lead { font-size: 1.05rem; color: var(--muted); }
+a { color: var(--accent); text-underline-offset: 3px; }
+kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 .3em; font-family: inherit; }
+
+/* 키보드 초점: 두껍고 눈에 띄게 */
+:focus-visible { outline: 4px solid var(--focus); outline-offset: 2px; }
+
+.skip { position: absolute; left: -999px; top: 0; background: var(--accent); color: var(--accent-fg); padding: .75rem 1rem; z-index: 10; }
+.skip:focus { left: 8px; top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.topbar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between;
+  padding: .5rem 16px; border-bottom: 2px solid var(--line); }
+.brand { margin: 0; font-weight: 700; }
+.settings { display: flex; flex-wrap: wrap; gap: .5rem; }
+.group { display: flex; gap: .25rem; }
+
+button, .primary, input[type=file]::file-selector-button {
+  font: inherit; min-height: 44px; padding: .4rem .9rem; border-radius: 8px; cursor: pointer;
+  border: 2px solid var(--fg); background: var(--bg); color: var(--fg);
+}
+button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.primary { display: inline-block; background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+  text-decoration: none; font-weight: 700; }
+
+.field { margin: 1.25rem 0; }
+label { display: block; font-weight: 700; margin-bottom: .25rem; }
+input[type=text], input[type=file] { font: inherit; width: 100%; min-height: 44px; padding: .4rem .6rem;
+  border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+.help { color: var(--muted); font-size: .95rem; margin: .25rem 0; }
+.status { font-weight: 700; }
+.error, .warn { background: var(--warn-bg); color: var(--warn-fg); border-left: 6px solid var(--warn-fg); padding: .6rem .9rem; }
+.note { color: var(--muted); font-style: italic; }
+.actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+
+.toc ol { padding-left: 1.5rem; }
+.item { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; margin: 1rem 0; }
+.say { font-size: 1.05rem; }
+
+.table-wrap { overflow-x: auto; margin: .75rem 0; }
+table { border-collapse: collapse; min-width: 50%; background: var(--bg); }
+caption { text-align: left; font-weight: 700; padding: .25rem 0; }
+th, td { border: 1px solid var(--line); padding: .35rem .7rem; text-align: left; vertical-align: top; }
+thead th { background: var(--soft); }
+
+details { margin: .5rem 0; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.img-box img { max-width: 100%; height: auto; background: #fff; border: 1px solid var(--line); }
+.report { font-size: .95rem; margin: .5rem 0 0; }
+
+@media (forced-colors: active) {
+  button[aria-pressed="true"] { border-width: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
