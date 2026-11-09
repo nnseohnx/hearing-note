@@ -1,13 +1,17 @@
-"""PDF에서 페이지별 글, 표, 그림(그래프)을 뽑아낸다.  [담당: 임유정]
+r"""PDF에서 페이지별 글, 표, 그림(그래프), 수식을 뽑아낸다.  [담당: 임유정]
 
 그래프는 두 종류가 있다.
   1) 이미지로 붙여 넣은 그래프  → page.get_images()
   2) 선과 도형으로 그린 그래프(엑셀·파워포인트 차트 등) → page.cluster_drawings()
 두 경우 모두 그 영역을 PNG로 잘라서 AI에게 보내고, 영역 안의 글자(축 이름·숫자)도 함께 뽑는다.
+
+수식은 '글자로 뽑히는 수식'만 찾는다. ($\frac{a}{b}$ 같은 LaTeX, x² + y² = z² 같은 줄)
+작게 위로 올라간 글자(위첨자)는 ^{ } 로 감싸서 x2 가 아니라 x^{2} 로 읽히게 한다.
 """
 from dataclasses import dataclass, field
 import re
 import pymupdf
+from .math_describe import find_formulas
 
 MIN_SIZE = 80          # 이보다 작은 그림(아이콘·로고)은 장식으로 보고 건너뜀 (pt 단위)
 CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s*\d+", re.I)
@@ -29,12 +33,20 @@ class Figure:
 
 
 @dataclass
+class Formula:
+    latex: str         # 찾은 수식 원문 (LaTeX 또는 x² 같은 글자)
+    source: str        # 수식이 들어 있던 줄 전체
+    bbox: tuple = ()
+
+
+@dataclass
 class Page:
     number: int
     title: str
     text: str
     tables: list[Table] = field(default_factory=list)
     figures: list[Figure] = field(default_factory=list)
+    formulas: list[Formula] = field(default_factory=list)
 
 
 def _caption_near(page, rect) -> str:
@@ -74,6 +86,36 @@ def _cell_text(page, cell) -> str:
 
 def _render(page, rect) -> bytes:
     return page.get_pixmap(clip=rect, dpi=150).tobytes("png")
+
+
+def _lines_with_scripts(page) -> list[tuple[str, pymupdf.Rect]]:
+    """페이지의 글을 줄 단위로 읽는다. 위첨자 글자는 ^{ } 로 감싼다. (x2 → x^{2})"""
+    out = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            parts = []
+            for span in line["spans"]:
+                t = span["text"]
+                if span["flags"] & 1 and t.strip():   # 1번 비트 = 위첨자
+                    t = "^{" + t.strip() + "}"
+                parts.append(t)
+            text = "".join(parts).strip()
+            if text:
+                out.append((text, pymupdf.Rect(line["bbox"])))
+    return out
+
+
+def _formulas(page, skip_rects) -> list[Formula]:
+    """표·그림 영역 밖의 줄에서 수식을 찾는다."""
+    found, seen = [], set()
+    for text, rect in _lines_with_scripts(page):
+        if any(_overlaps(rect, r, 0.3) for r in skip_rects):
+            continue
+        for latex in find_formulas(text):
+            if latex not in seen:
+                seen.add(latex)
+                found.append(Formula(latex=latex, source=text, bbox=tuple(rect)))
+    return found
 
 
 def _overlaps(a, b, ratio=0.5) -> bool:
@@ -135,5 +177,8 @@ def extract(pdf_path: str) -> list[Page]:
             p.figures.append(Figure(png=_render(page, pad), bbox=tuple(rect), kind=kind,
                                     inner_text=_inner_text(page, pad),
                                     caption=_caption_near(page, rect)))
+
+        # ---- 수식 (표·그림 안의 글자는 제외) ----
+        p.formulas = _formulas(page, table_rects + [k[0] for k in kept])
         pages.append(p)
     return pages
