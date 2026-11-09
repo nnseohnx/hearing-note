@@ -85,6 +85,7 @@ static/style.css, app.js    고대비·글자 크기·읽어주기              
 hearing_note/
   pdf_extract.py            PDF에서 표·그림·글자 뽑기                    임유정
   table_describe.py         표 요약·문장 만들기 (AI 없음)                임유정
+  math_describe.py          수식 → 한국어 읽기 + MathML (AI 없음)        임유정
   figure_describe.py        그래프 설명 (Claude / Gemini / 기본 안내)    송은아
   verify.py                 원본에 없는 숫자 "확인 필요"                 송은아
   pipeline.py               전체 연결                                    송은아
@@ -98,6 +99,7 @@ samples/                    예시 PDF
 - [ ] (은아) API 키를 연결하고, 실제 강의 그래프 20개로 설명 프롬프트 다듬기
 - [ ] (은아) 맥락을 넣은 설명과 안 넣은 설명 비교 실험
 - [ ] (유정) 실제 강의 PDF로 표·그래프 인식률 확인, 놓친 경우 규칙 보완
-- [ ] (유정) 수식(MathML + 한국어 읽기) 추가
+- [x] (유정) 수식(MathML + 한국어 읽기) 1차 추가: `hearing_note/math_describe.py`
+- [ ] (유정) 수식 읽기 테스트 100건 채우기, 규칙에 없는 기호는 LLM 보완, 실제 강의 PDF로 수식 인식 확인
 - [ ] (서현) NVDA·센스리더로 결과 화면 실제 테스트 → 불편한 점 기록하고 고치기
 - [ ] (서현) 시각장애 학생 또는 장애학생지원센터 피드백 받기

@@ -82,6 +82,9 @@ thead th { background: var(--soft); }
 
 details { margin: .5rem 0; }
 summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+/* 수식: 긴 수식은 가로 스크롤, 원문의 \ 가 ₩ 로 보이지 않게 영문 고정폭 글꼴 */
+.math { overflow-x: auto; overflow-y: hidden; font-size: 1.25rem; padding: .5rem 0; }
+code { font-family: Consolas, "Courier New", monospace; overflow-wrap: anywhere; }
 .img-box img { max-width: 100%; height: auto; background: #fff; border: 1px solid var(--line); }
 .report { font-size: .95rem; margin: .5rem 0 0; }
 
