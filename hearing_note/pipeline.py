@@ -1,9 +1,10 @@
-"""전체 연결: PDF → 표·그림 설명이 담긴 결과 데이터.  [담당: 송은아]"""
+"""전체 연결: PDF → 표·그림·수식 설명이 담긴 결과 데이터.  [담당: 송은아]"""
 import base64
 import re
 from .pdf_extract import extract
 from .table_describe import summarize
 from .figure_describe import describe
+from .math_describe import describe as describe_math
 from .verify import unsupported_numbers
 
 
@@ -14,7 +15,7 @@ def _ctx(pages, i, lecture):
 
 def run(pdf_path: str, lecture: str) -> dict:
     pages = extract(pdf_path)
-    out_pages, n_tab, n_fig = [], 0, 0
+    out_pages, n_tab, n_fig, n_math = [], 0, 0, 0
     for i, p in enumerate(pages):
         tables = []
         for t in p.tables:
@@ -36,8 +37,14 @@ def run(pdf_path: str, lecture: str) -> dict:
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
                             "img": "data:image/png;base64," + base64.b64encode(f.png).decode(), **d})
 
-        if tables or figures:
-            out_pages.append({"number": p.number, "title": p.title, "tables": tables, "figures": figures})
+        formulas = []
+        for m in p.formulas:
+            n_math += 1
+            formulas.append({"no": n_math, "source": m.source, **describe_math(m.latex)})
+
+        if tables or figures or formulas:
+            out_pages.append({"number": p.number, "title": p.title, "tables": tables,
+                              "figures": figures, "formulas": formulas})
 
     return {"lecture": lecture, "pages": out_pages, "n_tables": n_tab, "n_figures": n_fig,
-            "n_pages": len(pages)}
+            "n_formulas": n_math, "n_pages": len(pages)}
