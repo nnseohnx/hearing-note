@@ -3,7 +3,7 @@
 강의자료 PDF 속 **표와 그래프를 말로 바꿔 주는 웹 서비스**입니다.
 시각장애 학생이 평소 쓰는 스크린리더(NVDA, 센스리더, VoiceOver)로 바로 탐색할 수 있게 만들었습니다.
 
-팀: 너의 목소리가 보이조 (송은아, 임유정, 남서현)
+팀: 너의 목소리가 보이조
 
 ---
 
@@ -76,30 +76,30 @@ python app.py
 
 ---
 
-## 폴더 구조와 담당
+## 폴더 구조
 
 ```
-app.py                      웹 서버 (업로드 → 변환 → 결과 / 다운로드)      남서현
-templates/                  화면 HTML (base, index, result)              남서현
-static/style.css, app.js    고대비·글자 크기·읽어주기                    남서현
+app.py                      웹 서버 (업로드 → 변환 → 결과 / 다운로드)
+templates/                  화면 HTML (base, index, result, dataset)
+static/style.css, app.js    고대비·글자 크기·읽어주기
 hearing_note/
-  pdf_extract.py            PDF에서 표·그림·글자 뽑기                    임유정
-  table_describe.py         표 요약·문장 만들기 (AI 없음)                임유정
-  math_describe.py          수식 → 한국어 읽기 + MathML (AI 없음)        임유정
-  figure_describe.py        그래프 설명 (Claude / Gemini / 기본 안내)    송은아
-  verify.py                 원본에 없는 숫자 "확인 필요"                 송은아
-  pipeline.py               전체 연결                                    송은아
-tests/                      자동 테스트                                  전원
-docs/PROJECT_PLAN.md        수행 계획 (계획서 + WBS 정리)                전원
+  pdf_extract.py            PDF에서 표·그림·글자 뽑기
+  table_describe.py         표 요약·문장 만들기 (AI 없음)
+  math_describe.py          수식 → 한국어 읽기 + MathML (AI 없음)
+  figure_describe.py        그래프 설명 (Claude / Gemini / 기본 안내)
+  verify.py                 원본에 없는 숫자 "확인 필요"
+  pipeline.py               전체 연결
+  aihub.py                  AI Hub 차트 데이터 읽기·채점 (/dataset 시범 화면)
+scripts/                    테스트셋·AI Hub 일괄 평가
+data/                       테스트 강의자료·정답표·평가 결과 (data/README.md 참고)
+docs/                       수행 계획, 주차별 체크리스트
+tests/                      자동 테스트
 samples/                    예시 PDF
 ```
 
-## 다음에 할 일
+## 할 일과 일정
 
-- [ ] (은아) API 키를 연결하고, 실제 강의 그래프 20개로 설명 프롬프트 다듬기
-- [ ] (은아) 맥락을 넣은 설명과 안 넣은 설명 비교 실험
-- [ ] (유정) 실제 강의 PDF로 표·그래프 인식률 확인, 놓친 경우 규칙 보완
-- [x] (유정) 수식(MathML + 한국어 읽기) 1차 추가: `hearing_note/math_describe.py`
-- [ ] (유정) 수식 읽기 테스트 100건 채우기, 규칙에 없는 기호는 LLM 보완, 실제 강의 PDF로 수식 인식 확인
-- [ ] (서현) NVDA·센스리더로 결과 화면 실제 테스트 → 불편한 점 기록하고 고치기
-- [ ] (서현) 시각장애 학생 또는 장애학생지원센터 피드백 받기
+주차별 체크리스트는 [`docs/`](docs/) 폴더에 있습니다.
+
+- [1주차 체크리스트 (11/5 ~ 11/11)](docs/1주차_체크리스트.md)
+- [프로젝트 수행 계획](docs/PROJECT_PLAN.md)

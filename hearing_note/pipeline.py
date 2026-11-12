@@ -1,4 +1,4 @@
-"""전체 연결: PDF → 표·그림·수식 설명이 담긴 결과 데이터.  [담당: 송은아]"""
+"""전체 연결: PDF → 표·그림·수식 설명이 담긴 결과 데이터."""
 import base64
 import re
 from .pdf_extract import extract
