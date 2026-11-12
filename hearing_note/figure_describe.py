@@ -44,19 +44,28 @@ def provider_name() -> str:
     return {"claude": "Claude", "gemini": "Gemini", None: "AI 없음(기본 안내)"}[_provider()]
 
 
+def _first_text_block(content_blocks: list[dict]) -> str:
+    """Claude 응답 content 는 블록 배열인데, 모델이 '생각(thinking)'을 먼저 보내면
+    content[0]이 text가 아닐 수 있다. 그래서 type == "text" 인 첫 블록을 찾아서 쓴다."""
+    for block in content_blocks:
+        if block.get("type") == "text":
+            return block["text"]
+    raise ValueError("Claude 응답에 text 블록이 없습니다.")
+
+
 def _ask_claude(png: bytes, prompt: str) -> str:
     r = requests.post(
         "https://api.anthropic.com/v1/messages",
         headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01",
                  "content-type": "application/json"},
-        json={"model": os.getenv("CLAUDE_MODEL", "claude-sonnet-4-5"), "max_tokens": 1200,
+        json={"model": os.getenv("CLAUDE_MODEL", "claude-sonnet-5"), "max_tokens": 1200,
               "messages": [{"role": "user", "content": [
                   {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                "data": base64.b64encode(png).decode()}},
                   {"type": "text", "text": prompt}]}]},
         timeout=90)
     r.raise_for_status()
-    return r.json()["content"][0]["text"]
+    return _first_text_block(r.json()["content"])
 
 
 def _ask_gemini(png: bytes, prompt: str) -> str:

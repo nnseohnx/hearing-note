@@ -50,6 +50,16 @@ def test_web(monkeypatch):
     assert 'scope="col"' in html
 
 
+def test_ask_claude_skips_leading_thinking_block():
+    """확장 사고(thinking)를 쓰는 Claude 모델은 content[0]이 text가 아닌 thinking일 수 있다."""
+    from hearing_note.figure_describe import _first_text_block
+    content = [
+        {"type": "thinking", "thinking": "", "signature": "abc"},
+        {"type": "text", "text": '{"summary": "ok"}'},
+    ]
+    assert _first_text_block(content) == '{"summary": "ok"}'
+
+
 def test_ai_path_with_fake_response(monkeypatch):
     """API 키가 있을 때의 흐름을 가짜 응답으로 확인 (실제 요금 없음)."""
     import hearing_note.figure_describe as fd
