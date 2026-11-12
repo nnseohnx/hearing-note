@@ -93,8 +93,10 @@ hearing_note/
 scripts/                    테스트셋·AI Hub 일괄 평가
 data/                       테스트 강의자료·정답표·평가 결과 (data/README.md 참고)
 docs/                       수행 계획, 주차별 체크리스트
-tests/                      자동 테스트
+tests/                      자동 테스트 (Flask 쪽)
 samples/                    예시 PDF (강의예시/: 연습용 강의자료 20장 + 정답 목록표)
+core/                       같은 로직(hearing_note/)을 API로도 쓸 수 있게 한 FastAPI 서버
+                            (core/README.md, 테스트는 core/tests/)
 ```
 
 ## 할 일과 일정

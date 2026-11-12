@@ -1,2 +1,6 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# core/ 는 축이 분리된 별도 모듈(자체 pyproject.toml·pythonpath 있음)이라 여기서는 포함하지 않는다.
+# core/app/ 패키지 이름이 저장소 맨 위의 app.py 와 이름이 겹쳐서, 같이 모으면 가져오기 오류가 난다.
+# Core 테스트는 core/README.md 대로 "cd core && pytest" 로 따로 돌린다.
+testpaths = ["tests"]

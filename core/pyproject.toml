@@ -1,0 +1,31 @@
+[project]
+name = "hearing-note-core"
+version = "1.0.0"
+description = "들리는 강의노트 Core 모듈 — PDF 분석·그림/표/수식 설명 API (hearing_note/ 재사용)"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "fastapi>=0.115.0",
+  "pydantic>=2.10.0",
+  "uvicorn>=0.34.0",
+  "python-multipart>=0.0.9",
+  "python-dotenv>=1.0.0",
+  "requests>=2.31",
+  "pymupdf>=1.24",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# "." 는 core/ 자체(app 패키지), ".." 는 저장소 맨 위(hearing_note 패키지 재사용)
+pythonpath = [".", ".."]
+
+[build-system]
+requires = ["poetry-core>=1.9.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+package-mode = false
