@@ -1,6 +1,6 @@
 """AI Hub 「차트 이미지-텍스트 쌍 데이터」 읽기 + AI 설명 채점.
 
-데이터 위치(둘 중 아무 곳이나): 저장소 맨 위 폴더, 또는 data/aihub/
+데이터 위치(셋 중 아무 곳이나): data/charts/, data/aihub/, 또는 저장소 맨 위 폴더
   목록.csv, 선형/, 원형/, 가로 막대형_일반 가로 막대형/, 세로 막대형_일반 세로 막대형/
 각 차트는 C_Source_*.jpg(그림) + C_Label_*.json(정답: 제목, 축, 값, 설명문, 요약문) 한 쌍이다.
 """
@@ -8,7 +8,7 @@ import csv, json, pathlib, re
 from functools import lru_cache
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CANDIDATES = [ROOT / "data" / "aihub", ROOT]
+CANDIDATES = [ROOT / "data" / "charts", ROOT / "data" / "aihub", ROOT]
 TYPE_NAMES = {"선형": "꺾은선그래프", "원형": "원그래프",
               "가로 막대형_일반 가로 막대형": "가로 막대그래프", "세로 막대형_일반 세로 막대형": "세로 막대그래프"}
 NUM = re.compile(r"\d+(?:[.,]\d+)*")

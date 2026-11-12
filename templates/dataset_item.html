@@ -47,7 +47,10 @@
   <article class="item" aria-labelledby="ai-h">
     <h3 id="ai-h" tabindex="-1">AI 요약: {{ ai.summary }}</h3>
     {% if ai.note %}<p class="note">{{ ai.note }}</p>{% endif %}
-    <p class="say">{{ ai.detail }}</p>
+    <details class="detail-box">
+      <summary>AI 상세 설명 보기</summary>
+      <p class="say">{{ ai.detail }}</p>
+    </details>
     {% if ai.data and ai.data|length > 1 %}
     <div class="table-wrap" tabindex="0" role="region" aria-label="AI가 읽은 값 표">
     <table>
