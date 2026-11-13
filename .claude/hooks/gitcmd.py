@@ -168,39 +168,9 @@ def commit_dir(cmd):
     return ""
 
 
-GH_ASK = {"pr create": "PR 열기", "pr merge": "PR 병합", "pr close": "PR 닫기", "pr ready": "PR 검토 요청",
-          "repo delete": "저장소 삭제", "release create": "릴리스 만들기"}
-
-
-def needs_ok(cmd):
-    """사람의 확인이 필요한 명령(커밋 · 푸시 · 병합 · 리베이스 · 브랜치 삭제 · PR)이면 무엇인지, 아니면 "" (confirm-git-actions.sh)"""
-    found = []
-    for c in calls(cmd):
-        sub, args = c["sub"], c["args"]
-        if c["tool"] == "gh":
-            if sub in GH_ASK:
-                found.append(GH_ASK[sub])
-            continue
-        if sub == "commit":
-            found.append("커밋")
-        elif sub == "push":
-            found.append("푸시(GitHub에 올리기)")
-        elif sub == "merge" and not any(a in ("--abort", "--quit") for a in args):
-            found.append("병합")
-        elif sub == "rebase" and not any(a in ("--abort", "--quit") for a in args):
-            found.append("리베이스")
-        elif sub == "pull":
-            found.append("pull(받아서 합치기)")
-        elif sub == "branch" and (has_short(args, "d", "--delete") or has_short(args, "D", "--delete")):
-            found.append("브랜치 삭제")
-        elif sub == "tag" and args and not any(a in ("-l", "--list") for a in args):
-            found.append("태그 만들기·지우기")
-    return ", ".join(dict.fromkeys(found))
-
-
 if __name__ == "__main__":
     import sys
-    MODES = {"danger": danger, "commit-dir": commit_dir, "ask": needs_ok}
+    MODES = {"danger": danger, "commit-dir": commit_dir}
     out = MODES[sys.argv[1]](sys.argv[2] if len(sys.argv) > 2 else "")
     if out:
         print(out)
