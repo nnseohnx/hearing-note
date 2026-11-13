@@ -57,15 +57,18 @@ export default tseslint.config(
           message: "서버 요청은 src/api/ 안의 함수(axios)로만 합니다.",
         },
       ],
+      // 주소 모양(http://, https://, ws://, wss://)으로 시작하는 글자만 본다. / 는 "/" 다(선택자 안에서는 / 를 그대로 쓸 수 없다).
+      // 링크(<a href="https://…">)와 SVG 이름공간(xmlns="http://www.w3.org/2000/svg")은 서버 요청이 아니므로 뺀다.
       "no-restricted-syntax": [
         "error",
         {
-          selector: "Literal[value=/^(https?|wss?):/i]",
+          selector:
+            "Literal[value=/^(https?|wss?):\\u002f\\u002f/i]:not(JSXAttribute[name.name=/^(href|xmlns)$/] > Literal)",
           message:
             "화면 코드에 서버 주소를 직접 쓰지 않습니다. 요청은 상대 주소 \"/api...\"로 Backend에만 보냅니다(Core를 직접 부르지 않기).",
         },
         {
-          selector: "TemplateElement[value.raw=/^(https?|wss?):/i]",
+          selector: "TemplateElement[value.raw=/^(https?|wss?):\\u002f\\u002f/i]",
           message:
             "화면 코드에 서버 주소를 직접 쓰지 않습니다. 요청은 상대 주소 \"/api...\"로 Backend에만 보냅니다(Core를 직접 부르지 않기).",
         },
