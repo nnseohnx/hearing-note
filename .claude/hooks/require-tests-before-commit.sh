@@ -1,88 +1,118 @@
 #!/usr/bin/env bash
-# PreToolUse 훅(Bash): Claude가 git commit을 하려 하면, 바뀐 축의 검증 명령을 먼저 돌려 실패하면 커밋을 막는다.
-# CLAUDE.md "고친 뒤 반드시 테스트"를 사람이 매번 기억하지 않아도 되게 강제한다. (Final-Proj의 같은 이름 훅을 세 축에 맞게 고침)
-#   core/ 를 고쳤으면      → pytest (poetry가 있으면 poetry run pytest, 없으면 core/.venv의 파이썬으로)
-#   frontend/ 를 고쳤으면  → npm run build, npm run lint
-#   backend/ 를 고쳤으면   → gradlew build (JDK 17로)
-#   셋 다 안 고쳤으면(문서만 등) → 아무것도 돌리지 않는다
-# 이 훅은 Claude Code가 실행하는 명령만 본다. 사람이 자기 터미널에서 하는 커밋은 막지 않는다.
-. "$(dirname "$0")/lib.sh"
-cmd=$(json_field tool_input.command)
+# 커밋 전 검증. 세 축의 검증 명령은 README "빌드·실행"과 같다.
+#   core/     → pytest (Windows: py -3.11 -m poetry run pytest, Mac/Linux: poetry run pytest)
+#   frontend/ → npm run build, npm run lint
+#   backend/  → gradlew build (JDK 17로)
+#
+# 쓰는 법
+#   - Claude 훅(PreToolUse, 인자 없음): Claude가 git commit을 하려 하면 "바뀐 축만" 돌리고, 실패하면 커밋을 막는다.
+#     문서만 고쳤으면 아무것도 돌리지 않는다. 사람이 자기 터미널에서 하는 커밋은 막지 않는다.
+#   - 손으로 · verify 에이전트: bash .claude/hooks/require-tests-before-commit.sh --all
+#     세 축을 모두 돌리고 축마다 PASS/FAIL을 출력한다. (--only core,frontend 처럼 고를 수도 있다)
+. "$(dirname "$0")/common.sh"
+ROOT=$(cd "$HOOK_DIR/../.." && pwd -P)
 
-# 커밋 명령인가 · 어느 폴더에서 하는가 (git -C 폴더 commit, git -c k=v commit 같은 꼴도 잡는다)
-where=$(gitcmd commit-dir "$cmd"); rc=$?
-if [ $rc -ne 0 ]; then echo "$cmd" | grep -qE 'git\s.*commit' && where=.; fi   # 파이썬이 없거나 도우미가 죽으면 글자로 본다
-[ -n "$where" ] || exit 0
-cd "$where" 2>/dev/null || cd .
-root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
-cd "$root" || exit 0
+# ── 어느 축을 돌릴지 정하기 ─────────────────────────────
+axes=""
+case "${1:-}" in
+  --all)  axes="core frontend backend" ;;
+  --only) axes=$(echo "${2:-}" | tr ',' ' ') ;;
+  "")
+    mentions commit || exit 0
+    folder=$(guard commit-dir); result=$?
+    if [ $result -ne 0 ]; then   # 파이썬이 없거나 판정 도구가 실패: 글자로 커밋인지 본다
+      printf '%s' "$HOOK_INPUT" | grep -qiE 'git.*commit' && folder=.
+    fi
+    [ -n "$folder" ] || exit 0
+    # 다른 저장소로 가는 커밋이면 이 저장소의 시험을 돌리지 않는다
+    repo=$(cd "$folder" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || exit 0
+    [ "$(cd "$repo" && pwd -P)" = "$ROOT" ] || exit 0
+    # 커밋에 들어갈 수 있는 파일: `git add x && git commit`이면 아직 add 전이라 바뀐 파일과 새 파일을 넓게 본다
+    changed=$(cd "$ROOT" && { git diff HEAD --name-only 2>/dev/null || git diff --cached --name-only; git ls-files --others --exclude-standard; })
+    for axis in core frontend backend; do
+      echo "$changed" | grep -q "^$axis/" && axes="$axes $axis"
+    done
+    ;;
+  *) echo "사용법: $0 [--all | --only core,frontend,backend]" >&2; exit 1 ;;
+esac
+[ -n "${axes// /}" ] || exit 0
+cd "$ROOT" || exit 0
 
-# 다른 저장소로 가는 커밋이면 이 저장소의 시험을 돌리지 않는다
-hook_root=$(cd "$(dirname "$0")/../.." && pwd -P)
-[ "$(pwd -P)" = "$hook_root" ] || exit 0
+# ── 축마다의 검증 ─────────────────────────────
+# 각 함수는 성공하면 0, 실패하면 1을 내고, 실패 이유는 LAST_OUTPUT에 남긴다.
+LAST_OUTPUT=""
 
-# 커밋에 들어갈 수 있는 파일: 아직 git add 전일 수도 있어서(git add x && git commit) 바뀐 파일과 새 파일을 넓게 본다
-changed=$( { git diff HEAD --name-only 2>/dev/null || git diff --cached --name-only; git ls-files --others --exclude-standard; } )
-has() { echo "$changed" | grep -q "^$1/"; }
-
-failed=""
-report() {   # report <이름> <출력>
-  failed="$failed $1"
-  echo "---- $1 실패 (마지막 20줄) ----" >&2
-  echo "$2" | tail -20 >&2
+check_core() {
+  if command -v py >/dev/null 2>&1 && py -3.11 -m poetry --version >/dev/null 2>&1; then
+    LAST_OUTPUT=$(cd core && py -3.11 -m poetry run pytest -q 2>&1)
+  elif command -v poetry >/dev/null 2>&1; then
+    LAST_OUTPUT=$(cd core && poetry run pytest -q 2>&1)
+  else
+    LAST_OUTPUT="Poetry를 찾지 못했습니다. core/README.md의 '필요한 것'대로 설치하세요.
+  Windows: py -3.11 -m pip install --user poetry  → core 폴더에서 py -3.11 -m poetry install
+  Mac/Linux: poetry 설치 → core 폴더에서 poetry install"
+    return 1
+  fi
 }
 
-# ---- Core: README "Core"와 같은 명령. Windows는 py -3.11 -m poetry, Mac/Linux는 poetry ----
-if has core; then
-  if command -v py >/dev/null 2>&1 && py -3.11 -m poetry --version >/dev/null 2>&1; then
-    out=$(cd core && py -3.11 -m poetry run pytest -q 2>&1) || report "core(pytest)" "$out"
-  elif command -v poetry >/dev/null 2>&1; then
-    out=$(cd core && poetry run pytest -q 2>&1) || report "core(pytest)" "$out"
-  else
-    report "core(pytest)" "Poetry를 찾지 못했습니다. core/README.md의 '필요한 것'대로 설치하세요.
-  Windows: py -3.11 -m pip install --user poetry   그다음 core 폴더에서 py -3.11 -m poetry install
-  Mac/Linux: poetry 설치 후 core 폴더에서 poetry install"
-  fi
-fi
-
-# ---- Frontend: README "Frontend"와 같은 명령 (Node.js 22.x, npm) ----
-if has frontend; then
+check_frontend() {
   if ! command -v npm >/dev/null 2>&1; then
-    report "frontend" "npm을 찾지 못했습니다. Node.js 22.x LTS를 설치하세요."
-  elif [ ! -d frontend/node_modules ]; then
-    report "frontend" "frontend/node_modules가 없습니다. frontend 폴더에서 'npm ci'를 먼저 하세요."
-  else
-    out=$(cd frontend && npm run build 2>&1) || report "frontend(npm run build)" "$out"
-    out=$(cd frontend && npm run lint 2>&1) || report "frontend(npm run lint)" "$out"
+    LAST_OUTPUT="npm을 찾지 못했습니다. Node.js 22.x LTS를 설치하세요."; return 1
   fi
-fi
+  if [ ! -d frontend/node_modules ]; then
+    LAST_OUTPUT="frontend/node_modules가 없습니다. frontend 폴더에서 'npm ci'를 먼저 하세요."; return 1
+  fi
+  LAST_OUTPUT=$(cd frontend && npm run build 2>&1) || { LAST_OUTPUT="[npm run build]
+$LAST_OUTPUT"; return 1; }
+  LAST_OUTPUT=$(cd frontend && npm run lint 2>&1) || { LAST_OUTPUT="[npm run lint]
+$LAST_OUTPUT"; return 1; }
+}
 
-# ---- Backend: README "Backend"와 같은 명령. Gradle은 JDK 17로 돌린다 ----
-if has backend; then
-  # JAVA_HOME이 17이 아니면 기본 설치 폴더에서 찾는다(실행.bat과 같은 순서 + Mac/Linux 위치)
-  jdk=""
-  if [ -n "$JAVA_HOME" ] && grep -q 'JAVA_VERSION="17\.' "$JAVA_HOME/release" 2>/dev/null; then jdk="$JAVA_HOME"; fi
-  if [ -z "$jdk" ]; then
-    for d in "/c/Program Files/Eclipse Adoptium/jdk-17"* "/c/Program Files/Java/jdk-17"* "/c/Program Files/Microsoft/jdk-17"* \
-             /usr/lib/jvm/*17*; do
-      [ -f "$d/release" ] && jdk="$d"
-    done
+find_jdk17() {
+  # JAVA_HOME이 17이면 그것을, 아니면 흔한 설치 폴더에서 찾는다(실행.bat과 같은 순서 + Mac/Linux 위치)
+  if [ -n "${JAVA_HOME:-}" ] && grep -q 'JAVA_VERSION="17\.' "$JAVA_HOME/release" 2>/dev/null; then
+    echo "$JAVA_HOME"; return
   fi
-  if [ -z "$jdk" ] && [ -x /usr/libexec/java_home ]; then jdk=$(/usr/libexec/java_home -v 17 2>/dev/null); fi
-  if [ -z "$jdk" ]; then
-    report "backend(gradlew build)" "JDK 17을 찾지 못했습니다. README '빌드·실행'대로 설치하세요 (Windows: winget install EclipseAdoptium.Temurin.17.JDK)."
-  elif [ -n "$IS_WINDOWS" ]; then
-    # Windows는 README대로 .\gradlew.bat. cmd에 넘기는 JAVA_HOME은 Windows 경로(C:\...)여야 한다.
-    # 앞의 .\ 를 빼면 안 된다: Claude Code는 NoDefaultCurrentDirectoryInExePath=1로 돌아서 cmd가 현재 폴더의 파일을 찾지 않는다.
-    out=$(cd backend && JAVA_HOME="$(cygpath -w "$jdk")" cmd.exe //c ".\\gradlew.bat build --console=plain" 2>&1) || report "backend(gradlew.bat build)" "$out"
-  else
-    out=$(cd backend && JAVA_HOME="$jdk" sh ./gradlew build --console=plain 2>&1) || report "backend(./gradlew build)" "$out"
-  fi
-fi
+  local dir found=""
+  for dir in "/c/Program Files/Eclipse Adoptium/jdk-17"* "/c/Program Files/Java/jdk-17"* \
+             "/c/Program Files/Microsoft/jdk-17"* /usr/lib/jvm/*17*; do
+    [ -f "$dir/release" ] && found="$dir"
+  done
+  if [ -z "$found" ] && [ -x /usr/libexec/java_home ]; then found=$(/usr/libexec/java_home -v 17 2>/dev/null); fi
+  echo "$found"
+}
 
-if [ -n "$failed" ]; then
-  echo "🚫 차단됨: 검증이 실패해서 커밋할 수 없습니다 →$failed" >&2
-  echo "실패를 고친 뒤 다시 커밋하세요. 테스트를 건너뛰려고 우회하지 마세요." >&2
-  exit 2
-fi
-exit 0
+check_backend() {
+  local jdk
+  jdk=$(find_jdk17)
+  if [ -z "$jdk" ]; then
+    LAST_OUTPUT="JDK 17을 찾지 못했습니다. README '빌드·실행'대로 설치하세요 (Windows: winget install EclipseAdoptium.Temurin.17.JDK)."
+    return 1
+  fi
+  if [ -n "$IS_WINDOWS" ]; then
+    # cmd에 넘기는 JAVA_HOME은 Windows 경로(C:\...)여야 한다.
+    # .\ 를 붙여야 한다: Claude Code는 cmd가 현재 폴더의 실행 파일을 찾지 않게 설정해 두고 돈다.
+    LAST_OUTPUT=$(cd backend && JAVA_HOME="$(cygpath -w "$jdk")" cmd.exe //c ".\\gradlew.bat build --console=plain" 2>&1)
+  else
+    LAST_OUTPUT=$(cd backend && JAVA_HOME="$jdk" sh ./gradlew build --console=plain 2>&1)
+  fi
+}
+
+# ── 돌리고 알리기 ─────────────────────────────
+failed=""
+for axis in $axes; do
+  if "check_$axis"; then
+    [ -n "${1:-}" ] && echo "$axis: PASS"
+  else
+    failed="$failed $axis"
+    if [ -n "${1:-}" ]; then echo "$axis: FAIL"; fi
+    echo "---- $axis 실패 (마지막 20줄) ----" >&2
+    echo "$LAST_OUTPUT" | tail -20 >&2
+  fi
+done
+
+if [ -z "$failed" ]; then exit 0; fi
+if [ -n "${1:-}" ]; then exit 1; fi   # 손으로 돌린 경우: 실패를 알리기만 한다
+echo "🚫 차단됨: 검증이 실패해서 커밋할 수 없습니다 →$failed" >&2
+echo "실패를 고친 뒤 다시 커밋하세요. 테스트를 건너뛰려고 우회하지 마세요." >&2
+exit 2

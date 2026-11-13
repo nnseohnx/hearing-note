@@ -1,7 +1,9 @@
 # git 작업 규칙
 
 Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일부는 훅(`.claude/hooks/`)이 기계적으로도 막지만,
-훅에 기대지 말고 먼저 이 규칙을 따른다. 훅은 **Claude Code가 실행하는 명령만** 본다. 사람이 자기 터미널에서 치는 명령은 막지 않는다.
+훅에 기대지 말고 먼저 이 규칙을 따른다. 훅은 **Claude Code가 실행하는 명령만** 본다(Bash · PowerShell 도구 모두).
+사람이 자기 터미널에서 치는 명령은 막지 않는다. 훅 판정은 `.claude/hooks/guard.py`가 하고, 훅을 고쳤으면
+`python .claude/hooks/test_guard.py`(Windows: `py -3.11 .claude/hooks/test_guard.py`)로 확인한다.
 
 ## 1. 작업을 시작할 때: main 최신을 받는다
 
@@ -28,6 +30,9 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
     (Squash로 병합하면 `-d`가 거절할 수 있다. PR이 병합된 것을 확인한 뒤에만 `-D`)
 - Claude가 병합을 도왔으면 끝난 뒤 브랜치를 지울지 권해 볼 수 있다. 지우는 것은 사람이 원할 때만 한다.
 - 이미 병합되어 원격에서 지워진 브랜치에 있으면, 사용자에게 알리고 최신 main에서 새 브랜치를 딸지 묻는다.
+- 훅 `block-merged-branch-push.sh`: PR이 이미 병합된 브랜치에 새 커밋을 푸시하려 하면 막는다(같은 브랜치에 열린 PR이 있으면 막지 않는다).
+  병합된 PR에는 나중에 올린 커밋이 따라가지 않아 main에서 빠지기 때문이다. 막히면 최신 main에서 새 브랜치를 따서 커밋을 옮긴다(`git cherry-pick`).
+  PR 상태는 `gh`(GitHub CLI)로 읽는다. `gh`가 없거나 로그인 전이면 막지 않고 경고만 한다.
 
 ## 4. 절대 하지 않는 것 (훅 `block-dangerous-git.sh`가 막음)
 
@@ -40,6 +45,7 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
 
 - `check-secrets.sh`: `.env`·`*.pem` 같은 파일이나 API 키·토큰처럼 보이는 줄이 있으면 커밋을 막는다.
   키는 `.env`에만 두고 코드에는 환경변수 이름만 쓴다(`ENV.template.md`). 일부러 남기는 예시 줄은 같은 줄에 `secret-check: allow`.
+  사람이 자기 터미널에서 커밋하기 전에 직접 확인하려면 `git add` 뒤에 `bash .claude/hooks/check-secrets.sh --staged`.
 - `require-tests-before-commit.sh`: 바뀐 축의 검증 명령(README "빌드·실행"과 같음)을 돌려 실패하면 커밋을 막는다.
 
   | 바뀐 폴더 | 돌리는 명령 |
@@ -49,6 +55,7 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
   | `backend/` | `gradlew.bat build` (Mac/Linux: `./gradlew build`), JDK 17로 |
 
   문서만 고쳤으면 아무것도 돌리지 않는다. backend 빌드는 처음에 몇 분 걸릴 수 있다.
+  세 축을 모두 돌려 보려면 `bash .claude/hooks/require-tests-before-commit.sh --all`(verify 에이전트도 이것을 쓴다).
 - **`git add`는 파일을 골라서 한다.** `git add -A`, `git add .`처럼 전부 담지 않는다.
   - 왜: 전부 담으면 실수로 만든 `.env`, 시험용 파일, 큰 PDF, 다른 주제의 변경까지 같이 커밋된다.
   - 이번 커밋 주제에 맞는 파일만 `git add <파일>`로 담는다. 주제가 둘이면 커밋도 둘로 나눈다.
@@ -59,6 +66,8 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
 
 - README "빌드·실행"의 개발 환경이 갖춰져 있으면 된다: Python 3.11(Windows는 `py -3.11`), Poetry, Node.js 22·npm, JDK 17.
 - Windows는 Git for Windows(Git Bash)가 있어야 한다. Claude Code를 Windows에서 쓰려면 원래 필요한 것이다.
+- 병합된 브랜치 확인 훅은 GitHub CLI(`gh`)에 로그인되어 있어야 제대로 돈다(`gh auth login`). 없으면 경고만 하고 넘어간다.
+- 파이썬을 찾지 못하면 위험 명령 · 비밀값 훅은 글자만 보고 넓게 막는다(놓치는 것보다 잘못 막는 쪽을 택함).
 - 훅 파일은 줄 끝이 LF여야 한다(`.gitattributes`가 맞춰 준다). 훅이 이상하게 실패하면 이것부터 본다.
 
 ## 7. 커밋 · 브랜치 · PR 형식
