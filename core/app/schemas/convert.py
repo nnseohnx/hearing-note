@@ -2,7 +2,7 @@
 
 필드를 추가·삭제하면 API_SPEC.md, frontend/src/types, 내려받기용 templates/result.html 도 같이 고친다.
 """
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator
 
@@ -34,9 +34,12 @@ class FigureItem(BaseModel):
     caption: Text = ""
     inner_text: list[Text] = []
     data: Grid = []
+    # data 값을 얻은 방법 (코드가 원본과 대조해 정한다): label=원본 글자로 확인, estimate=AI 어림값, none=값 없음
+    data_source: Literal["label", "estimate", "none"] = "none"
     evidence: list[Text] = []
     note: str | None = None
     warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
+    checks: list[Text] = []    # 설명 글과 값 표가 서로 맞지 않는 점 → 화면에 "확인 필요"
     img: str = ""              # data:image/png;base64,...
 
 

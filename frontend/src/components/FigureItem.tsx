@@ -27,6 +27,18 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
           못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
         </p>
       )}
+      {figure.checks.length > 0 && (
+        <div className="warn">
+          <p>
+            <strong>확인 필요:</strong> 설명과 값 표가 서로 맞지 않는 곳이 있습니다.
+          </p>
+          <ul>
+            {figure.checks.map((message, index) => (
+              <li key={index}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {figure.note && <p className="note">{figure.note}</p>}
       <SpeakButton text={`${figure.summary}. ${figure.detail}`} />
       {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
@@ -37,7 +49,11 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
 
       {figure.data.length > 1 && (
         <DataTable
-          caption={`그림 ${figure.no}에서 읽은 값 (AI가 그래프를 보고 추정한 값)`}
+          caption={`그림 ${figure.no}에서 읽은 값 (${
+            figure.data_source === "label"
+              ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
+              : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
+          })`}
           regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
           rows={figure.data}
           rowHeader

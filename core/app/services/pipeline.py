@@ -5,7 +5,7 @@ from .pdf_extract import extract
 from .table_describe import summarize
 from .figure_describe import describe
 from .math_describe import describe as describe_math
-from .verify import unsupported_numbers
+from .verify import check_data_source, consistency_checks, unsupported_numbers
 
 
 def _ctx(pages, i, lecture):
@@ -33,7 +33,10 @@ def run(pdf_path: str, lecture: str) -> dict:
             d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
                                   d.get("summary", ""), flags=re.I) or "설명 없음"
             said = f"{d.get('summary', '')} {d.get('detail', '')}"
-            d["warn"] = unsupported_numbers(said, p.text, " ".join(f.inner_text))
+            sources = (p.text, " ".join(f.inner_text))   # 원본: 쪽 글 + 그림 속 글자
+            d["warn"] = unsupported_numbers(said, *sources)
+            d["data_source"] = check_data_source(d.get("data_source"), d.get("data", []), *sources)
+            d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
                             "img": "data:image/png;base64," + base64.b64encode(f.png).decode(), **d})
 
