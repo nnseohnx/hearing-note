@@ -122,7 +122,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
 | `ANTHROPIC_API_KEY` | (Core) Claude로 그림 설명을 만들 때 쓰는 키 | `sk-ant-` 로 시작하는 글자 |
-| `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-sonnet-5` | 모델 이름 |
+| `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | 모델 이름 |
 | `HEARING_NOTE_CORE_URL` | (Backend) Core 서버 주소 | `http://호스트:포트` |
 | `HEARING_NOTE_REQUIRE_AUTH` | (Backend) `true`이면 Bearer 토큰이 없는 요청을 막음 | `true` 또는 `false` |
 | `VITE_API_BASE_PATH` | (Frontend) 화면이 부르는 Backend 주소의 앞부분 | `/api/...` |

@@ -75,11 +75,15 @@ export interface ResultFigure {
   caption: string;
   inner_text: string[];
   data: Rows;
+  /** data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값, none=값 없음 */
+  data_source: "label" | "estimate" | "none";
   evidence: string[];
   /** AI를 쓰지 못했을 때의 안내 문장. 없으면 null */
   note: string | null;
   /** 설명에 나왔지만 원본 글에서 찾지 못한 숫자. 화면에 "확인 필요"로 보여 준다 */
   warn: string[];
+  /** 설명 글과 값 표가 서로 맞지 않는 점(문장). 화면에 "확인 필요"로 보여 준다 */
+  checks: string[];
   /** data: 로 시작하는 이미지 주소 */
   img: string;
 }

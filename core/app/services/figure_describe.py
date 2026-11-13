@@ -8,46 +8,59 @@ import base64, json, os, re
 
 import anthropic
 
-DEFAULT_MODEL = "claude-sonnet-5"   # 환경변수 CLAUDE_MODEL 로 바꿀 수 있다
+DEFAULT_MODEL = "claude-haiku-5-5"   # 환경변수 CLAUDE_MODEL 로 바꿀 수 있다 (더 정확히: claude-sonnet-5-5)
 
-PROMPT = """당신은 시각장애 대학생을 위해 강의자료 속 그림을 말로 설명하는 조교입니다.
-학생은 스크린리더로 이 설명을 '듣습니다'. 짧고 분명한 한국어 문장으로 쓰세요.
+# 변하지 않는 규칙은 system 프롬프트에, 그림마다 바뀌는 글(쪽 내용)은 user 메시지에 둔다.
+SYSTEM = """당신은 시각장애 대학생을 위해 강의자료 속 그림을 말로 설명하는 조교입니다.
+학생은 스크린리더로 이 설명을 '듣기' 때문에, 그림을 직접 보고 틀린 곳을 찾아낼 수 없습니다.
+그래서 틀린 숫자 하나가 빈칸보다 훨씬 해롭습니다. 짧고 분명한 한국어 문장으로 쓰세요.
 
-[강의 제목] {lecture}
+순서
+1. seen 에 그림에서 실제로 보이는 글자(제목, 축 이름, 눈금 숫자, 범례, 막대나 점 위에 적힌 숫자)를
+   보이는 그대로 먼저 적으세요. 보이지 않는 것은 적지 마세요.
+2. 그다음 seen 과 함께 받은 글만 근거로 나머지를 쓰세요.
+
+규칙
+1. 그림과 함께 받은 글에 없는 숫자나 사실은 지어내지 마세요.
+2. 모르는 것은 모른다고 쓰는 것도 좋은 답입니다. 글자가 작거나 흐려서 읽을 수 없는 값은
+   "읽을 수 없음"이라고 쓰거나 빼세요. 막대 높이나 눈금을 보고 어림한 값에는 "약"을 붙이세요.
+3. 로고·배경·장식 그림이면 decorative 를 true 로 하세요.
+4. kind 는 막대그래프, 꺾은선그래프, 원그래프, 산점도, 다이어그램, 사진, 기타 중 하나로 쓰세요.
+5. summary 는 40자 안팎의 한 줄 요약, detail 은 3~6문장입니다. 그래프라면 detail 에서 그래프 종류,
+   가로축과 세로축이 무엇인지, 전체 추세, 가장 큰 값과 작은 값, 강의에서 이 그래프가 말하려는 점 순서로 설명하세요.
+6. data 에는 그래프의 값을 표로 넣으세요. (첫 행은 머리글) 값을 읽을 수 없으면 빈 배열로 두세요.
+7. data_source 는 data 의 값을 어떻게 얻었는지입니다.
+   - "label": data 의 숫자가 모두 그림 안에 숫자로 적혀 있어서 그대로 옮겼다
+   - "estimate": 하나라도 막대 높이나 눈금을 보고 어림했다
+   - "none": data 가 빈 배열이다
+8. evidence 에는 설명의 근거로 쓴 문장을 함께 받은 글에서 그대로 옮기세요. 없으면 빈 배열."""
+
+PROMPT = """[강의 제목] {lecture}
 [그림 캡션] {caption}
 [그림 안에 적힌 글자] {inner}
 [이 쪽의 글] {cur}
 [앞 쪽의 글] {prev}
 [뒤 쪽의 글] {next}
 
-규칙
-1. 그림과 위 글에 없는 숫자나 사실은 절대 지어내지 마세요. 읽기 어려운 값은 "약"을 붙이거나 생략하세요.
-2. 로고·배경·장식 그림이면 decorative 를 true 로 하세요.
-3. 그래프라면 그래프 종류, 가로축/세로축이 무엇인지, 전체 추세, 가장 큰 값/작은 값, 강의에서 이 그래프가 말하려는 점 순서로 설명하세요.
-4. 그래프에서 값을 읽을 수 있으면 data 에 표 형태로 넣으세요. (첫 행은 머리글) 읽을 수 없으면 빈 배열.
-5. 아래 JSON 하나만 출력하세요. 다른 말은 쓰지 마세요.
-
-{{"decorative": false,
- "kind": "막대그래프 | 꺾은선그래프 | 원그래프 | 산점도 | 다이어그램 | 사진 | 기타",
- "summary": "40자 안팎의 한 줄 요약",
- "detail": "3~6문장 상세 설명",
- "data": [["항목","값"],["A","10"]],
- "evidence": ["설명에 근거로 쓴 원문 문장"]}}"""
+위 그림을 규칙에 따라 설명하세요."""
 
 # Claude가 반드시 이 모양의 JSON으로 답하게 한다. (구조화 출력)
 # 그래서 답에 설명 글이 섞이거나 JSON이 깨져서 읽지 못하는 일이 없다.
+# seen 을 맨 앞에 둔 이유: 모델이 '보이는 것'을 먼저 적은 뒤 설명하게 하려고. (화면에는 내보내지 않는다)
 _TEXT = {"type": "string"}
 FIGURE_SCHEMA = {
     "type": "object",
     "properties": {
+        "seen": {"type": "array", "items": _TEXT},
         "decorative": {"type": "boolean"},
         "kind": _TEXT,
         "summary": _TEXT,
         "detail": _TEXT,
         "data": {"type": "array", "items": {"type": "array", "items": _TEXT}},
+        "data_source": {"type": "string", "enum": ["label", "estimate", "none"]},
         "evidence": {"type": "array", "items": _TEXT},
     },
-    "required": ["decorative", "kind", "summary", "detail", "data", "evidence"],
+    "required": ["seen", "decorative", "kind", "summary", "detail", "data", "data_source", "evidence"],
     "additionalProperties": False,
 }
 
@@ -76,11 +89,13 @@ def _ask_claude(png: bytes, prompt: str) -> str:
     response = client.messages.create(
         model=os.getenv("CLAUDE_MODEL") or DEFAULT_MODEL,
         max_tokens=16000,   # 모델의 '생각'도 이 한도에 들어가므로 넉넉히 준다
+        system=SYSTEM,
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                          "data": base64.standard_b64encode(png).decode("utf-8")}},
             {"type": "text", "text": prompt}]}],
-        output_config={"format": {"type": "json_schema", "schema": FIGURE_SCHEMA}},
+        # effort "high": 그래프 값을 읽을 때 더 꼼꼼히 생각하게 한다. (Haiku 5.5는 기본값이 medium)
+        output_config={"format": {"type": "json_schema", "schema": FIGURE_SCHEMA}, "effort": "high"},
     )
     if response.stop_reason == "refusal":
         raise ValueError("Claude가 이 그림의 설명을 거절했습니다.")
@@ -126,7 +141,7 @@ def fallback(inner_text: list[str], caption: str) -> dict:
     else:
         detail.append("그림 안에서 읽을 수 있는 글자가 없습니다. 이미지로 된 그림이라 자동 설명이 필요합니다.")
     return {"decorative": False, "kind": "기타", "summary": summary[:60],
-            "detail": " ".join(detail), "data": [], "evidence": [],
+            "detail": " ".join(detail), "data": [], "data_source": "none", "evidence": [],
             "note": "AI 키가 설정되지 않아 그림 속 글자만 보여 드립니다." if not nums and not words else
                     "AI 키가 설정되지 않아 그림 속 글자만 보여 드립니다. 그래프의 모양은 설명되지 않았습니다."}
 
@@ -141,7 +156,9 @@ def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str) -> dict
         d = fallback(inner_text, caption)
         d["note"] = f"AI 설명을 만들지 못해 기본 안내로 대신합니다. ({_why_failed(e)})"
         return d
+    d.pop("seen", None)   # 모델이 먼저 적어 본 '보이는 글자'. 설명을 돕는 용도라 결과에는 넣지 않는다
     d.setdefault("data", [])
+    d.setdefault("data_source", "none")
     d.setdefault("evidence", [])
     d.setdefault("kind", "기타")
     return d

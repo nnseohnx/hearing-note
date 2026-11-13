@@ -26,6 +26,31 @@ def test_verify():
     assert unsupported_numbers("1,000개", "1000") == []
 
 
+def test_check_data_source():
+    """AI가 '그림에 적혀 있었다'고 해도, 원본에서 확인되지 않으면 어림값으로 바꾸는지."""
+    from app.services.verify import check_data_source
+    rows = [["알고리즘", "ms"], ["버블", "412"], ["퀵", "9"]]
+    assert check_data_source("label", rows, "버블 412 퀵 9") == "label"
+    assert check_data_source("label", rows, "버블 412") == "estimate"      # 9가 원본에 없음
+    assert check_data_source("estimate", rows, "버블 412 퀵 9") == "estimate"
+    assert check_data_source("label", [["항목", "값"], ["A", "읽을 수 없음"]], "") == "none"
+    assert check_data_source("label", [], "") == "none"
+
+
+def test_consistency_checks():
+    """설명 글과 값 표가 서로 맞지 않으면 알려 주는지."""
+    from app.services.verify import consistency_checks
+    rows = [["알고리즘", "ms"], ["버블", "412"], ["병합", "12"], ["퀵", "9"]]
+    assert consistency_checks("막대그래프", "버블이 가장 크고 퀵이 가장 작다.", rows) == []
+    wrong = consistency_checks("막대그래프", "병합 정렬이 가장 높습니다. 퀵이 가장 낮습니다.", rows)
+    assert len(wrong) == 1 and "'버블'" in wrong[0]
+    pie = [["항목", "비율"], ["A", "60%"], ["B", "30%"]]
+    assert "90%" in consistency_checks("원그래프", "", pie)[0]
+    assert consistency_checks("원그래프", "", [["항목", "비율"], ["A", "60%"], ["B", "40%"]]) == []
+    # 두 칸짜리가 아닌 표(여러 계열)는 판단하지 않는다
+    assert consistency_checks("막대그래프", "A가 가장 크다.", [["항목", "x", "y"], ["A", "1", "2"], ["B", "3", "4"]]) == []
+
+
 def test_pipeline_runs_without_api_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     from app.services.pipeline import run
@@ -120,11 +145,13 @@ def test_ai_path_with_fake_response(monkeypatch):
     """API 키가 있을 때의 흐름을 가짜 응답으로 확인 (실제 요금 없음)."""
     import app.services.figure_describe as fd
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
-    fake = '{"decorative": false, "kind": "막대그래프", "summary": "퀵 정렬이 가장 빠름", ' \
-           '"detail": "버블 412ms, 퀵 9ms.", "data": [["알고리즘","ms"],["버블","412"]], "evidence": []}'
+    fake = '{"seen": ["버블", "412"], "decorative": false, "kind": "막대그래프", "summary": "퀵 정렬이 가장 빠름", ' \
+           '"detail": "버블 412ms, 퀵 9ms.", "data": [["알고리즘","ms"],["버블","412"]], ' \
+           '"data_source": "label", "evidence": []}'
     monkeypatch.setattr(fd, "_ask_claude", lambda png, prompt: fake)
     d = fd.describe(b"", {"lecture": "", "cur": "", "prev": "", "next": ""}, ["412"], "")
     assert d["kind"] == "막대그래프" and d["data"][1] == ["버블", "412"]
+    assert d["data_source"] == "label" and "seen" not in d   # seen 은 결과에 넣지 않는다
 
 
 def test_ai_failure_falls_back_with_korean_reason(monkeypatch):
@@ -173,7 +200,11 @@ def test_ask_claude_request_shape(monkeypatch):
     image, text = sent["messages"][0]["content"]
     assert image["type"] == "image" and image["source"]["media_type"] == "image/png"
     assert text == {"type": "text", "text": "설명해 줘"}
-    assert sent["output_config"]["format"]["schema"]["additionalProperties"] is False
+    assert sent["system"] == fd.SYSTEM and "모르는 것은 모른다고" in sent["system"]
+    schema = sent["output_config"]["format"]["schema"]
+    assert schema["additionalProperties"] is False
+    assert list(schema["properties"])[0] == "seen"   # 보이는 글자를 먼저 적게 한다
+    assert sent["output_config"]["effort"] == "high"
 
     monkeypatch.setattr(anthropic, "Anthropic", fake_client("refusal"))
     with pytest.raises(ValueError, match="거절"):
