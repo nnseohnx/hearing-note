@@ -1,0 +1,2 @@
+# 윈도우 실행 파일은 줄 끝이 CRLF여야 한다
+*.bat text eol=crlf

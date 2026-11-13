@@ -1,58 +1,78 @@
-"""요청·응답 모양 (Pydantic v2).
+"""PDF 변환 결과의 모양(스키마). API_SPEC.md 3.1과 같아야 한다.
 
-계산은 하지 않는다 — hearing_note/pipeline.py 가 돌려주는 dict 모양을 그대로 옮겨 적은 것뿐이다.
-필드를 바꾸면 hearing_note/pipeline.py 와 API_SPEC.md 도 같이 고쳐야 한다.
+필드를 추가·삭제하면 API_SPEC.md, frontend/src/types, 내려받기용 templates/result.html 도 같이 고친다.
 """
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator
 
 
-class TableResult(BaseModel):
+def _to_text(value) -> str:
+    """AI가 숫자(10)나 빈 값(None)을 줄 때도 글자("10", "")로 통일한다."""
+    return "" if value is None else str(value)
+
+
+Text = Annotated[str, BeforeValidator(_to_text)]
+Grid = list[list[Text]]   # 표: 첫 행은 머리글
+
+
+class TableItem(BaseModel):
     no: int
-    rows: list[list[str]]
-    row_header: bool
-    title: str
-    summary: str
-    sentences: list[str]
+    title: Text = ""
+    summary: Text = ""
+    row_header: bool = False
+    is_large: bool = False
+    sentences: list[Text] = []
+    rows: Grid = []
 
 
-class FigureResult(BaseModel):
+class FigureItem(BaseModel):
     no: int
-    caption: str
-    inner_text: list[str]
-    img: str  # data:image/png;base64,... (원본 그림)
-    decorative: bool
-    kind: str
-    summary: str
-    detail: str
-    data: list[list[str]] = Field(default_factory=list)
-    evidence: list[str] = Field(default_factory=list)
-    warn: list[str] = Field(default_factory=list)  # 원본 글에 없는 숫자 (확인 필요)
+    kind: Text = "기타"
+    summary: Text = ""
+    detail: Text = ""
+    caption: Text = ""
+    inner_text: list[Text] = []
+    data: Grid = []
+    evidence: list[Text] = []
     note: str | None = None
+    warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
+    img: str = ""              # data:image/png;base64,...
 
 
-class FormulaResult(BaseModel):
+class FormulaItem(BaseModel):
     no: int
-    source: str
-    latex: str
-    reading: str
-    mathml: str
-    unknown: list[str] = Field(default_factory=list)
-    ok: bool
-    error: str | None = None
+    source: Text = ""
+    latex: Text = ""
+    reading: Text = ""
+    mathml: str = ""
+    unknown: list[Text] = []
+    ok: bool = True
 
 
-class PageResult(BaseModel):
+class PageItem(BaseModel):
     number: int
-    title: str
-    tables: list[TableResult] = Field(default_factory=list)
-    figures: list[FigureResult] = Field(default_factory=list)
-    formulas: list[FormulaResult] = Field(default_factory=list)
+    title: Text = ""
+    tables: list[TableItem] = []
+    figures: list[FigureItem] = []
+    formulas: list[FormulaItem] = []
 
 
 class ConvertResult(BaseModel):
     lecture: str
-    pages: list[PageResult] = Field(default_factory=list)
+    n_pages: int
     n_tables: int
     n_figures: int
     n_formulas: int
-    n_pages: int
+    pages: list[PageItem] = []
+
+
+class ConvertResponse(BaseModel):
+    job: str
+    provider: str
+    result: ConvertResult
+
+
+class Provider(BaseModel):
+    provider: str
+    ai_enabled: bool

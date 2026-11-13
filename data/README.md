@@ -17,7 +17,8 @@
 
 ## 일괄 실행
 ```bash
-python scripts/run_testset.py
+cd core
+poetry run python -m app.tools.run_testset
 ```
 `testset/pdfs/` 안의 모든 PDF를 변환해서 `results/`에 JSON으로 저장하고,
 정답표와 나란히 비교할 수 있는 `results/비교표.csv`를 만듭니다.

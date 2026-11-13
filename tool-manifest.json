@@ -3,8 +3,31 @@
   "toolName": "들리는 강의노트",
   "toolVersion": "1.0.0",
   "description": "강의자료 PDF의 표·그림·수식을 스크린리더용 설명과 접근성 HTML로 바꿔 주는 도구",
-  "axes": { "frontend": false, "backend": false, "core": true },
-  "frontend": { "routePath": "/tools/hearing-note", "menuName": "들리는 강의노트" },
-  "backend": { "desiredBasePath": "/api/tools/hearing-note" },
-  "environmentVariables": ["ANTHROPIC_API_KEY", "CLAUDE_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL"]
+  "axes": {
+    "frontend": true,
+    "backend": true,
+    "core": true
+  },
+  "frontend": {
+    "routePath": "/tools/hearing-note",
+    "menuName": "들리는 강의노트"
+  },
+  "backend": {
+    "desiredBasePath": "/api/tools/hearing-note"
+  },
+  "environmentVariables": [
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_MODEL",
+    "HEARING_NOTE_OUTPUT_DIR",
+    "HEARING_NOTE_MAX_UPLOAD_MB",
+    "HEARING_NOTE_AIHUB_DIR",
+    "HEARING_NOTE_CORE_URL",
+    "HEARING_NOTE_CORE_TIMEOUT_SECONDS",
+    "HEARING_NOTE_REQUIRE_AUTH",
+    "SERVER_PORT",
+    "VITE_API_BASE_PATH",
+    "VITE_ROUTE_BASE_PATH",
+    "VITE_DEV_BACKEND_URL",
+    "VITE_TOKEN_STORAGE_KEY"
+  ]
 }

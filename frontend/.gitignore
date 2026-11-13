@@ -1,0 +1,15 @@
+# 설치·빌드 결과물은 저장소에 올리지 않는다
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 내 컴퓨터용 설정 (실제 값이 들어가므로 올리지 않는다)
+.env
+.env.local
+.env.*.local
+
+# npm만 쓴다. 다른 도구의 lock 파일이 실수로 생겨도 올라가지 않게 막는다
+yarn.lock
+pnpm-lock.yaml
+
+.DS_Store

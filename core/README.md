@@ -1,68 +1,84 @@
-# Core — 들리는 강의노트
+# Core (파이썬 · FastAPI)
 
-## 1. 도구 개요
+강의자료 PDF에서 표·그림·수식을 찾아 스크린리더로 듣기 좋은 설명을 만드는 부분입니다.
+Backend만 Core를 부릅니다. 브라우저(Frontend)는 Core를 직접 부르지 않습니다.
 
-- **목적**: 강의자료 PDF를 올리면 표·그림·수식을 찾아 스크린리더용 설명으로 바꿔 돌려준다.
-- **주요 사용자**: 이 Core를 호출하는 서버(Backend) 또는 로컬 개발자.
-- **제공 기능**: PDF 1개 → 표 구조화 요약, 맥락 기반 그림 설명(한 줄 요약 → 상세), 수식 한국어 읽기 + MathML,
-  원본에 없는 숫자 "확인 필요" 표시. (자세한 설명은 저장소 맨 위 [README.md](../README.md), 내부 로직은
-  [`../hearing_note/`](../hearing_note/) 참고)
+## 필요한 것
 
-## 2. 축 구성
+- Python 3.11.x (3.12는 안 됩니다)
+- Poetry
 
-- [ ] Frontend
-- [ ] Backend
-- [x] Core
-
-지금은 Core만 제출 대상이다. Frontend/Backend 추가 여부는 아직 정해지지 않았다.
-
-## 3. 빌드·실행
-
-### Core
-
-- Python 3.11.x, Poetry
-- 설치: `poetry install --extras dev` (이 환경에는 Poetry가 없어 `pip install -e .[dev]` 로 대체 검증함. 자세한 내용은 `../TEST_RESULT.md`)
-- 실행: `poetry run uvicorn app.main:app --reload --port 8000` (저장소 맨 위에서가 아니라 **이 `core/` 폴더에서** 실행)
-- 테스트: `poetry run pytest -q`
-- Swagger: `http://localhost:8000/docs`
-
-이 Core는 새 로직을 만들지 않고 저장소 맨 위의 `hearing_note/` 패키지를 그대로 불러와 쓴다
-(`app/main.py`가 저장소 맨 위를 `sys.path`에 추가). 그래서 Flask 쪽(`app.py`)과 Core 쪽이
-항상 같은 결과를 낸다 — 로직을 두 번 고칠 필요가 없다.
-
-## 4. 환경 변수
-
-| 변수명 | 설명 | 예시 형식 |
-|--------|------|-----------|
-| `ANTHROPIC_API_KEY` | Claude 비전 모델 (Gemini와 둘 중 하나) | `sk-ant-...` |
-| `CLAUDE_MODEL` | 기본값 `claude-sonnet-5` | `claude-sonnet-5` |
-| `GEMINI_API_KEY` | Gemini 비전 모델 | `AIza...` |
-| `GEMINI_MODEL` | 기본값 `gemini-2.5-flash` | `gemini-2.5-flash` |
-
-저장소 맨 위의 `.env`를 그대로 읽는다 (`core/.env`를 따로 둬도 된다). 키가 없어도 500 에러 없이
-그림 속 글자만으로 기본 안내를 돌려준다.
-
-## 5. 외부 의존성
-
-- **DB**: 없음
-- **Core/API**: Claude(Anthropic) 또는 Gemini(Google) 비전 API — 둘 다 선택 사항
-- **기타**: PyMuPDF(PDF 파싱, hearing_note/pdf_extract.py 가 사용)
-
-## 엔드포인트
-
-| 메서드 | 경로 | 설명 |
-|--------|------|------|
-| POST | `/tools/hearing-note/convert` | PDF 1개 → 표·그림·수식 설명 (multipart/form-data: `pdf`, `lecture`) |
-
-자세한 요청/응답 모양은 [`../API_SPEC.md`](../API_SPEC.md) 참고.
-
-## 로컬 검증
-
-```powershell
-cd core
-poetry install --extras dev
-poetry run pytest -q
+```bash
+py -3.11 -m pip install --user poetry
 ```
 
-`core/tests/test_convert.py`는 저장소의 Flask 테스트(`tests/test_basic.py`)와 같은 샘플 PDF로,
-같은 로직을 Core API로 호출해도 같은 개수(표 1개·그림 2개)가 나오는지 확인한다.
+## 설치 · 테스트 · 실행
+
+`core` 폴더에서 실행합니다. (Mac/Linux는 `py -3.11 -m poetry` 대신 `poetry`)
+
+```bash
+py -3.11 -m poetry install
+```
+
+```bash
+py -3.11 -m poetry run pytest
+```
+
+```bash
+py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- 켜졌는지 확인: http://127.0.0.1:8000/health
+- 자동으로 만들어지는 API 설명서: http://127.0.0.1:8000/docs
+- 주소와 응답 모양은 저장소 맨 위의 `API_SPEC.md`에 있습니다.
+
+## 폴더 구조
+
+```
+pyproject.toml, poetry.lock   필요한 라이브러리 목록과 정확한 버전
+app/
+  main.py                     서버 시작점
+  config.py                   폴더 위치, 환경변수 읽기
+  errors.py                   오류 응답을 {code, message} 한 가지 모양으로
+  routers/                    주소만 정의 (convert.py, dataset.py)
+  schemas/                    요청·응답 모양 (Pydantic)
+  services/                   실제 일을 하는 곳
+    pdf_extract.py              PDF에서 표·그림·글자 뽑기
+    table_describe.py           표 요약·문장 만들기 (AI 없음)
+    math_describe.py            수식 → 한국어 읽기 + MathML (AI 없음)
+    figure_describe.py          그래프 설명 (Claude API / 키가 없으면 기본 안내)
+    verify.py                   원본에 없는 숫자 "확인 필요"
+    pipeline.py                 전체 연결
+    export_html.py              내려받기용 접근성 HTML 만들기
+    aihub.py                    AI Hub 차트 데이터 읽기·채점
+  templates/, static/         내려받기용 HTML의 틀과 스타일
+  tools/                      일괄 평가·예시 PDF 만들기
+tests/                        자동 테스트
+output/                       내려받기용 결과 HTML (깃허브에 올라가지 않음)
+```
+
+## 보조 도구
+
+```bash
+py -3.11 -m poetry run python -m app.tools.run_testset
+```
+
+```bash
+py -3.11 -m poetry run python -m app.tools.eval_aihub 10
+```
+
+```bash
+py -3.11 -m poetry run python -m app.tools.make_samples
+```
+
+## 환경 변수
+
+전체 목록은 저장소 맨 위의 `ENV.template.md`에 있습니다. 키가 하나도 없어도 실행됩니다.
+(표·수식 설명은 키 없이 동작하고, 그림은 그림 속 글자만 보여 줍니다.)
+
+## 고칠 때 주의할 점
+
+- `services/` 안에서는 FastAPI를 import하지 않습니다. 웹과 상관없는 순수 함수로 둡니다.
+- 응답 모양(`schemas/`)을 바꾸면 `API_SPEC.md`, `frontend/src/types`, `templates/result.html`을 같이 고칩니다.
+- 내려받기용 HTML의 스타일(`static/style.css`)은 화면(`frontend`)의 스타일과 같은 내용입니다. 한쪽을 바꾸면 다른 쪽도 바꿉니다.
+- 올라온 원본 PDF는 임시 폴더에만 두고 변환이 끝나면 지웁니다(저작권 보호).

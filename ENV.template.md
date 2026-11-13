@@ -1,18 +1,38 @@
-# 환경 변수 (ENV.template)
+# 환경 변수 목록
 
-실값은 적지 않는다. 변수명·용도·예시 형식만 적는다. (`.env.example` 과 같은 내용을 표로 정리한 것)
+실제 값(키, 주소)은 이 문서와 저장소에 **절대 적지 않습니다.** 이름과 용도, 예시 형식만 적습니다.
+모든 변수는 **선택**입니다. 하나도 넣지 않아도 내 컴퓨터에서 실행됩니다.
 
-## Core (`core/.env` 또는 저장소 맨 위 `.env`)
+## Core (파이썬)
+
+저장소 맨 위 또는 `core/` 폴더의 `.env` 파일에 넣습니다. (`.env.example`을 복사해서 사용)
 
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
-| `ANTHROPIC_API_KEY` | Claude 비전 모델 사용 시 (Gemini와 둘 중 하나만 있으면 됨) | `sk-ant-...` |
-| `CLAUDE_MODEL` | Claude 모델명 (기본값 `claude-sonnet-5`) | `claude-sonnet-5` |
-| `GEMINI_API_KEY` | Gemini 비전 모델 사용 시 | `AIza...` |
-| `GEMINI_MODEL` | Gemini 모델명 (기본값 `gemini-2.5-flash`) | `gemini-2.5-flash` |
+| `ANTHROPIC_API_KEY` | Claude로 그림 설명을 만들 때 쓰는 키. 없으면 그림 속 글자만 보여 줌 | `sk-ant-` 로 시작하는 글자 |
+| `CLAUDE_MODEL` | 사용할 Claude 모델 이름. 없으면 `claude-sonnet-5` | `claude-sonnet-5` |
+| `HEARING_NOTE_OUTPUT_DIR` | 내려받기용 결과 HTML을 저장할 폴더. 없으면 `core/output` | 폴더 경로 |
+| `HEARING_NOTE_MAX_UPLOAD_MB` | 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |
+| `HEARING_NOTE_AIHUB_DIR` | AI Hub 차트 데이터(`목록.csv`)가 있는 폴더. 없으면 `data/charts`, `data/aihub` 순서로 찾음 | 폴더 경로 |
 
-키가 하나도 없어도 Core는 동작한다 (그림 속 글자만으로 기본 안내를 만든다).
+## Backend (Spring Boot)
 
-## Backend / Frontend
+실행하는 터미널의 환경 변수로 넣습니다.
 
-현재 `axes.backend`·`axes.frontend` 는 `false` 이므로 해당 사항 없음 (추가되면 이 문서도 같이 갱신한다).
+| 변수명 | 설명 | 예시 형식 |
+|--------|------|-----------|
+| `HEARING_NOTE_CORE_URL` | Core 서버 주소. 없으면 내 컴퓨터의 8000번 | `http://호스트:포트` |
+| `HEARING_NOTE_CORE_TIMEOUT_SECONDS` | Core 응답을 기다리는 시간(초). 없으면 600 | 숫자 |
+| `HEARING_NOTE_REQUIRE_AUTH` | `true`이면 Bearer 토큰이 없는 요청을 막음. 없으면 `false` | `true` 또는 `false` |
+| `SERVER_PORT` | Backend가 쓰는 포트. 없으면 8080 | 숫자 |
+
+## Frontend (React)
+
+`frontend/.env` 파일에 넣습니다. (`frontend/.env.example`을 복사해서 사용)
+
+| 변수명 | 설명 | 예시 형식 |
+|--------|------|-----------|
+| `VITE_API_BASE_PATH` | 화면이 부르는 Backend 주소의 앞부분. 없으면 `/api/tools/hearing-note` | `/api/...` |
+| `VITE_ROUTE_BASE_PATH` | 화면 주소의 앞부분. 없으면 `/tools/hearing-note` | `/tools/...` |
+| `VITE_DEV_BACKEND_URL` | 개발 서버가 `/api` 요청을 넘겨줄 Backend 주소. 없으면 내 컴퓨터의 8080번 | `http://호스트:포트` |
+| `VITE_TOKEN_STORAGE_KEY` | 브라우저 저장소에서 로그인 토큰을 찾을 때 쓰는 이름 (**확인 필요**) | 영문 글자 |

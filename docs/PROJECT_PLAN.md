@@ -99,7 +99,7 @@
 [사용자] 자신의 스크린리더로 열람 / HTML 다운로드
 ```
 
-코드와의 대응: 1 → `pdf_extract.py`, 2 → `pipeline.py`, 3-1 → `figure_describe.py`, 3-2 → `table_describe.py`, 4 → `verify.py`, 5 → `app.py` + `templates/`
+코드와의 대응: 1 → `pdf_extract.py`, 2 → `pipeline.py`, 3-1 → `figure_describe.py`, 3-2 → `table_describe.py`, 4 → `verify.py`(1~4는 `core/app/services/` 안), 5 → `frontend/`(화면) + `backend/`(연결 서버) + `core/app/templates/`(내려받기용 HTML)
 
 ## 6. 활용 데이터
 
@@ -253,7 +253,7 @@
 
 | 계획 기능 | 상태 | 비고 |
 |---|---|---|
-| PDF 업로드 → 접근성 HTML | ✅ 동작 | `app.py`, `templates/` |
+| PDF 업로드 → 접근성 HTML | ✅ 동작 | `frontend/`, `backend/`, `core/` |
 | PPTX 업로드 | ⬜ 미착수 | 현재 PDF만 지원 |
 | 표 구조화 (caption, th scope, 요약) | ✅ 1차 구현 | AI 없이 규칙 기반 |
 | 그림 설명 (한 줄 요약/상세, 앞뒤 쪽 맥락) | 🟡 1차 구현 | API 키 연결·프롬프트 다듬기 남음 |

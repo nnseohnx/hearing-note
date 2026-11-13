@@ -1,24 +1,23 @@
-"""들리는 강의노트 Core — 로컬 단독 실행용 FastAPI 진입점.
+"""들리는 강의노트 Core (FastAPI)
 
-이 Core 는 새 로직을 만들지 않는다. 저장소 맨 위의 hearing_note/ 패키지를 그대로 불러와 쓴다
-(계획 문서에서 말하는 "나중에 core/app/services/ 로 그대로 옮기기"의 중간 단계 — 지금은
-새 패키지를 만드는 대신 가져다 쓰기만 해서, 로직이 두 곳으로 갈라지는 것을 막는다.)
-그래서 저장소 맨 위 폴더를 sys.path 에 먼저 넣는다.
+실행:  poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
+확인:  http://127.0.0.1:8000/health   (API 설명서는 /docs)
+
+Core는 Backend만 부른다. 브라우저(Frontend)가 직접 부르지 않는다.
 """
-import pathlib
-import sys
+from fastapi import FastAPI
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]  # core/app/main.py -> core/ -> 저장소 맨 위
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from . import config  # noqa: F401  (.env 를 먼저 읽기 위해 가장 먼저 불러온다)
+from . import errors
+from .routers import convert, dataset
 
-from dotenv import load_dotenv  # noqa: E402
+app = FastAPI(title="들리는 강의노트 Core", version="1.0.0",
+              description="강의자료 PDF의 표·그림·수식을 스크린리더용 설명으로 바꾼다.")
+errors.install(app)
+app.include_router(convert.router)
+app.include_router(dataset.router)
 
-load_dotenv(REPO_ROOT / ".env")  # 저장소 맨 위의 .env (ANTHROPIC_API_KEY 등) 재사용
 
-from fastapi import FastAPI  # noqa: E402
-
-from app.routers.convert import router as convert_router  # noqa: E402
-
-app = FastAPI(title="Hearing Note Core")
-app.include_router(convert_router)
+@app.get("/health", tags=["상태"])
+def health():
+    return {"status": "ok"}
