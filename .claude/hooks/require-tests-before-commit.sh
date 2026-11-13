@@ -7,6 +7,7 @@
 # 쓰는 법
 #   - Claude 훅(PreToolUse, 인자 없음): Claude가 git commit을 하려 하면 "바뀐 축만" 돌리고, 실패하면 커밋을 막는다.
 #     문서만 고쳤으면 아무것도 돌리지 않는다. 사람이 자기 터미널에서 하는 커밋은 막지 않는다.
+#     "바뀐 축"은 이미 git add 해 둔 것만 커밋하는 명령이면 담긴 파일로, 그 밖에는 바뀐 파일 전체로 정한다.
 #   - 손으로 · verify 에이전트: bash .claude/hooks/require-tests-before-commit.sh --all
 #     세 축을 모두 돌리고 축마다 PASS/FAIL을 출력한다. (--only core,frontend 처럼 고를 수도 있다)
 . "$(dirname "$0")/common.sh"
@@ -27,8 +28,18 @@ case "${1:-}" in
     # 다른 저장소로 가는 커밋이면 이 저장소의 시험을 돌리지 않는다
     repo=$(cd "$folder" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || exit 0
     [ "$(cd "$repo" && pwd -P)" = "$ROOT" ] || exit 0
-    # 커밋에 들어갈 수 있는 파일: `git add x && git commit`이면 아직 add 전이라 바뀐 파일과 새 파일을 넓게 본다
-    changed=$(cd "$ROOT" && { git diff HEAD --name-only 2>/dev/null || git diff --cached --name-only; git ls-files --others --exclude-standard; })
+    # 커밋에 들어갈 파일을 고른다.
+    #   staged: 이미 git add 해 둔 것만 커밋하는 명령이면 담긴 파일만 본다
+    #           (손대던 다른 축의 변경 때문에 문서만 담은 커밋이 막히지 않게).
+    #   wide:   `git add x && git commit`, `git commit -a`처럼 지금은 무엇이 담길지 알 수 없으면
+    #           바뀐 파일과 새 파일을 넓게 본다. 파이썬이 없어 판정하지 못해도 넓게 본다.
+    # core.quotepath=off: 기본값이면 한글 파일 이름이 "core/\355…"처럼 따옴표로 감싸져 아래 ^core/ 에 맞지 않는다.
+    scope=$(guard commit-scope) || scope=wide
+    if [ "$scope" = staged ]; then
+      changed=$(cd "$ROOT" && git -c core.quotepath=off diff --cached --name-only)
+    else
+      changed=$(cd "$ROOT" && { git -c core.quotepath=off diff HEAD --name-only 2>/dev/null || git -c core.quotepath=off diff --cached --name-only; git -c core.quotepath=off ls-files --others --exclude-standard; })
+    fi
     for axis in core frontend backend; do
       echo "$changed" | grep -q "^$axis/" && axes="$axes $axis"
     done
