@@ -1,2 +1,6 @@
 # 윈도우 실행 파일은 줄 끝이 CRLF여야 한다
 *.bat text eol=crlf
+
+# 훅(셸 스크립트)은 줄 끝이 LF여야 한다. CRLF면 Windows Git Bash·Mac에서 "$'\r': command not found"로 실패한다
+*.sh text eol=lf
+.claude/hooks/*.py text eol=lf
