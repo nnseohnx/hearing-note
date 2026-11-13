@@ -38,7 +38,8 @@ export function ResultPage() {
       {result.pages.length > 0 ? (
         <ResultToc pages={result.pages} />
       ) : (
-        <p role="alert">
+        // 화면과 함께 처음부터 보이는 글이라 role="alert"를 쓰지 않는다 (제목 읽기를 끊지 않게)
+        <p className="error">
           이 PDF에서는 표, 그래프, 수식을 찾지 못했습니다. 스캔한 PDF이거나 그림이 아주 작을 수
           있습니다.
         </p>

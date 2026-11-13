@@ -46,7 +46,7 @@ app/
     pdf_extract.py              PDF에서 표·그림·글자 뽑기
     table_describe.py           표 요약·문장 만들기 (AI 없음)
     math_describe.py            수식 → 한국어 읽기 + MathML (AI 없음)
-    figure_describe.py          그래프 설명 (Claude / Gemini / 기본 안내)
+    figure_describe.py          그래프 설명 (Claude API / 키가 없으면 기본 안내)
     verify.py                   원본에 없는 숫자 "확인 필요"
     pipeline.py                 전체 연결
     export_html.py              내려받기용 접근성 HTML 만들기

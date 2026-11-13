@@ -38,9 +38,7 @@ export function DatasetItemPage({ id }: { id: string }) {
         <PageHeading key="waiting" title="차트 데이터 시범 - 들리는 강의노트">
           차트 데이터 시범
         </PageHeading>
-        <p className="status" role="status" aria-live="polite">
-          {error ? "" : "차트를 불러오는 중입니다."}
-        </p>
+        <p className="status">{error ? "" : "차트를 불러오는 중입니다."}</p>
         {error && (
           <p className="error" role="alert">
             {error}

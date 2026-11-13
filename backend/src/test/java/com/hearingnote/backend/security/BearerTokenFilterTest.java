@@ -67,11 +67,11 @@ class BearerTokenFilterTest {
     @Test
     void 토큰이_있으면_통과한다() throws Exception {
         when(coreClient.getJson("/v1/provider"))
-                .thenReturn(new ObjectMapper().readTree("{\"provider\": \"Gemini\", \"ai_enabled\": true}"));
+                .thenReturn(new ObjectMapper().readTree("{\"provider\": \"Claude\", \"ai_enabled\": true}"));
 
         mockMvc.perform(get(PROVIDER).header(HttpHeaders.AUTHORIZATION, "Bearer " + FAKE_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.provider").value("Gemini"));
+                .andExpect(jsonPath("$.data.provider").value("Claude"));
     }
 }

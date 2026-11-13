@@ -10,7 +10,7 @@ interface FigureItemProps {
   pageNumber: number;
 }
 
-/** 결과 화면의 그림(그래프) 하나: 요약 제목, 설명, 읽은 값 표, 접어 둔 상세 */
+/** 결과 화면의 그림(그래프) 하나: 요약 제목, 접어 둔 상세 설명, 읽은 값 표 */
 export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
   const headingId = `f${figure.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
@@ -28,8 +28,12 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
         </p>
       )}
       {figure.note && <p className="note">{figure.note}</p>}
-      <p className="say">{figure.detail}</p>
       <SpeakButton text={`${figure.summary}. ${figure.detail}`} />
+      {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
+      <details className="detail-box">
+        <summary>그림 {figure.no} 상세 설명 보기</summary>
+        <p className="say">{figure.detail}</p>
+      </details>
 
       {figure.data.length > 1 && (
         <DataTable

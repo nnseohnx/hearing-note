@@ -14,19 +14,21 @@
 | FE lint | `npm run lint` | PASS | 오류 0건 (접근성 규칙 `jsx-a11y` 포함) |
 | BE build | `./gradlew clean build` | PASS | 테스트 42개 통과, 실패 0 |
 | Core install | `poetry install` | PASS | Poetry 2가 "`[tool.poetry]` 표기는 옛 방식"이라는 경고를 보여 줌(동작에는 문제 없음) |
-| Core test | `poetry run pytest` | PASS | 테스트 102개 통과 |
+| Core test | `poetry run pytest` | PASS | 테스트 105개 통과 |
 | API check | API_SPEC 확인 | PASS | 서버 3개를 켜고 아래 "이어서 돌려 본 것"대로 확인 |
 
 ## 이어서 돌려 본 것 (Frontend → Backend → Core)
 
-서버 3개를 켜고 브라우저와 `curl`로 확인했습니다. AI 키는 넣지 않은 상태입니다.
+서버 3개를 켜고 브라우저와 `curl`로 확인했습니다. Claude API 키는 넣지 않은 상태입니다.
 
 | 확인한 것 | 결과 |
 |---|---|
 | `GET /provider` 가 공통 응답(`success`, `code`, `message`, `data`)으로 옴 | PASS |
 | 예시 PDF(`samples/강의예시/자료구조_01.pdf`)를 화면에서 올려 결과 화면으로 이동 (표 1, 그림 3, 수식 3) | PASS |
 | 결과 화면: h1 하나, 쪽은 h2, 표·그림·수식은 h3. 표에 `caption`, `th scope="col"`, `th scope="row"` | PASS |
-| 처리 중 안내 문장(`role="status"`)과 단추 `aria-disabled`, 끝나면 결과 제목으로 초점 이동 | PASS |
+| 처리 중 단추 `aria-disabled`, 끝나면 결과 제목(h1)으로 초점 이동, 탭 제목 바뀜, `<html lang="ko">` | PASS |
+| 알림 영역(`aria-live="polite"`)이 화면에 하나뿐이고 `assertive`는 없음. "처리 중입니다…" → "변환이 끝났습니다. 표 1개, 그림 3개, 수식 3개를 찾았습니다." 순서로 알림 | PASS |
+| 그림의 자세한 설명은 `details` 안에 있고, 중요한 내용이 `hidden`·`aria-hidden` 속에 없음. `div`로 만든 표와 `role="application"` 없음 | PASS |
 | "결과를 HTML 파일로 내려받기" → `들리는강의노트_결과.html` | PASS |
 | PDF가 아닌 파일 → 400 `INVALID_REQUEST`, 깨진 PDF → 422 `PDF_READ_FAILED`, 잘못된 결과 번호 → 400, 없는 차트 → 404 | PASS |
 | 차트 목록 100개, 차트 화면의 값 표와 원본 이미지, AI 키가 없을 때의 안내(`role="alert"`) | PASS |
@@ -39,7 +41,7 @@
 
 - **자동 접근성 검사(axe-core):** 새 화면(React)에서는 아직 돌리지 못했습니다.
 - **실제 스크린리더(NVDA, 센스리더, VoiceOver)로 듣기:** 사람이 직접 확인해야 합니다.
-- **AI 설명 실제 호출:** 키 없이 확인했습니다. AI 응답은 가짜 응답을 넣은 자동 테스트로만 확인했습니다.
+- **Claude API 실제 호출:** 키가 없어 해 보지 못했습니다. 보내는 요청의 모양과 실패했을 때의 처리는 가짜 응답을 넣은 자동 테스트로만 확인했습니다. 키를 넣고 그림이 있는 PDF를 한 번 변환해 봐야 합니다.
 - **인증을 켠 상태(`HEARING_NOTE_REQUIRE_AUTH=true`):** 자동 테스트로만 확인했고, 서버 3개를 켠 상태에서는 해 보지 않았습니다.
 - **250MB에 가까운 큰 파일 올리기:** 해 보지 않았습니다.
 - **`실행.bat`으로 서버 3개를 한 번에 켜기:** 프로그램 찾기(`check`)까지만 확인했습니다. 서버는 하나씩 따로 켜서 확인했습니다.
@@ -49,3 +51,15 @@
 
 - `npm audit`의 9건(중간 등급)은 `react-router` 등 라이브러리에 대한 알림입니다. 한꺼번에 고치는 `npm audit fix --force`는
   버전을 크게 올려 화면이 깨질 수 있어 실행하지 않았습니다. 제출 전에 다시 확인이 필요합니다.
+
+## 사람 판정 (O/X)
+
+제출 전에 사람이 직접 보고 채웁니다.
+
+|  |  |
+|---|---|
+| 구조 검증 (README/tool-manifest/축별 소스) |  |
+| 보안 검증 (.env 실값·키 없음) |  |
+| 버전 검증 (요구 스택과 호환) |  |
+| 빌드 검증 (재현 가능) |  |
+| API 검증 |  |

@@ -16,7 +16,7 @@
 | 대상 | 하는 일 | AI 키 필요? |
 |---|---|---|
 | **표** | 크기, 머리글, 가장 큰 값과 작은 값을 먼저 요약하고 진짜 HTML 표(머리글 포함)로 보여 줍니다. 한 줄씩 문장으로 듣기도 됩니다. | 필요 없음 |
-| **그래프·그림** | 그래프 종류, 축, 추세, 핵심 값을 설명하고 읽은 값을 표로 정리합니다. 원본에 없는 숫자는 **"확인 필요"**로 표시합니다. | 있으면 AI 설명, 없으면 그림 속 글자만 표시 |
+| **그래프·그림** | 그래프 종류, 축, 추세, 핵심 값을 설명하고 읽은 값을 표로 정리합니다. 원본에 없는 숫자는 **"확인 필요"**로 표시합니다. | 있으면 Claude가 설명, 없으면 그림 속 글자만 표시 |
 | **수식** | 한국어로 읽어 주고, 구조를 탐색할 수 있는 MathML을 함께 줍니다. | 필요 없음 |
 | **내려받기** | 결과를 파일 하나짜리 접근성 HTML로 내려받습니다. | 필요 없음 |
 
@@ -122,8 +122,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
 | `ANTHROPIC_API_KEY` | (Core) Claude로 그림 설명을 만들 때 쓰는 키 | `sk-ant-` 로 시작하는 글자 |
-| `GEMINI_API_KEY` | (Core) Gemini로 그림 설명을 만들 때 쓰는 키 | 영문·숫자로 된 긴 글자 |
-| `CLAUDE_MODEL`, `GEMINI_MODEL` | (Core) 사용할 AI 모델 이름 | 모델 이름 |
+| `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-sonnet-5` | 모델 이름 |
 | `HEARING_NOTE_CORE_URL` | (Backend) Core 서버 주소 | `http://호스트:포트` |
 | `HEARING_NOTE_REQUIRE_AUTH` | (Backend) `true`이면 Bearer 토큰이 없는 요청을 막음 | `true` 또는 `false` |
 | `VITE_API_BASE_PATH` | (Frontend) 화면이 부르는 Backend 주소의 앞부분 | `/api/...` |
@@ -131,7 +130,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ### AI 그래프 설명 켜기 (선택)
 
 1. `.env.example`을 복사해서 이름을 `.env`로 바꿉니다.
-2. `GEMINI_API_KEY` 또는 `ANTHROPIC_API_KEY` 중 하나를 넣습니다.
+2. `ANTHROPIC_API_KEY`에 Claude API 키를 넣습니다. (console.anthropic.com 에서 발급, 사용한 만큼 요금이 나옵니다)
 3. Core 서버를 다시 켭니다.
 
 > `.env`는 `.gitignore`에 들어 있어서 깃허브에 올라가지 않습니다. 키를 코드에 직접 쓰지 마세요.
@@ -139,7 +138,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ## 5. 외부 의존성
 
 - **DB:** 없음. 변환 결과 HTML만 `core/output/` 폴더에 파일로 저장합니다. 올린 원본 PDF는 변환이 끝나면 바로 지웁니다.
-- **Core/API:** 그림 설명을 만들 때만 외부 AI API를 부릅니다(Anthropic Messages API 또는 Google Gemini API, 선택). 키가 없으면 부르지 않습니다.
+- **Core/API:** 그림 설명을 만들 때만 외부 AI API를 부릅니다(Anthropic의 Claude API, 선택). 키가 없으면 부르지 않습니다.
 - **기타:** PDF를 읽는 데 PyMuPDF를 씁니다. PyMuPDF는 AGPL 라이선스이므로 서비스에 넣어도 되는지 **확인 필요**입니다.
 
 ---
@@ -153,6 +152,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 - **저시력 사용자 지원:** 고대비(검정 바탕에 노란 글자), 글자 크기 최대 2배, 큰 버튼(44px), 잘 보이는 키보드 초점을 넣었습니다. 설정은 다음에도 유지됩니다.
 - **키보드만으로 모두 사용 가능:** "본문 바로가기" 링크가 있습니다.
 - **화면이 바뀔 때:** 새 화면의 제목으로 초점을 옮겨서 스크린리더가 바로 읽기 시작합니다.
+- **진행 상태 알림:** "처리 중", "변환이 끝났습니다. 표 1개, 그림 3개…" 같은 안내는 알림 영역 하나로만 조용히(`aria-live="polite"`) 알립니다. 읽던 내용을 끊지 않습니다.
 
 ## 폴더 구조
 

@@ -15,8 +15,10 @@ export function Layout() {
       <main id="main" tabIndex={-1}>
         <Outlet />
       </main>
-      {/* 설정을 바꿨을 때 스크린리더에게만 조용히 알려 주는 자리 (눈에는 보이지 않음) */}
-      <p id="live" className="sr-only" aria-live="polite">
+      {/* 이 앱에 하나뿐인 알림 영역. 진행 상태("변환 중", "변환이 끝났습니다")와 설정 변경을
+          스크린리더에게 조용히(polite) 알린다. 읽던 내용을 끊는 assertive는 쓰지 않는다.
+          눈에는 보이지 않지만(sr-only) 스크린리더는 읽는다. */}
+      <p id="live" className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveMessage}
       </p>
     </>

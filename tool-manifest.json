@@ -18,8 +18,6 @@
   "environmentVariables": [
     "ANTHROPIC_API_KEY",
     "CLAUDE_MODEL",
-    "GEMINI_API_KEY",
-    "GEMINI_MODEL",
     "HEARING_NOTE_OUTPUT_DIR",
     "HEARING_NOTE_MAX_UPLOAD_MB",
     "HEARING_NOTE_AIHUB_DIR",

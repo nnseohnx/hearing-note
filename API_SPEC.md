@@ -40,10 +40,10 @@
 **Provider**
 
 ```json
-{ "provider": "Gemini", "ai_enabled": true }
+{ "provider": "Claude", "ai_enabled": true }
 ```
 
-`provider`는 `"Claude"`, `"Gemini"`, `"AI 없음(기본 안내)"` 중 하나입니다.
+`provider`는 `"Claude"` 또는 `"AI 없음(기본 안내)"`입니다.
 
 **ConvertResponse**
 
@@ -100,7 +100,7 @@
 
 ```json
 {
-  "total": 100, "provider": "Gemini",
+  "total": 100, "provider": "Claude",
   "groups": [
     { "kind": "꺾은선그래프", "items": [ { "id": "34872", "title": "연도별 ...", "category": "경제" } ] }
   ]
@@ -111,7 +111,7 @@
 
 ```json
 {
-  "provider": "Gemini",
+  "provider": "Claude",
   "item": {
     "id": "34872", "kind": "꺾은선그래프", "title": "연도별 ...", "category": "경제",
     "description": "사람이 쓴 자세한 설명", "summary": ["한 줄 요약"],
@@ -187,3 +187,10 @@
   Backend는 `code`와 `message`를 그대로 옮겨 예외 응답을 만듭니다.
   Core는 모든 오류를 이 모양으로 보냅니다. 이 모양이 아닌 오류를 받으면 Backend는 502 `CORE_ERROR`로 바꿉니다.
 - 인증을 켠 경우(`HEARING_NOTE_REQUIRE_AUTH=true`) 토큰 검사가 먼저이므로, 없는 주소라도 토큰이 없으면 401입니다.
+
+## 6. 확인 필요 (추측하지 않고 열어 둔 것)
+
+- 공통 응답(CommonResponse)의 정확한 필드 (4장의 형식은 임시입니다)
+- 최종 메뉴·주소, 로그인 토큰을 누가 검증하는지, 브라우저에 토큰이 저장되는 이름
+- Core가 쓰는 라이브러리 중 대표 의존성에 없는 것(PDF를 읽는 PyMuPDF, Claude를 부르는 `anthropic`)을 그대로 써도 되는지
+- 외부 AI API(Anthropic의 Claude API)를 Core에서 직접 불러도 되는지, 아니면 다른 경로를 거쳐야 하는지

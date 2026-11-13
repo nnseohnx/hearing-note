@@ -121,7 +121,6 @@ def test_not_formulas(line):
 def test_pipeline_finds_formulas(tmp_path, monkeypatch):
     """수식이 든 PDF를 만들어 전체 흐름(PDF → 결과)을 확인한다."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     pdf = tmp_path / "math.pdf"
     doc = pymupdf.open()
     page = doc.new_page()
@@ -140,7 +139,6 @@ def test_pipeline_finds_formulas(tmp_path, monkeypatch):
 def test_sample_pdf_has_no_false_formulas(monkeypatch):
     """예시 PDF(표·그래프만 있음)에서 수식을 잘못 찾지 않는지."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     from tests.test_basic import SAMPLE
     from app.services.pipeline import run
     assert run(str(SAMPLE), "t")["n_formulas"] == 0

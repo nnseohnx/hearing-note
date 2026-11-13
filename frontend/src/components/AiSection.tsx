@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { describeDataset } from "../api/hearingNote";
+import { useAnnounce } from "../hooks/settingsContext";
 import type { DatasetDescribe } from "../types/api";
 import { DataTable } from "./DataTable";
 import { ScoreList } from "./ScoreList";
@@ -12,12 +13,15 @@ interface AiSectionProps {
   provider: string;
 }
 
+const BUSY_MESSAGE = "처리 중입니다. 1~2분 걸릴 수 있습니다. 끝나면 이 아래에 AI 설명이 나타납니다.";
+
 /** "AI 설명 만들기" 단추와, 만들어진 AI 설명·정답 비교 */
 export function AiSection({ id, provider }: AiSectionProps) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DatasetDescribe | null>(null);
   const [error, setError] = useState("");
   const aiHeading = useRef<HTMLHeadingElement>(null);
+  const announce = useAnnounce();
 
   const ai = result?.ai ?? null;
 
@@ -31,6 +35,7 @@ export function AiSection({ id, provider }: AiSectionProps) {
     if (busy) return; // 처리 중에 또 누른 것은 무시한다
     setBusy(true);
     setError("");
+    announce(BUSY_MESSAGE);
     try {
       const response = await describeDataset(id);
       setResult(response);
@@ -64,8 +69,9 @@ export function AiSection({ id, provider }: AiSectionProps) {
           <button type="submit" className="primary" id="submit" aria-disabled={busy || undefined}>
             {busy ? "처리 중…" : "AI 설명 만들기"}
           </button>
-          <p id="status" className="status" role="status" aria-live="polite">
-            {busy ? "처리 중입니다. 1~2분 걸릴 수 있습니다. 끝나면 이 아래에 AI 설명이 나타납니다." : ""}
+          {/* 눈으로 보는 안내. 스크린리더에게는 announce()가 알림 영역 하나로 알린다 */}
+          <p id="status" className="status">
+            {busy ? BUSY_MESSAGE : ""}
           </p>
         </form>
       )}
@@ -77,7 +83,11 @@ export function AiSection({ id, provider }: AiSectionProps) {
               AI 요약: {ai.summary}
             </h3>
             {ai.note && <p className="note">{ai.note}</p>}
-            <p className="say">{ai.detail}</p>
+            {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
+            <details className="detail-box">
+              <summary>AI 상세 설명 보기</summary>
+              <p className="say">{ai.detail}</p>
+            </details>
             {ai.data.length > 1 && (
               <DataTable
                 caption="AI가 그래프에서 읽은 값"

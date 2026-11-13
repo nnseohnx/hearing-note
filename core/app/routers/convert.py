@@ -22,7 +22,7 @@ CHUNK = 1024 * 1024
 
 @router.get("/provider", response_model=Provider)
 def provider():
-    """지금 그림 설명에 쓰는 방식(Claude / Gemini / AI 없음)."""
+    """지금 그림 설명에 쓰는 방식(Claude / AI 없음)."""
     return Provider(provider=figure_describe.provider_name(),
                     ai_enabled=figure_describe._provider() is not None)
 

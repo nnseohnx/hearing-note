@@ -25,7 +25,7 @@ export interface CommonErrorResponse {
 // ---------- GET /provider ----------
 
 export interface Provider {
-  /** "Claude", "Gemini", "AI 없음(기본 안내)" 중 하나 */
+  /** "Claude" 또는 "AI 없음(기본 안내)" */
   provider: string;
   ai_enabled: boolean;
 }

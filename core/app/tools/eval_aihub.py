@@ -9,7 +9,7 @@ from app.services import aihub                               # noqa: E402
 from app.services.figure_describe import describe, _provider  # noqa: E402
 
 if _provider() is None:
-    sys.exit("AI 키가 없습니다. .env 에 GEMINI_API_KEY 또는 ANTHROPIC_API_KEY 를 넣어 주세요.")
+    sys.exit("AI 키가 없습니다. .env 에 ANTHROPIC_API_KEY 를 넣어 주세요.")
 items = aihub.load()
 limit = int(sys.argv[1]) if len(sys.argv) > 1 else len(items)
 # 유형별로 골고루 뽑기

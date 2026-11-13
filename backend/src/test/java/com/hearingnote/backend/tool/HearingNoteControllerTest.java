@@ -64,14 +64,14 @@ class HearingNoteControllerTest {
     @Test
     void provider_성공하면_data에_Core의_JSON을_그대로_담는다() throws Exception {
         when(coreClient.getJson("/v1/provider"))
-                .thenReturn(json("{\"provider\": \"Gemini\", \"ai_enabled\": true}"));
+                .thenReturn(json("{\"provider\": \"Claude\", \"ai_enabled\": true}"));
 
         mockMvc.perform(get(BASE + "/provider"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.message").value("정상 처리되었습니다."))
-                .andExpect(jsonPath("$.data.provider").value("Gemini"))
+                .andExpect(jsonPath("$.data.provider").value("Claude"))
                 .andExpect(jsonPath("$.data.ai_enabled").value(true))
                 .andExpect(jsonPath("$", not(hasKey("payload"))));
     }

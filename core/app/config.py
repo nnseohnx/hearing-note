@@ -34,4 +34,4 @@ def aihub_candidates() -> list[pathlib.Path]:
     found = []
     if os.getenv("HEARING_NOTE_AIHUB_DIR"):
         found.append(pathlib.Path(os.environ["HEARING_NOTE_AIHUB_DIR"]))
-    return found + [REPO_ROOT / "data" / "aihub", REPO_ROOT / "data" / "charts", REPO_ROOT]
+    return found + [REPO_ROOT / "data" / "charts", REPO_ROOT / "data" / "aihub", REPO_ROOT]

@@ -64,7 +64,7 @@ Core 안에서의 역할 나누기:
 - 응답 모양을 바꾸면 네 곳을 같이 고친다: `core/app/schemas/`, `API_SPEC.md`, `frontend/src/types/`, 내려받기용 `core/app/templates/result.html`.
 - 화면 스타일은 두 곳에 같은 내용이 있다: `frontend/src/styles/`와 `core/app/static/style.css`(내려받기용 HTML). 한쪽을 바꾸면 다른 쪽도 바꾼다.
 - 새 화면이나 새 주소를 추가하면 세 축 모두에 필요한지 먼저 확인하고, 한 번에 한 축씩 작게 고친다.
-- HTTP 호출은 `httpx`를 쓴다(`requests` 금지). Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
+- 그림 설명은 Claude API만 쓰고, Anthropic 공식 SDK(`anthropic`)로 부른다. 그 밖의 HTTP 호출은 `httpx`를 쓴다(`requests` 금지). Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
 - Flask, Jinja 화면, `requirements.txt`를 다시 들여오지 않는다. (Jinja는 내려받기용 HTML을 만드는 데만 쓴다)
 
 ## 5. API 규칙
@@ -96,7 +96,7 @@ Core 안에서의 역할 나누기:
   "axes": { "frontend": true, "backend": true, "core": true },
   "frontend": { "routePath": "/tools/hearing-note", "menuName": "들리는 강의노트" },
   "backend": { "desiredBasePath": "/api/tools/hearing-note" },
-  "environmentVariables": ["ANTHROPIC_API_KEY", "CLAUDE_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL"]
+  "environmentVariables": ["ANTHROPIC_API_KEY", "CLAUDE_MODEL"]
 }
 ```
 
@@ -135,7 +135,7 @@ README에 적힌 명령만으로 설치·빌드가 되어야 한다.
 
 가이드에 없어서 **싱크인사이트 팀에 확인이 필요한 것**(지어내지 말 것):
 CommonResponse의 정확한 필드, 최종 메뉴·주소, JWT를 누가 검증하는지, 가이드 기준에 없는 라이브러리(예: PyMuPDF) 사용 가능 여부,
-외부 AI API(Anthropic, Gemini) 호출 허용 여부.
+외부 AI API(Anthropic Claude) 호출 허용 여부.
 
 ## 저장소를 공개할 때
 
