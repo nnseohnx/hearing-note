@@ -1,7 +1,9 @@
 # git 작업 규칙
 
 Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일부는 훅(`.claude/hooks/`)이 기계적으로도 막지만,
-훅에 기대지 말고 먼저 이 규칙을 따른다. 훅은 **Claude Code가 실행하는 명령만** 본다. 사람이 자기 터미널에서 치는 명령은 막지 않는다.
+훅에 기대지 말고 먼저 이 규칙을 따른다. 훅은 **Claude Code가 실행하는 명령만** 본다(Bash · PowerShell 도구 모두).
+사람이 자기 터미널에서 치는 명령은 막지 않는다. 훅 판정은 `.claude/hooks/guard.py`가 하고, 훅을 고쳤으면
+`python .claude/hooks/test_guard.py`(Windows: `py -3.11 .claude/hooks/test_guard.py`)로 확인한다.
 
 ## 1. 작업을 시작할 때: main 최신을 받는다
 
@@ -28,6 +30,11 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
     (Squash로 병합하면 `-d`가 거절할 수 있다. PR이 병합된 것을 확인한 뒤에만 `-D`)
 - Claude가 병합을 도왔으면 끝난 뒤 브랜치를 지울지 권해 볼 수 있다. 지우는 것은 사람이 원할 때만 한다.
 - 이미 병합되어 원격에서 지워진 브랜치에 있으면, 사용자에게 알리고 최신 main에서 새 브랜치를 딸지 묻는다.
+- 푸시하기 전에 Claude는 지금 브랜치의 PR 상태를 본다(`gh pr view --json state`). 이미 병합된 PR의 브랜치면 푸시하지 않고
+  사용자에게 알린 뒤, 최신 main에서 새 브랜치를 따서 커밋을 옮긴다(`git cherry-pick`).
+  병합이 끝난 PR에는 나중에 올린 커밋이 들어가지 않아서, 그대로 올리면 main에서 조용히 빠지기 때문이다.
+- 저장소 설정의 "Automatically delete head branches"를 켜 두면 병합된 브랜치가 원격에서 바로 지워져 이런 실수가 줄어든다.
+  이 설정은 저장소 주인이 GitHub 화면에서 켠다(Claude가 바꾸지 않는다).
 
 ## 4. 절대 하지 않는 것 (훅 `block-dangerous-git.sh`가 막음)
 
@@ -39,7 +46,13 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
 ## 5. 커밋하기 전 (훅이 막음)
 
 - `check-secrets.sh`: `.env`·`*.pem` 같은 파일이나 API 키·토큰처럼 보이는 줄이 있으면 커밋을 막는다.
-  키는 `.env`에만 두고 코드에는 환경변수 이름만 쓴다(`ENV.template.md`). 일부러 남기는 예시 줄은 같은 줄에 `secret-check: allow`.
+  키는 `.env`에만 두고 코드에는 환경변수 이름만 쓴다(`ENV.template.md`).
+  - 찾는 규칙은 `.claude/hooks/secret_rules.py`에 있다(공개 도구 gitleaks의 규칙을 옮긴 것, `.claude/skills/THIRD_PARTY.md`).
+    찾은 값은 화면에 찍지 않고 파일 · 줄 번호 · 규칙 이름만 알린다.
+  - 담긴 것(`git add` 한 것)은 언제나 본다. `git add`와 커밋을 한 번에 치는 명령이면 아직 담지 않은 변경과 새 파일도 본다.
+  - 비밀값이 아닌데 걸린 줄, 일부러 남기는 예시 줄은 같은 줄 끝에 `gitleaks:allow`.
+  - 낱말이나 반복으로 된 약한 비밀번호까지 잡지는 못한다. 이 훅을 믿고 값을 코드에 적지 않는다.
+  - 사람이 자기 터미널에서 커밋하기 전에 직접 확인하려면 `git add` 뒤에 `bash .claude/hooks/check-secrets.sh --staged`.
 - `require-tests-before-commit.sh`: 바뀐 축의 검증 명령(README "빌드·실행"과 같음)을 돌려 실패하면 커밋을 막는다.
 
   | 바뀐 폴더 | 돌리는 명령 |
@@ -49,6 +62,10 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
   | `backend/` | `gradlew.bat build` (Mac/Linux: `./gradlew build`), JDK 17로 |
 
   문서만 고쳤으면 아무것도 돌리지 않는다. backend 빌드는 처음에 몇 분 걸릴 수 있다.
+  "바뀐 폴더"는 이렇게 정한다: 이미 `git add` 해 둔 것만 커밋하는 명령(`git commit -m "…"`)이면 **담긴 파일만** 본다.
+  `git add`와 커밋을 한 번에 치거나 `git commit -a`를 쓰면 무엇이 담길지 미리 알 수 없어 **바뀐 파일 전체**를 본다.
+  그래서 손대던 다른 축이 있을 때는 `git add`를 먼저 따로 하고 커밋하면, 담은 것만 검증한다.
+  세 축을 모두 돌려 보려면 `bash .claude/hooks/require-tests-before-commit.sh --all`(verify 에이전트도 이것을 쓴다).
 - **`git add`는 파일을 골라서 한다.** `git add -A`, `git add .`처럼 전부 담지 않는다.
   - 왜: 전부 담으면 실수로 만든 `.env`, 시험용 파일, 큰 PDF, 다른 주제의 변경까지 같이 커밋된다.
   - 이번 커밋 주제에 맞는 파일만 `git add <파일>`로 담는다. 주제가 둘이면 커밋도 둘로 나눈다.
@@ -59,6 +76,8 @@ Claude Code가 이 저장소에서 git을 다룰 때 지킨다. 아래 중 일�
 
 - README "빌드·실행"의 개발 환경이 갖춰져 있으면 된다: Python 3.11(Windows는 `py -3.11`), Poetry, Node.js 22·npm, JDK 17.
 - Windows는 Git for Windows(Git Bash)가 있어야 한다. Claude Code를 Windows에서 쓰려면 원래 필요한 것이다.
+- Claude가 PR 상태를 보거나 PR을 열려면 GitHub CLI(`gh`)에 로그인되어 있어야 한다(`gh auth login`). 훅 자체는 `gh` 없이도 돈다.
+- 파이썬을 찾지 못하면 위험 명령 · 비밀값 훅은 글자만 보고 넓게 막는다(놓치는 것보다 잘못 막는 쪽을 택함).
 - 훅 파일은 줄 끝이 LF여야 한다(`.gitattributes`가 맞춰 준다). 훅이 이상하게 실패하면 이것부터 본다.
 
 ## 7. 커밋 · 브랜치 · PR 형식

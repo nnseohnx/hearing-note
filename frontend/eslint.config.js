@@ -34,4 +34,50 @@ export default tseslint.config(
       ],
     },
   },
+  // 구조 규칙: 화면은 Backend의 "/api..." 주소만 부르고, 서버 요청은 src/api/ 한 곳에서만 한다.
+  // 사람이 기억하지 않아도 lint가 막도록 규칙으로 둔다(.claude/rules/coding.md 1절).
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "axios",
+              message: "서버 요청은 src/api/ 안의 함수로만 합니다. 필요한 함수를 src/api/에 만들어 불러오세요.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message: "서버 요청은 src/api/ 안의 함수(axios)로만 합니다.",
+        },
+      ],
+      // 주소 모양(http://, https://, ws://, wss://)으로 시작하는 글자만 본다. / 는 "/" 다(선택자 안에서는 / 를 그대로 쓸 수 없다).
+      // 링크(<a href="https://…">)와 SVG 이름공간(xmlns="http://www.w3.org/2000/svg")은 서버 요청이 아니므로 뺀다.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "Literal[value=/^(https?|wss?):\\u002f\\u002f/i]:not(JSXAttribute[name.name=/^(href|xmlns)$/] > Literal)",
+          message:
+            "화면 코드에 서버 주소를 직접 쓰지 않습니다. 요청은 상대 주소 \"/api...\"로 Backend에만 보냅니다(Core를 직접 부르지 않기).",
+        },
+        {
+          selector: "TemplateElement[value.raw=/^(https?|wss?):\\u002f\\u002f/i]",
+          message:
+            "화면 코드에 서버 주소를 직접 쓰지 않습니다. 요청은 상대 주소 \"/api...\"로 Backend에만 보냅니다(Core를 직접 부르지 않기).",
+        },
+      ],
+    },
+  },
+  {
+    // 서버 요청을 맡는 곳: 여기서만 axios를 쓸 수 있다
+    files: ["src/api/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": "off" },
+  },
 );

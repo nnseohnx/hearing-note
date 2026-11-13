@@ -9,7 +9,6 @@
 #     작업 브랜치에 main의 새 커밋이 없어도 알리지 않는다(나중에 병합할 때 해결한다).
 #   - 로컬 main에만 있는 커밋이 있으면(갈라짐) 덮어쓰지 않고 알리기만 한다.
 # 접속하는 곳은 이 저장소의 origin 하나뿐이다.
-. "$(dirname "$0")/lib.sh"
 cd "$(dirname "$0")/../.." || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 
