@@ -1,4 +1,20 @@
-.env
+# 비밀값 파일: .claude/hooks/check-secrets.sh가 막는 경로와 같은 목록 (예시 파일 .env.example은 올린다)
+.env*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+credentials.json
+
+# Claude Code 개인 설정·메모 (컴퓨터마다 다름)
+.claude/settings.local.json
+.claude/*.local.md
+
 __pycache__/
 *.pyc
 .venv/
