@@ -1,0 +1,189 @@
+# 들리는 강의노트 API 명세
+
+## 1. 개요
+
+- 도구 이름: 들리는 강의노트
+- toolCode: `HEARING_NOTE`
+- 희망 Base URL: `/api/tools/hearing-note` (최종 주소는 검토 후 확정)
+- 흐름: 브라우저(Frontend) → Backend(`/api/...`) → Core. **Frontend는 Core를 직접 부르지 않습니다.**
+- 필드 이름은 Core(파이썬)가 만든 그대로 `snake_case`입니다. Backend는 Core의 JSON을 바꾸지 않고 `data`에 담아 전달합니다.
+
+## 2. 인증
+
+- JWT Bearer 인증 사용: `Authorization: Bearer <access_token>`
+- 대상: `/api/tools/hearing-note/**` 전체
+- 내 컴퓨터에서 개발할 때는 환경변수 `HEARING_NOTE_REQUIRE_AUTH=false`(기본값)로 인증 검사를 끕니다.
+- **확인 필요:** 토큰의 서명 검증은 서비스 공통 보안 설정이 맡는다고 가정했습니다.
+  이 도구의 Backend는 `HEARING_NOTE_REQUIRE_AUTH=true`일 때 Bearer 토큰이 있는지만 검사합니다.
+- Backend → Core 호출에는 인증을 붙이지 않습니다(내부망 호출 가정, **확인 필요**).
+
+## 3. 엔드포인트 목록
+
+경로는 모두 Base URL(`/api/tools/hearing-note`) 뒤에 붙습니다.
+
+| 메서드 | 경로 | 설명 | 요청 스키마 | 응답 스키마 |
+|--------|------|------|-------------|-------------|
+| GET | `/provider` | 지금 그림 설명에 쓰는 방식(AI 종류) | 없음 | `CommonResponse<Provider>` |
+| POST | `/convert` | PDF를 올려 표·그림·수식 설명 만들기 | `multipart/form-data`: `pdf`(파일, 필수), `lecture`(글자, 선택) | `CommonResponse<ConvertResponse>` |
+| GET | `/results/{job}/html` | 변환 결과를 HTML 파일 하나로 내려받기 | 경로 변수 `job`(16진수 `0-9`, `a-f` 10자) | `text/html` 파일 (CommonResponse 아님) |
+| GET | `/dataset` | 차트 데이터(시범) 목록 | 없음 | `CommonResponse<DatasetList>` |
+| GET | `/dataset/{id}` | 차트 하나의 정답 설명과 값 표 | 경로 변수 `id`(숫자) | `CommonResponse<DatasetDetail>` |
+| GET | `/dataset/{id}/image` | 차트 원본 이미지 | 경로 변수 `id` | `image/jpeg` 등 이미지 (CommonResponse 아님) |
+| POST | `/dataset/{id}/describe` | AI가 차트를 보고 설명을 만들고 정답과 비교 | 경로 변수 `id`, 본문 없음 | `CommonResponse<DatasetDescribe>` |
+
+- 파일 업로드: `Content-Type`을 직접 지정하지 않습니다(브라우저·Axios가 boundary를 만듭니다).
+- 업로드 한도: 파일당·요청당 250MB. 요청 전체 크기로 재기 때문에 파일은 250MB보다 조금 작아야 합니다.
+- `/convert`와 `/dataset/{id}/describe`는 AI 호출 때문에 1~2분 이상 걸릴 수 있습니다.
+
+### 3.1 스키마
+
+**Provider**
+
+```json
+{ "provider": "Gemini", "ai_enabled": true }
+```
+
+`provider`는 `"Claude"`, `"Gemini"`, `"AI 없음(기본 안내)"` 중 하나입니다.
+
+**ConvertResponse**
+
+```json
+{
+  "job": "3f2a9c01be",
+  "provider": "AI 없음(기본 안내)",
+  "result": {
+    "lecture": "자료구조 5주차 정렬",
+    "n_pages": 3, "n_tables": 1, "n_figures": 2, "n_formulas": 1,
+    "pages": [
+      {
+        "number": 1,
+        "title": "정렬 알고리즘 비교",
+        "tables": [
+          {
+            "no": 1, "title": "알고리즘별 실행 시간",
+            "summary": "3행 3열 표입니다. ...",
+            "row_header": true, "is_large": false,
+            "sentences": ["버블 정렬: 평균 412, 최악 800"],
+            "rows": [["알고리즘", "평균", "최악"], ["버블 정렬", "412", "800"]]
+          }
+        ],
+        "figures": [
+          {
+            "no": 1, "kind": "막대그래프",
+            "summary": "퀵 정렬이 가장 빠름", "detail": "가로축은 ...",
+            "caption": "그림 1. 실행 시간", "inner_text": ["412", "버블"],
+            "data": [["알고리즘", "ms"], ["버블", "412"]],
+            "evidence": ["..."], "note": null, "warn": ["500"],
+            "img": "data:image/png;base64,...."
+          }
+        ],
+        "formulas": [
+          {
+            "no": 1, "source": "T(n) = O(n^2)", "latex": "T(n) = O(n^2)",
+            "reading": "티 엔은 ...", "mathml": "<math ...>...</math>",
+            "unknown": [], "ok": true
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `rows`와 `data`의 첫 행은 머리글입니다. `row_header`가 true이면 각 행의 첫 칸이 행 머리글입니다.
+- `warn`: 설명에 나왔지만 원본 글에서 찾지 못한 숫자 목록입니다. 화면에 "확인 필요"로 표시합니다.
+- `note`: AI를 쓰지 못했을 때의 안내 문장입니다. 없으면 `null`.
+- `unknown`: 읽기 규칙에 없는 수식 기호 목록. `ok`가 false이면 수식 자동 변환 실패입니다.
+- `pages`에는 표·그림·수식이 하나라도 있는 쪽만 들어갑니다.
+
+**DatasetList**
+
+```json
+{
+  "total": 100, "provider": "Gemini",
+  "groups": [
+    { "kind": "꺾은선그래프", "items": [ { "id": "34872", "title": "연도별 ...", "category": "경제" } ] }
+  ]
+}
+```
+
+**DatasetDetail**
+
+```json
+{
+  "provider": "Gemini",
+  "item": {
+    "id": "34872", "kind": "꺾은선그래프", "title": "연도별 ...", "category": "경제",
+    "description": "사람이 쓴 자세한 설명", "summary": ["한 줄 요약"],
+    "table": [["연도", "값"], ["2020", "10"]]
+  },
+  "nav": { "prev": "34871", "next": null }
+}
+```
+
+**DatasetDescribe**
+
+```json
+{
+  "error": null,
+  "ai": { "kind": "꺾은선그래프", "summary": "...", "detail": "...", "data": [["연도", "값"]], "note": null },
+  "score": { "value_recall": 0.75, "kind_ok": true, "found": ["10"], "missed": ["12"], "extra_numbers": ["99"] }
+}
+```
+
+- AI 키가 없으면 `error`에 안내 문장이 들어가고 `ai`와 `score`는 `null`입니다(HTTP 200).
+- `value_recall`은 0~1 사이 숫자이고, 정답 값이 없으면 `null`입니다.
+
+## 4. 응답 포맷
+
+> **확인 필요:** 서비스가 지정한 CommonResponse의 정확한 필드를 아직 받지 못했습니다.
+> 아래는 임시 형식이며, Backend의 `CommonResponse` 클래스 한 곳만 고치면 바뀌도록 만들었습니다.
+
+- 성공 응답 필드: `data`
+
+```json
+{ "success": true, "code": "OK", "message": "정상 처리되었습니다.", "data": { } }
+```
+
+- 예외 응답 필드: `payload` (추가 정보가 없으면 `null`)
+
+```json
+{ "success": false, "code": "PDF_READ_FAILED", "message": "PDF를 읽지 못했습니다.", "payload": null }
+```
+
+| HTTP 상태 | code | 뜻 |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | PDF 파일이 없거나 PDF가 아님, 경로 변수 형식 오류, 허용하지 않는 메서드·형식 |
+| 401 | `UNAUTHORIZED` | Bearer 토큰 없음 |
+| 404 | `NOT_FOUND` | 결과 파일이나 차트가 없음 |
+| 413 | `FILE_TOO_LARGE` | 250MB 초과 |
+| 422 | `PDF_READ_FAILED` | PDF를 읽지 못함 |
+| 502 | `CORE_ERROR` | Core가 꺼져 있거나 오류를 돌려줌 |
+| 504 | `CORE_TIMEOUT` | Core 응답이 제한 시간을 넘김 |
+| 500 | `INTERNAL_ERROR` | 그 밖의 오류 |
+
+- 파일 응답(`/results/{job}/html`, `/dataset/{id}/image`)은 성공하면 파일 그대로, 실패하면 위 예외 응답(JSON)입니다.
+
+## 5. Core 연동
+
+- Core URL 설정 키: 환경변수 `HEARING_NOTE_CORE_URL` (기본값 `http://127.0.0.1:8000`)
+- 제한 시간 설정 키: 환경변수 `HEARING_NOTE_CORE_TIMEOUT_SECONDS` (기본값 600). 요청을 보낸 뒤 Core의 응답을 기다리는 시간입니다.
+- 호출 방식: **WebClient** (PDF 변환이 오래 걸리는 요청이라서)
+- 호출 경로: Backend 경로의 Base URL 자리에 `/v1`을 넣은 것과 같습니다.
+
+| Backend 경로 | Core 경로 |
+|---|---|
+| `GET /provider` | `GET /v1/provider` |
+| `POST /convert` | `POST /v1/convert` |
+| `GET /results/{job}/html` | `GET /v1/results/{job}/html` |
+| `GET /dataset` | `GET /v1/dataset` |
+| `GET /dataset/{id}` | `GET /v1/dataset/{id}` |
+| `GET /dataset/{id}/image` | `GET /v1/dataset/{id}/image` |
+| `POST /dataset/{id}/describe` | `POST /v1/dataset/{id}/describe` |
+| (상태 확인용) | `GET /health` → `{"status": "ok"}` |
+
+- Core의 성공 응답: 3.1의 스키마 JSON 그대로(감싸지 않음). Backend가 `data`에 담습니다.
+- Core의 예외 응답: 위 표와 같은 HTTP 상태 + `{"code": "PDF_READ_FAILED", "message": "PDF를 읽지 못했습니다."}`.
+  Backend는 `code`와 `message`를 그대로 옮겨 예외 응답을 만듭니다.
+  Core는 모든 오류를 이 모양으로 보냅니다. 이 모양이 아닌 오류를 받으면 Backend는 502 `CORE_ERROR`로 바꿉니다.
+- 인증을 켠 경우(`HEARING_NOTE_REQUIRE_AUTH=true`) 토큰 검사가 먼저이므로, 없는 주소라도 토큰이 없으면 401입니다.

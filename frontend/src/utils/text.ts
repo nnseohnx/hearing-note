@@ -1,0 +1,19 @@
+/**
+ * 긴 문장을 제목에 쓸 수 있게 줄인다. (예전 화면의 truncate(40)과 같은 규칙)
+ * - 길이가 length + 5 이하이면 그대로 둔다.
+ * - 더 길면 낱말 중간에서 끊지 않고 앞부분만 남긴 뒤 "..."을 붙인다.
+ */
+export function shorten(text: string, length = 40): string {
+  const end = "...";
+  if (text.length <= length + 5) return text;
+
+  const head = text.slice(0, length - end.length);
+  const lastSpace = head.lastIndexOf(" ");
+  const cut = lastSpace === -1 ? head : head.slice(0, lastSpace);
+  return cut + end;
+}
+
+/** 오류 신고 메일 링크를 만든다. 제목만 채워 두고 받는 사람은 사용자가 정한다. */
+export function reportMailto(subject: string): string {
+  return "mailto:?subject=" + encodeURIComponent(subject);
+}

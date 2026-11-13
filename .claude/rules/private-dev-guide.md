@@ -54,19 +54,18 @@ Core 안에서의 역할 나누기:
 - `services/`: 실제 일(PDF 뽑기, 표 요약, 수식 읽기, 그림 설명, 숫자 검증).
 - `tools/`: 평가·일괄 실행 같은 보조 도구.
 
-## 4. 지금 코드와의 관계 (전환 중 규칙)
+## 4. 지금 코드의 구조 (세 축으로 옮김)
 
-현재 저장소는 Flask 단일 앱이다(`app.py`, `templates/`, `static/`, `hearing_note/`). 가이드에는 Flask가 없다.
-어느 축까지 제출할지는 **팀과 멘토가 정한다.** 정해지기 전까지 Claude는 이렇게 한다.
+저장소는 세 축으로 나뉘어 있다: `frontend/`(React) → `backend/`(Spring Boot) → `core/`(FastAPI). Flask는 더 이상 쓰지 않는다.
 
-- 기능 로직은 `hearing_note/` 안에 **웹 프레임워크와 무관한 순수 파이썬 함수**로 쓴다.
-  `hearing_note/` 안에서 `flask`를 import하지 않는다. (나중에 `core/app/services/`로 그대로 옮기기 위함)
-- `app.py`는 얇게 유지한다. 주소를 받고, `hearing_note`를 부르고, 결과를 돌려주는 일만 한다.
-- 함수가 돌려주는 결과는 모양이 일정한 dict로 유지하고, 키를 바꾸면 테스트와 화면을 같이 고친다.
-  (나중에 Pydantic 모델로 바꾸기 쉽게)
-- 새 화면이나 새 주소를 추가해 달라는 요청을 받으면, 기존 Flask 방식으로 할지 3번 구조로 할지 **먼저 물어본다.**
-- 구조를 통째로 옮기는 작업(Flask → FastAPI, Jinja → React)은 요청받았을 때만 하고, 한 번에 한 축씩 작게 한다.
-- 새 의존성은 `requests` 대신 `httpx`를 쓴다. Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
+- 기능 로직은 `core/app/services/` 안에 **웹 프레임워크와 무관한 순수 파이썬 함수**로 쓴다.
+  `services/` 안에서 `fastapi`를 import하지 않는다. 주소는 `routers/`, 응답 모양은 `schemas/`에 둔다.
+- Backend는 얇게 유지한다. 검사하고, Core를 부르고, 공통 응답으로 감싸는 일만 한다. 계산이나 설명 만들기를 Backend에 넣지 않는다.
+- 응답 모양을 바꾸면 네 곳을 같이 고친다: `core/app/schemas/`, `API_SPEC.md`, `frontend/src/types/`, 내려받기용 `core/app/templates/result.html`.
+- 화면 스타일은 두 곳에 같은 내용이 있다: `frontend/src/styles/`와 `core/app/static/style.css`(내려받기용 HTML). 한쪽을 바꾸면 다른 쪽도 바꾼다.
+- 새 화면이나 새 주소를 추가하면 세 축 모두에 필요한지 먼저 확인하고, 한 번에 한 축씩 작게 고친다.
+- HTTP 호출은 `httpx`를 쓴다(`requests` 금지). Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
+- Flask, Jinja 화면, `requirements.txt`를 다시 들여오지 않는다. (Jinja는 내려받기용 HTML을 만드는 데만 쓴다)
 
 ## 5. API 규칙
 
@@ -86,7 +85,7 @@ Core 안에서의 역할 나누기:
 ## 6. 꼭 있어야 하는 문서와, 같이 고쳐야 하는 것
 
 **tool-manifest.json** (필수). 아래는 우리가 쓸 희망값이며 최종값은 싱크인사이트 팀이 정한다.
-`axes`와 그 아래 항목은 **실제로 소스가 있는 축만** true로 쓴다.
+`axes`와 그 아래 항목은 **실제로 소스가 있는 축만** true로 쓴다. 실제 파일은 저장소 맨 위의 `tool-manifest.json`이며, 아래는 모양을 보여 주는 예시다.
 
 ```json
 {
@@ -94,7 +93,7 @@ Core 안에서의 역할 나누기:
   "toolName": "들리는 강의노트",
   "toolVersion": "1.0.0",
   "description": "강의자료 PDF의 표·그림·수식을 스크린리더용 설명과 접근성 HTML로 바꿔 주는 도구",
-  "axes": { "frontend": false, "backend": false, "core": true },
+  "axes": { "frontend": true, "backend": true, "core": true },
   "frontend": { "routePath": "/tools/hearing-note", "menuName": "들리는 강의노트" },
   "backend": { "desiredBasePath": "/api/tools/hearing-note" },
   "environmentVariables": ["ANTHROPIC_API_KEY", "CLAUDE_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL"]
@@ -131,7 +130,7 @@ README에 적힌 명령만으로 설치·빌드가 되어야 한다.
 2. 비밀값이나 실제 접속 주소가 들어가지 않았는가?
 3. 주소·환경변수·실행 방법을 바꿨다면 6번의 문서를 같이 고쳤는가?
 4. 금지 파일이 커밋 대상에 들어 있지 않은가? (`git status`로 확인)
-5. `pytest`가 통과하는가? Frontend를 고쳤다면 `npm run build`와 `npm run lint`도 통과하는가?
+5. 고친 축의 검증 명령이 통과하는가? Core: `core`에서 `poetry run pytest` / Frontend: `npm run build`와 `npm run lint` / Backend: `.\gradlew.bat build`
 6. 가이드에 없는 내용을 추측해서 쓰지 않았는가? 추측한 곳은 "확인 필요"로 표시했는가?
 
 가이드에 없어서 **싱크인사이트 팀에 확인이 필요한 것**(지어내지 말 것):

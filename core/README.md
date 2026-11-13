@@ -1,0 +1,84 @@
+# Core (파이썬 · FastAPI)
+
+강의자료 PDF에서 표·그림·수식을 찾아 스크린리더로 듣기 좋은 설명을 만드는 부분입니다.
+Backend만 Core를 부릅니다. 브라우저(Frontend)는 Core를 직접 부르지 않습니다.
+
+## 필요한 것
+
+- Python 3.11.x (3.12는 안 됩니다)
+- Poetry
+
+```bash
+py -3.11 -m pip install --user poetry
+```
+
+## 설치 · 테스트 · 실행
+
+`core` 폴더에서 실행합니다. (Mac/Linux는 `py -3.11 -m poetry` 대신 `poetry`)
+
+```bash
+py -3.11 -m poetry install
+```
+
+```bash
+py -3.11 -m poetry run pytest
+```
+
+```bash
+py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- 켜졌는지 확인: http://127.0.0.1:8000/health
+- 자동으로 만들어지는 API 설명서: http://127.0.0.1:8000/docs
+- 주소와 응답 모양은 저장소 맨 위의 `API_SPEC.md`에 있습니다.
+
+## 폴더 구조
+
+```
+pyproject.toml, poetry.lock   필요한 라이브러리 목록과 정확한 버전
+app/
+  main.py                     서버 시작점
+  config.py                   폴더 위치, 환경변수 읽기
+  errors.py                   오류 응답을 {code, message} 한 가지 모양으로
+  routers/                    주소만 정의 (convert.py, dataset.py)
+  schemas/                    요청·응답 모양 (Pydantic)
+  services/                   실제 일을 하는 곳
+    pdf_extract.py              PDF에서 표·그림·글자 뽑기
+    table_describe.py           표 요약·문장 만들기 (AI 없음)
+    math_describe.py            수식 → 한국어 읽기 + MathML (AI 없음)
+    figure_describe.py          그래프 설명 (Claude / Gemini / 기본 안내)
+    verify.py                   원본에 없는 숫자 "확인 필요"
+    pipeline.py                 전체 연결
+    export_html.py              내려받기용 접근성 HTML 만들기
+    aihub.py                    AI Hub 차트 데이터 읽기·채점
+  templates/, static/         내려받기용 HTML의 틀과 스타일
+  tools/                      일괄 평가·예시 PDF 만들기
+tests/                        자동 테스트
+output/                       내려받기용 결과 HTML (깃허브에 올라가지 않음)
+```
+
+## 보조 도구
+
+```bash
+py -3.11 -m poetry run python -m app.tools.run_testset
+```
+
+```bash
+py -3.11 -m poetry run python -m app.tools.eval_aihub 10
+```
+
+```bash
+py -3.11 -m poetry run python -m app.tools.make_samples
+```
+
+## 환경 변수
+
+전체 목록은 저장소 맨 위의 `ENV.template.md`에 있습니다. 키가 하나도 없어도 실행됩니다.
+(표·수식 설명은 키 없이 동작하고, 그림은 그림 속 글자만 보여 줍니다.)
+
+## 고칠 때 주의할 점
+
+- `services/` 안에서는 FastAPI를 import하지 않습니다. 웹과 상관없는 순수 함수로 둡니다.
+- 응답 모양(`schemas/`)을 바꾸면 `API_SPEC.md`, `frontend/src/types`, `templates/result.html`을 같이 고칩니다.
+- 내려받기용 HTML의 스타일(`static/style.css`)은 화면(`frontend`)의 스타일과 같은 내용입니다. 한쪽을 바꾸면 다른 쪽도 바꿉니다.
+- 올라온 원본 PDF는 임시 폴더에만 두고 변환이 끝나면 지웁니다(저작권 보호).

@@ -1,0 +1,20 @@
+/* 스타일 시작 파일.
+
+   Tailwind는 쓸 수 있게 넣되, preflight(Tailwind의 기본 초기화 CSS)는 일부러 뺐다.
+   preflight는 목록의 점·번호와 제목·문단의 여백을 모두 지우는데,
+   - 목록 모양이 사라지면 일부 스크린리더(VoiceOver)가 목록을 "목록"이라고 읽어 주지 않고,
+   - 접근성 점검을 마친 기존 화면 모양이 달라지기 때문이다.
+   그래서 "tailwindcss" 전체를 불러오지 않고 theme(색·크기 변수)와 utilities(클래스)만 불러온다.
+
+   app.css(기존 화면 스타일)는 components 층에 넣었다. 화면 모양은 그대로이고,
+   나중에 Tailwind 클래스를 붙이면 그 클래스가 app.css보다 우선해서 적용된다. */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* "sr-only"는 app.css에 이미 같은 이름의 클래스가 있다(화면에서는 숨기고 스크린리더만 읽게 하는 것).
+   Tailwind가 같은 이름으로 하나 더 만들어 점검을 마친 스타일과 섞이지 않게, Tailwind 쪽은 만들지 않도록 한다. */
+@source not inline("sr-only");
+
+@import "./app.css" layer(components);

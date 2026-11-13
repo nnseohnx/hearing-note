@@ -1,0 +1,165 @@
+// API_SPEC.md에 적힌 응답 모양을 그대로 옮긴 타입.
+// 필드 이름은 Core(파이썬)가 보내는 그대로 snake_case로 둔다.
+
+/** 표 한 장의 내용. 첫 행은 머리글이다. */
+export type Rows = string[][];
+
+// ---------- 공통 응답 (확인 필요: 서비스가 정한 정확한 필드를 아직 받지 못한 임시 형식) ----------
+
+/** 성공 응답. 실제 내용은 data에 들어 있다. */
+export interface CommonResponse<T> {
+  success: boolean;
+  code: string;
+  message: string;
+  data: T;
+}
+
+/** 예외 응답. 추가 정보가 없으면 payload는 null이다. */
+export interface CommonErrorResponse {
+  success: boolean;
+  code: string;
+  message: string;
+  payload: unknown;
+}
+
+// ---------- GET /provider ----------
+
+export interface Provider {
+  /** "Claude", "Gemini", "AI 없음(기본 안내)" 중 하나 */
+  provider: string;
+  ai_enabled: boolean;
+}
+
+// ---------- POST /convert ----------
+
+export interface ConvertResponse {
+  job: string;
+  provider: string;
+  result: ConvertResult;
+}
+
+export interface ConvertResult {
+  lecture: string;
+  n_pages: number;
+  n_tables: number;
+  n_figures: number;
+  n_formulas: number;
+  /** 표·그림·수식이 하나라도 있는 쪽만 들어 있다 */
+  pages: ResultPage[];
+}
+
+export interface ResultPage {
+  number: number;
+  title: string;
+  tables: ResultTable[];
+  figures: ResultFigure[];
+  formulas: ResultFormula[];
+}
+
+export interface ResultTable {
+  no: number;
+  title: string;
+  summary: string;
+  /** true이면 각 행의 첫 칸이 행 머리글이다 */
+  row_header: boolean;
+  is_large: boolean;
+  sentences: string[];
+  rows: Rows;
+}
+
+export interface ResultFigure {
+  no: number;
+  kind: string;
+  summary: string;
+  detail: string;
+  caption: string;
+  inner_text: string[];
+  data: Rows;
+  evidence: string[];
+  /** AI를 쓰지 못했을 때의 안내 문장. 없으면 null */
+  note: string | null;
+  /** 설명에 나왔지만 원본 글에서 찾지 못한 숫자. 화면에 "확인 필요"로 보여 준다 */
+  warn: string[];
+  /** data: 로 시작하는 이미지 주소 */
+  img: string;
+}
+
+export interface ResultFormula {
+  no: number;
+  source: string;
+  latex: string;
+  reading: string;
+  mathml: string;
+  /** 읽기 규칙에 없는 기호 목록 */
+  unknown: string[];
+  /** false이면 수식 자동 변환 실패 */
+  ok: boolean;
+}
+
+// ---------- GET /dataset ----------
+
+export interface DatasetList {
+  total: number;
+  provider: string;
+  groups: DatasetGroup[];
+}
+
+export interface DatasetGroup {
+  kind: string;
+  items: DatasetListItem[];
+}
+
+export interface DatasetListItem {
+  id: string;
+  title: string;
+  category: string;
+}
+
+// ---------- GET /dataset/{id} ----------
+
+export interface DatasetDetail {
+  provider: string;
+  item: DatasetItem;
+  nav: DatasetNav;
+}
+
+export interface DatasetItem {
+  id: string;
+  kind: string;
+  title: string;
+  category: string;
+  description: string;
+  summary: string[];
+  table: Rows;
+}
+
+export interface DatasetNav {
+  prev: string | null;
+  next: string | null;
+}
+
+// ---------- POST /dataset/{id}/describe ----------
+
+export interface DatasetDescribe {
+  /** AI 키가 없으면 안내 문장이 들어가고 ai와 score는 null이다 */
+  error: string | null;
+  ai: DatasetAi | null;
+  score: DatasetScore | null;
+}
+
+export interface DatasetAi {
+  kind: string;
+  summary: string;
+  detail: string;
+  data: Rows;
+  note: string | null;
+}
+
+export interface DatasetScore {
+  /** 0~1 사이 숫자. 정답 값이 없으면 null */
+  value_recall: number | null;
+  kind_ok: boolean;
+  found: string[];
+  missed: string[];
+  extra_numbers: string[];
+}
