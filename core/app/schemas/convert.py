@@ -55,7 +55,10 @@ class DecorationItem(BaseModel):
     no: int
     kind: Text = "기타"
     summary: Text = ""
-    img: str = ""
+    detail: Text = ""          # AI의 자세한 설명 (장식 판단이 틀렸을 때를 위해 버리지 않는다)
+    warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
+    same_as: SameAs | None = None   # 앞에서 나온 장식 그림과 똑같으면 처음 나온 곳 (no 는 장식 그림 번호)
+    img: str = ""              # 같은 장식 그림이 다시 나오면 빈 글자 (이미지를 다시 싣지 않음)
 
 
 class Notice(BaseModel):
@@ -66,9 +69,10 @@ class Notice(BaseModel):
 
 
 class FilterCount(BaseModel):
-    """규칙으로 거른 그림의 이유와 개수."""
+    """규칙으로 거른 그림의 이유와 개수(서로 다른 그림 수), 나온 쪽."""
     reason: Text
     count: int
+    pages: list[int] = []
 
 
 class FormulaItem(BaseModel):

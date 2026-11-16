@@ -15,6 +15,19 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
   const headingId = `f${figure.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
+  const valueTable = (
+    <DataTable
+      caption={`그림 ${figure.no}에서 읽은 값 (${
+        figure.data_source === "label"
+          ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
+          : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
+      })`}
+      regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
+      rows={figure.data}
+      rowHeader
+    />
+  );
+
   return (
     <article className="item" aria-labelledby={headingId}>
       <h3 id={headingId} tabIndex={-1}>
@@ -57,18 +70,16 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
         <p className="say">{figure.detail}</p>
       </details>
 
-      {figure.data.length > 1 && (
-        <DataTable
-          caption={`그림 ${figure.no}에서 읽은 값 (${
-            figure.data_source === "label"
-              ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
-              : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
-          })`}
-          regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
-          rows={figure.data}
-          rowHeader
-        />
-      )}
+      {figure.data.length > 1 &&
+        (figure.same_as ? (
+          // 같은 그림이 다시 나온 자리는 더 짧게: 값 표는 접어 두고 원할 때 다시 본다
+          <details>
+            <summary>그림 {figure.no}에서 읽은 값 표 다시 보기</summary>
+            {valueTable}
+          </details>
+        ) : (
+          valueTable
+        ))}
 
       {figure.inner_text.length > 0 && (
         // AI 설명이 없을 때(note가 있을 때)는 그림 안 글자가 유일한 단서라서 펼쳐 둔다

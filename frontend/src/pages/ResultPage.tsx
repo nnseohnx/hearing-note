@@ -10,6 +10,7 @@ import { TableItem } from "../components/TableItem";
 import { useConvertResult } from "../hooks/resultContext";
 import { paths } from "../routes/paths";
 import type { ResultPage as ResultPageData } from "../types/api";
+import { pageRanges } from "../utils/text";
 
 /** 그 단계(error·check)의 알림이 있는 쪽 번호. 맨 위에 모아서 알린다. */
 function pagesWith(pages: ResultPageData[], level: "error" | "check"): number[] {
@@ -71,8 +72,8 @@ export function ResultPage() {
       )}
       {checkPages.length > 0 && (
         <p className="warn">
-          <strong>확인 필요:</strong> <PageLinks numbers={checkPages} />에 읽지 않은 수식 조각이
-          있습니다.
+          <strong>확인 필요:</strong> <PageLinks numbers={checkPages} />에 확인이 필요한 내용이
+          있습니다. 각 쪽 맨 앞의 안내를 봐 주세요.
         </p>
       )}
       {filtered.length > 0 && (
@@ -85,6 +86,7 @@ export function ResultPage() {
             {filtered.map((item) => (
               <li key={item.reason}>
                 {item.reason} {item.count}개
+                {(item.pages ?? []).length > 0 && ` (${pageRanges(item.pages ?? [])})`}
               </li>
             ))}
           </ul>

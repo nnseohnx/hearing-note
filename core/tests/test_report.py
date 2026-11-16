@@ -129,7 +129,8 @@ def test_detection_error_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(pymupdf.Page, "find_tables", boom)
     pdf = _deck(tmp_path, 2, {})
     pages = extract(pdf)
-    assert pages[0].errors == ["표를 찾는 중에 오류가 나서 이 쪽의 표를 찾지 못했습니다."]
+    assert len(pages[0].errors) == 1 and "표를 찾지 못했습니다" in pages[0].errors[0]
+    assert "원본 PDF의 이 쪽을 직접 확인해 주세요" in pages[0].errors[0]   # 할 수 있는 일을 말한다
 
     r = run(pdf, "t")
     assert [p["number"] for p in r["pages"]] == [1, 2]   # 다른 것이 없어도 오류가 난 쪽은 결과에 나온다
@@ -166,6 +167,9 @@ def test_formula_fragment_is_reported(tmp_path, monkeypatch):
     ("/m².", False),      # 단위 조각은 수식이 아니다
     (": 1 m²", False),
     ("x + y = 3", False),  # 진짜 수식
+    ("× 10³", False),      # 그래프 축의 배율 표시는 수식 조각이 아니다
+    ("= 3x + 2", True),    # 왼쪽이 잘린 식: 조용히 버리지 않고 조각으로 알린다
+    ("= “", False),        # 등호 뒤에 글자·숫자가 없으면 조각이 아니라 잡음
     ("개체군 크기를 비교한다", False),
 ])
 def test_formula_fragment_rule(line, fragment):
@@ -196,3 +200,127 @@ def test_download_html_shows_notices():
     deco_block = html.split("2쪽에서 장식으로 본 그림 1개")[1].split("</section>")[0]
     assert "<h3" not in deco_block   # 장식 그림은 제목(h3)으로 만들지 않는다 (제목 이동이 내용 그림에만 걸리게)
     assert 'href="#p2"' in html.split("처리하지 못한 곳이 있습니다")[1].split("</p>")[0]   # 맨 위에서 그 쪽으로 이동
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 경우
+
+def _fake_claude_with(monkeypatch, make):
+    """make(호출 번호) → dict 또는 예외. 부른 횟수를 센다."""
+    import app.services.figure_describe as fd
+    calls = []
+
+    def answer(png, prompt):
+        calls.append(prompt)
+        d = make(len(calls))
+        if isinstance(d, Exception):
+            raise d
+        return json.dumps({"seen": [], "decorative": False, "kind": "사진", "summary": "설명", "detail": "자세히.",
+                           "data": [], "data_source": "none", "evidence": [], **d}, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    return calls
+
+
+def test_decoration_numbers_are_checked_and_detail_kept(tmp_path, monkeypatch):
+    """장식 그림의 한 줄 설명에도 원본에 없는 숫자는 '확인 필요'. AI의 자세한 설명도 버리지 않는다."""
+    _fake_claude_with(monkeypatch, lambda n: {"decorative": True, "summary": "매출 30% 증가를 강조한 꾸밈 사진",
+                                              "detail": "사람들이 웃고 있는 사진입니다."})
+    pdf = _deck(tmp_path, 1, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
+    deco = run(pdf, "t")["pages"][0]["decorations"][0]
+    assert deco["warn"] == ["30"] and deco["detail"] == "사람들이 웃고 있는 사진입니다."
+
+
+def test_repeated_decoration_calls_ai_once_and_skips_image(tmp_path, monkeypatch):
+    calls = _fake_claude_with(monkeypatch, lambda n: {"decorative": True, "summary": "꾸밈 사진"})
+    photo = _image(400, 280, seed=3)
+    pdf = _deck(tmp_path, 6, {1: [((280, 150, 680, 430), photo)], 3: [((280, 150, 680, 430), photo)]})
+    r = run(pdf, "t")
+    decos = [d for p in r["pages"] for d in p["decorations"]]
+    assert len(calls) == 1 and [d["no"] for d in decos] == [1, 2]
+    assert decos[1]["same_as"] == {"page": 2, "no": 1}
+    assert decos[0]["img"] and decos[1]["img"] == ""   # 같은 이미지를 다시 싣지 않는다 (내려받기 HTML이 커지지 않게)
+    ConvertResult.model_validate(r)
+
+
+def test_ai_failure_is_reported_and_not_reused(tmp_path, monkeypatch):
+    """AI 설명이 실패하면 그 쪽에 오류로 알리고, 같은 그림이 다시 나오면 다시 시도한다."""
+    import anthropic
+    import httpx2
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+                              if n == 1 else {"summary": "두 번째에 성공"})
+    chart = _image(400, 280, seed=3)
+    pdf = _deck(tmp_path, 6, {0: [((280, 150, 680, 430), chart)], 2: [((280, 150, 680, 430), chart)]})
+    r = run(pdf, "t")
+    assert len(calls) == 2   # 실패한 결과는 다시 쓰지 않는다
+    first, second = r["pages"][0], r["pages"][1]
+    notice = first["notices"][0]
+    assert notice["level"] == "error" and "그림 1" in notice["message"] and "요청이 너무 많습니다" in notice["message"]
+    assert second["figures"][0]["summary"] == "두 번째에 성공" and second["figures"][0]["same_as"] is None
+    assert second["notices"] == []
+
+
+def test_repeated_figure_checks_numbers_against_its_own_page(tmp_path, monkeypatch):
+    """같은 그림의 설명을 다시 쓸 때도 숫자 대조는 그 쪽의 글로 다시 한다."""
+    _fake_claude_with(monkeypatch, lambda n: {"summary": "버블 정렬 412ms"})
+    chart = _image(400, 280, seed=3)
+    doc = pymupdf.open()
+    for i in range(6):
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((60, 60), "버블 정렬은 412ms" if i == 2 else f"{i + 1}쪽", fontsize=24, fontname=KOREAN)
+        if i in (0, 2):
+            page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=chart)
+    r = run(_save(doc, tmp_path), "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert figs[0]["warn"] == ["412"] and figs[1]["warn"] == []
+
+
+def test_render_and_image_read_errors_are_reported(tmp_path, monkeypatch):
+    import app.services.pdf_extract as pe
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    pdf = _deck(tmp_path, 1, {0: [((100, 150, 400, 350), _image(300, 200, seed=1)),
+                                  ((500, 150, 800, 350), _image(300, 200, seed=2))]})
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("broken")
+    monkeypatch.setattr(pe, "_render", boom)
+    errors = extract(pdf)[0].errors
+    assert len(errors) == 1 and "그림 2개" in errors[0]   # 같은 말을 그림 수만큼 반복하지 않는다
+    monkeypatch.undo()
+
+    monkeypatch.setattr(pymupdf.Page, "get_image_info", boom)
+    errors = extract(pdf)[0].errors
+    assert any("이미지를 읽는 중에 오류" in e for e in errors)
+
+
+def test_filtered_reason_lists_pages(tmp_path):
+    """거른 그림은 이유와 개수에 더해 어느 쪽인지도 알린다. 작은 이미지는 수식 그림일 수도 있다고 적는다."""
+    doc = pymupdf.open()
+    for i in range(3):
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((60, 60), f"{i + 1}쪽", fontsize=24, fontname=KOREAN)
+    doc[1].insert_image(pymupdf.Rect(100, 100, 400, 130), stream=_image(300, 30, seed=4))   # 30pt 높이: 작음
+    r = run(_save(doc, tmp_path), "t")
+    (item,) = r["filtered"]
+    assert "수식" in item["reason"] and item["count"] == 1 and item["pages"] == [2]
+    ConvertResult.model_validate(r)
+
+
+def test_download_html_review_cases():
+    base = {"lecture": "강의", "n_pages": 2, "n_tables": 0, "n_figures": 0, "n_formulas": 0, "n_decorations": 1,
+            "filtered": [], "pages": [{"number": 1, "title": "가", "tables": [], "figures": [], "formulas": [],
+                                       "notices": [],
+                                       "decorations": [{"no": 1, "kind": "사진", "summary": "30% 꾸밈",
+                                                        "detail": "웃는 사람들", "warn": ["30"], "img": "data:,"}]}]}
+    html = export_html.render(ConvertResult.model_validate(base).model_dump(), "AI 없음")
+    assert "표, 그래프, 수식을 찾지 못했습니다" in html   # 장식·알림만 있어도 화면과 같은 안내
+    deco = html.split("1쪽에서 장식으로 본 그림")[1]
+    assert "확인 필요" in deco and "30" in deco and "웃는 사람들" in deco
+
+    fig = {"no": 2, "kind": "막대그래프", "summary": "s", "detail": "d", "img": "data:,",
+           "data": [["항목", "값"], ["A", "1"]], "same_as": {"page": 1, "no": 1}}
+    base["pages"][0].update(figures=[dict(fig, no=1, same_as=None), fig], decorations=[])
+    base["n_figures"] = 2
+    html = export_html.render(ConvertResult.model_validate(base).model_dump(), "AI 없음")
+    repeat = html.split('id="f2"')[1]
+    assert "<details" in repeat.split("<table")[0].split("상세 설명 보기")[1]   # 같은 그림의 값 표는 접어 둔다 (더 짧게)

@@ -55,7 +55,10 @@ export interface ConvertResult {
 export interface FilterCount {
   /** 예: "여러 쪽에 반복되는 배경·로고" */
   reason: string;
+  /** 서로 다른 그림 수 (같은 로고가 여러 쪽에 나와도 1개) */
   count: number;
+  /** 나온 쪽 번호 */
+  pages?: number[];
 }
 
 export interface ResultPage {
@@ -75,7 +78,13 @@ export interface ResultDecoration {
   no: number;
   kind: string;
   summary: string;
-  /** data: 로 시작하는 이미지 주소 */
+  /** AI의 자세한 설명 (장식 판단이 틀렸을 때를 위해 남긴다) */
+  detail?: string;
+  /** 설명에 나왔지만 원본 글에서 찾지 못한 숫자. "확인 필요"로 보여 준다 */
+  warn?: string[];
+  /** 앞에서 나온 장식 그림과 똑같으면 처음 나온 곳 (no는 장식 그림 번호) */
+  same_as?: SameAs | null;
+  /** data: 로 시작하는 이미지 주소. 같은 장식 그림이 다시 나오면 빈 글자 */
   img: string;
 }
 

@@ -18,6 +18,20 @@ export function gwa(n: number): string {
   return [2, 4, 5, 9].includes(n % 10) ? "와" : "과";
 }
 
+/** [1, 2, 3, 7] → "1~3쪽, 7쪽". (내려받기 HTML의 page_ranges 와 같은 규칙) */
+export function pageRanges(pages: number[]): string {
+  const parts: string[] = [];
+  let start: number | null = null;
+  pages.forEach((page, index) => {
+    if (start === null) start = page;
+    if (index + 1 === pages.length || pages[index + 1] !== page + 1) {
+      parts.push(start === page ? `${page}쪽` : `${start}~${page}쪽`);
+      start = null;
+    }
+  });
+  return parts.join(", ");
+}
+
 /** 오류 신고 메일 링크를 만든다. 제목만 채워 두고 받는 사람은 사용자가 정한다. */
 export function reportMailto(subject: string): string {
   return "mailto:?subject=" + encodeURIComponent(subject);

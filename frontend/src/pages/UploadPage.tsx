@@ -23,10 +23,13 @@ function doneMessage(result: ConvertResult): string {
     (page.notices ?? []).some((notice) => notice.level === "error"),
   ).length;
   const failed = errorPages > 0 ? ` 처리하지 못한 곳이 ${errorPages}쪽 있습니다.` : "";
+  const decorations = result.n_decorations
+    ? ` 장식으로 본 그림 ${result.n_decorations}개는 각 쪽 끝에 적었습니다.`
+    : "";
   if (tables + figures + formulas === 0) {
-    return `변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.${failed}`;
+    return `변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.${decorations}${failed}`;
   }
-  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.${failed}`;
+  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.${decorations}${failed}`;
 }
 
 /** 첫 화면: PDF를 올리고 변환을 시작한다 */

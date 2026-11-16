@@ -155,6 +155,7 @@ def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str) -> dict
     except Exception as e:  # 어떤 오류든 변환 전체를 멈추지 않고 기본 안내로 대신한다
         d = fallback(inner_text, caption)
         d["note"] = f"AI 설명을 만들지 못해 기본 안내로 대신합니다. ({_why_failed(e)})"
+        d["failed_reason"] = _why_failed(e)   # pipeline이 쪽 알림(오류)으로 올리고 결과에서는 뺀다
         return d
     d.pop("seen", None)   # 모델이 먼저 적어 본 '보이는 글자'. 설명을 돕는 용도라 결과에는 넣지 않는다
     d.setdefault("data", [])

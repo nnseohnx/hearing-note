@@ -49,11 +49,12 @@ CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s
 FIGURE_CAPTION_RE = re.compile(r"^\s*(그림|Figure|Fig\.|차트|그래프)\s*\d+", re.I)
 
 # 규칙으로 거른 그림의 이유 (결과 화면에 그대로 보인다)
-SMALL = "작은 이미지(아이콘·로고)"
+SMALL = "작은 이미지(아이콘·로고, 작은 수식 그림일 수도 있음)"
 PATTERN = "몇 픽셀짜리 무늬를 늘려 붙인 것"
 REPEATED = "여러 쪽에 반복되는 배경·로고"
 TEXT_BOX = "글을 두른 글상자"
 PAGE_BACKGROUND = "쪽 전체를 덮는 배경 도형"
+CHECK_ORIGINAL = "원본 PDF의 이 쪽을 직접 확인해 주세요."   # 오류 안내마다 붙이는 '할 수 있는 일'
 
 
 @dataclass
@@ -284,12 +285,12 @@ def extract(pdf_path: str) -> list[Page]:
         p = Page(number=page.number + 1, title=lines[0][:60] if lines else f"{page.number + 1}쪽", text=text)
         filtered = defaultdict(set)
         if page.number in image_failed:
-            p.errors.append("이미지를 읽는 중에 오류가 나서 이 쪽의 이미지 그림을 찾지 못했습니다.")
+            p.errors.append("이미지를 읽는 중에 오류가 나서 이 쪽의 이미지 그림을 찾지 못했습니다. " + CHECK_ORIGINAL)
         try:
             drawings = page.get_drawings()
         except Exception:
             drawings = []
-            p.errors.append("도형을 읽는 중에 오류가 나서 이 쪽의 도형 그림과 표 테두리를 찾지 못했습니다.")
+            p.errors.append("도형을 읽는 중에 오류가 나서 이 쪽의 도형 그림과 표 테두리를 찾지 못했습니다. " + CHECK_ORIGINAL)
 
         # ---- 표 (차트로 판단한 것은 빼서 그림으로 넘긴다) ----
         table_rects, chart_rects = [], []
@@ -310,7 +311,7 @@ def extract(pdf_path: str) -> list[Page]:
                     table_rects.append(rect)
                     p.tables.append(Table(rows=rows, caption=caption))
         except Exception:
-            p.errors.append("표를 찾는 중에 오류가 나서 이 쪽의 표를 찾지 못했습니다.")
+            p.errors.append("표를 찾는 중에 오류가 나서 이 쪽의 표를 찾지 못했습니다. " + CHECK_ORIGINAL)
 
         # ---- 그림 (이미지) ----
         fig_rects = []
@@ -347,7 +348,7 @@ def extract(pdf_path: str) -> list[Page]:
                     pass
                 fig_rects.append((rect, "vector"))
         except Exception:
-            p.errors.append("도형으로 그린 그림을 찾는 중에 오류가 나서 이 쪽의 도형 그림을 찾지 못했습니다.")
+            p.errors.append("도형으로 그린 그림을 찾는 중에 오류가 나서 이 쪽의 도형 그림을 찾지 못했습니다. " + CHECK_ORIGINAL)
         # 차트로 판단해 표에서 뺀 영역은 그림 후보로 넣는다. (도형 묶음이 따로 잡히지 않아도 빠지지 않게)
         fig_rects += [(rect, "vector") for rect in chart_rects]
 
@@ -358,22 +359,26 @@ def extract(pdf_path: str) -> list[Page]:
             if any(_overlaps(rect, k[0]) for k in kept):
                 continue
             kept.append((rect, kind))
+        render_failed = 0
         for rect, kind in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
             pad = rect + (-6, -6, 6, 6)
             try:
                 png = _render(page, pad)
             except Exception:
-                p.errors.append("그림 하나를 이미지로 잘라 내지 못해 설명하지 못했습니다.")
+                render_failed += 1
                 continue
             p.figures.append(Figure(png=png, bbox=tuple(rect), kind=kind,
                                     inner_text=_inner_text(page, pad),
                                     caption=_caption_near(page, rect)))
 
+        if render_failed:
+            p.errors.append(f"그림 {render_failed}개를 이미지로 잘라 내지 못해 설명하지 못했습니다. " + CHECK_ORIGINAL)
+
         # ---- 수식 (표·그림 안의 글자는 제외) ----
         try:
             p.formulas, p.fragments = _formulas(page, table_rects + [k[0] for k in kept])
         except Exception:
-            p.errors.append("수식을 찾는 중에 오류가 나서 이 쪽의 수식을 찾지 못했습니다.")
+            p.errors.append("수식을 찾는 중에 오류가 나서 이 쪽의 수식을 찾지 못했습니다. " + CHECK_ORIGINAL)
         p.filtered = dict(filtered)
         pages.append(p)
     return pages
