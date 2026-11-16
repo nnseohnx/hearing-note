@@ -179,6 +179,9 @@ _COMBINING_RE = re.compile(r"(?<![A-Za-z])(\w)([" + "".join(_COMBINING) + "])(?!
 _DERIV_TEXT = re.compile(r"(?<![A-Za-z\\])([d∂])([²³]?[A-Za-z]?)\s*/\s*((?:\1[A-Za-z][²³]?)+)(?![A-Za-z])")
 # roots(c), Var(X) 처럼 괄호 앞의 세 글자 이상 영어 낱말 → \operatorname (한 글자씩 끊어 읽지 않게)
 _WORD_CALL = re.compile(r"(?<![\\A-Za-z{])([A-Za-z]{3,})(?=\s*\()")
+# (survivorship) 처럼 괄호 앞이 아니어도, 모음이 둘 이상 든 다섯 글자 이상 영어 낱말 → 낱말로 읽기
+# (dxdy 처럼 변수를 붙여 쓴 것은 짧거나 모음이 없어서 걸리지 않는다)
+_LONG_WORD = re.compile(r"(?<![\\A-Za-z{])([A-Za-z]{5,})(?![A-Za-z])")
 
 
 def _is_latin(c: str) -> bool:
@@ -220,6 +223,8 @@ def normalize(src: str) -> str:
     s = "".join(f"\\{_UNI2CMD[c]} " if c in _UNI2CMD else c for c in s)
     s = _FUNC_WORD.sub(r"\\\1 ", s)
     s = _WORD_CALL.sub(r"\\operatorname{\1}", s)
+    s = _LONG_WORD.sub(lambda m: (f"\\operatorname{{{m.group(1)}}}"
+                                  if sum(c in "aeiouAEIOU" for c in m.group(1)) >= 2 else m.group(1)), s)
     return re.sub(r"\s+", " ", s).strip()
 
 

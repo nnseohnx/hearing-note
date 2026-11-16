@@ -226,6 +226,9 @@ READING_CASES = [
     ("Hölder", "H ö l d e r"),
     ("a | b, c | d", "a 세로선 b 쉼표 c 세로선 d"),
     (r"\sum^{n} a", "n 까지의 합, a"),
+    # 괄호 앞이 아니어도 모음이 든 다섯 글자 이상 영어 낱말은 낱말로 읽는다 (한 글자씩 끊지 않게)
+    ("(survivorship) = n_{x}/n_{0}", "괄호 열고 survivorship 괄호 닫고 이퀄 n 아래첨자 x 나누기 n 아래첨자 0"),
+    (r"\int f \, dxdy", "적분 f d x d y"),
 ]
 
 
