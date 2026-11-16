@@ -9,9 +9,14 @@ r"""수식을 '한국어 읽기 문장'과 'MathML'로 바꾼다. AI 없이 규�
 
 읽는 법을 바꾸고 싶으면 아래 SYMBOLS 사전만 고치면 된다.
 규칙에 없는 명령(예: \foo)은 'unknown'에 담아 화면에 "확인 필요"로 표시한다. (나중에 LLM 보완 예정)
+
+뜻을 단정할 수 없는 기호는 틀린 뜻으로 읽지 않고 중립으로 읽는다.
+  예) 짝 없는 | 는 '세로선'(조건부 확률·집합 조건·나누어떨어짐 중 무엇인지 모름), ~ 는 '물결'
+      A^{T} 는 '제곱'이 아니라 '전치', A^{-1} 은 '역' (전치·역행렬인지 거듭제곱인지 단정하지 않기 위해)
 """
 import html
 import re
+import unicodedata
 
 # ---------------------------------------------------------------------------
 # 1. 규칙 사전   이름: (한국어 읽기, 화면에 보일 글자, MathML 태그)
@@ -30,13 +35,28 @@ SYMBOLS = {
     "Theta": ("대문자 세타", "Θ", "mi"), "Lambda": ("대문자 람다", "Λ", "mi"),
     "Sigma": ("대문자 시그마", "Σ", "mi"), "Phi": ("대문자 피", "Φ", "mi"),
     "Omega": ("대문자 오메가", "Ω", "mi"), "Pi": ("대문자 파이", "Π", "mi"),
+    "zeta": ("제타", "ζ", "mi"), "nu": ("뉴", "ν", "mi"), "iota": ("이오타", "ι", "mi"),
+    "upsilon": ("입실론", "υ", "mi"), "vartheta": ("세타", "ϑ", "mi"), "varrho": ("로", "ϱ", "mi"),
+    "Xi": ("대문자 크사이", "Ξ", "mi"), "Psi": ("대문자 프사이", "Ψ", "mi"),
+    "Upsilon": ("대문자 입실론", "Υ", "mi"),
     # 함수 이름
     "sin": ("사인", "sin", "mi"), "cos": ("코사인", "cos", "mi"), "tan": ("탄젠트", "tan", "mi"),
     "log": ("로그", "log", "mi"), "ln": ("자연로그", "ln", "mi"), "exp": ("익스포넨셜", "exp", "mi"),
     "max": ("맥스", "max", "mi"), "min": ("민", "min", "mi"), "det": ("행렬식", "det", "mi"),
+    "sinh": ("하이퍼볼릭 사인", "sinh", "mi"), "cosh": ("하이퍼볼릭 코사인", "cosh", "mi"),
+    "tanh": ("하이퍼볼릭 탄젠트", "tanh", "mi"), "sec": ("시컨트", "sec", "mi"),
+    "csc": ("코시컨트", "csc", "mi"), "cot": ("코탄젠트", "cot", "mi"),
+    "arcsin": ("아크사인", "arcsin", "mi"), "arccos": ("아크코사인", "arccos", "mi"),
+    "arctan": ("아크탄젠트", "arctan", "mi"), "arg": ("편각", "arg", "mi"),
+    "gcd": ("최대공약수", "gcd", "mi"), "dim": ("차원", "dim", "mi"), "ker": ("커널", "ker", "mi"),
+    "deg": ("차수", "deg", "mi"), "Pr": ("확률", "Pr", "mi"),
+    "Re": ("실수부", "ℜ", "mi"), "Im": ("허수부", "ℑ", "mi"),
     # 큰 연산자 (위·아래 첨자를 따로 읽음)
     "sum": ("합", "∑", "mo"), "prod": ("곱", "∏", "mo"), "int": ("적분", "∫", "mo"),
     "lim": ("극한", "lim", "mo"),
+    "iint": ("이중적분", "∬", "mo"), "iiint": ("삼중적분", "∭", "mo"), "oint": ("폐곡선 적분", "∮", "mo"),
+    "sup": ("상한", "sup", "mo"), "inf": ("하한", "inf", "mo"),
+    "limsup": ("상극한", "lim sup", "mo"), "liminf": ("하극한", "lim inf", "mo"),
     # 연산·관계 기호
     "times": ("곱하기", "×", "mo"), "cdot": ("곱하기", "⋅", "mo"), "div": ("나누기", "÷", "mo"),
     "pm": ("플러스 마이너스", "±", "mo"), "mp": ("마이너스 플러스", "∓", "mo"),
@@ -54,6 +74,41 @@ SYMBOLS = {
     "cdots": ("점점점", "⋯", "mo"), "ldots": ("점점점", "…", "mo"), "dots": ("점점점", "…", "mo"),
     "angle": ("각", "∠", "mo"), "circ": ("도", "∘", "mo"), "prime": ("프라임", "′", "mo"),
     "{": ("중괄호 열고", "{", "mo"), "}": ("중괄호 닫고", "}", "mo"),
+    # 관계·기하
+    "mid": ("세로선", "∣", "mo"), "sim": ("물결", "∼", "mo"), "simeq": ("근사적으로 같음", "≃", "mo"),
+    "cong": ("합동", "≅", "mo"), "perp": ("수직", "⊥", "mo"), "parallel": ("평행", "∥", "mo"),
+    "ll": ("매우 작음", "≪", "mo"), "gg": ("매우 큼", "≫", "mo"),
+    "leqslant": ("작거나 같음", "≤", "mo"), "geqslant": ("크거나 같음", "≥", "mo"),
+    "lt": ("작음", "<", "mo"), "gt": ("큼", ">", "mo"),
+    "triangle": ("삼각형", "△", "mi"), "degree": ("도", "°", "mo"),
+    # 논리·집합 (이산수학)
+    "neg": ("부정", "¬", "mo"), "lnot": ("부정", "¬", "mo"),
+    "land": ("그리고", "∧", "mo"), "wedge": ("그리고", "∧", "mo"),
+    "lor": ("또는", "∨", "mo"), "vee": ("또는", "∨", "mo"),
+    "supset": ("포함", "⊃", "mo"), "supseteq": ("포함하거나 같음", "⊇", "mo"),
+    "subsetneq": ("진부분집합", "⊊", "mo"), "nsubseteq": ("부분집합 아님", "⊈", "mo"),
+    "nsubset": ("부분집합 아님", "⊄", "mo"), "setminus": ("차집합", "∖", "mo"),
+    "complement": ("여집합", "∁", "mi"), "varnothing": ("공집합", "∅", "mi"),
+    "ni": ("원소로 가짐", "∋", "mo"), "nexists": ("존재하지 않음", "∄", "mo"),
+    "therefore": ("그러므로", "∴", "mo"), "because": ("왜냐하면", "∵", "mo"),
+    "Leftrightarrow": ("필요충분조건", "⇔", "mo"), "implies": ("이면", "⟹", "mo"),
+    "leftrightarrow": ("양쪽 화살표", "↔", "mo"), "mapsto": ("대응", "↦", "mo"),
+    "leftarrow": ("왼쪽 화살표", "←", "mo"), "gets": ("왼쪽 화살표", "←", "mo"),
+    "Leftarrow": ("왼쪽 이중 화살표", "⇐", "mo"), "longrightarrow": ("화살표", "⟶", "mo"),
+    "uparrow": ("위 화살표", "↑", "mo"), "downarrow": ("아래 화살표", "↓", "mo"),
+    "oplus": ("원 플러스", "⊕", "mo"), "otimes": ("원 곱하기", "⊗", "mo"),
+    "bmod": ("모드", "mod", "mo"), "top": ("탑", "⊤", "mi"), "intercal": ("탑", "⊺", "mi"),
+    "bot": ("바텀", "⊥", "mi"),
+    # 묶는 기호 (짝이 맞으면 절댓값·노름·바닥·천장으로 묶어 읽는다)
+    "lfloor": ("바닥 열고", "⌊", "mo"), "rfloor": ("바닥 닫고", "⌋", "mo"),
+    "lceil": ("천장 열고", "⌈", "mo"), "rceil": ("천장 닫고", "⌉", "mo"),
+    "langle": ("꺾쇠 열고", "⟨", "mo"), "rangle": ("꺾쇠 닫고", "⟩", "mo"),
+    "Vert": ("이중 세로선", "‖", "mo"), "lVert": ("이중 세로선", "‖", "mo"),
+    "rVert": ("이중 세로선", "‖", "mo"),
+    # 그 밖의 문자·점
+    "ell": ("엘", "ℓ", "mi"), "hbar": ("에이치 바", "ℏ", "mi"),
+    "vdots": ("세로 점점점", "⋮", "mo"), "ddots": ("대각선 점점점", "⋱", "mo"),
+    "ast": ("별표", "∗", "mo"), "star": ("별", "⋆", "mo"), "bullet": ("점", "•", "mo"),
     # 한 글자 기호
     "+": ("플러스", "+", "mo"), "-": ("마이너스", "−", "mo"), "=": ("이퀄", "=", "mo"),
     "<": ("작음", "<", "mo"), ">": ("큼", ">", "mo"), "/": ("나누기", "/", "mo"),
@@ -62,28 +117,81 @@ SYMBOLS = {
     "|": ("세로선", "|", "mo"), ",": ("쉼표", ",", "mo"), "!": ("팩토리얼", "!", "mo"),
     "'": ("프라임", "′", "mo"), "%": ("퍼센트", "%", "mo"),
 }
-BIG_OPS = {"sum", "prod", "int", "lim"}
-SPACING = {",", ";", ":", "!", " ", "quad", "qquad", "displaystyle", "textstyle", "limits"}
-FRAC_CMDS = {"frac", "dfrac", "tfrac"}
-TEXT_CMDS = {"text", "textrm", "mathrm", "mbox", "operatorname"}
+BIG_OPS = {"sum", "prod", "int", "lim", "iint", "iiint", "oint", "sup", "inf", "limsup", "liminf",
+           "max", "min"}
+INT_OPS = {"int", "iint", "iiint", "oint"}     # "a 부터 b 까지 적분", "D 에서 이중적분"
+LIMIT_OPS = {"lim", "limsup", "liminf"}         # "x 화살표 0 일 때의 극한"
+UNDER_OPS = BIG_OPS - INT_OPS                   # MathML에서 첨자를 아래·위에 두는 것
+SPACING = {",", ";", ":", "!", " ", "quad", "qquad", "displaystyle", "textstyle", "limits",
+           "hline", "nonumber", "notag", "\\"}
+FRAC_CMDS = {"frac", "dfrac", "tfrac", "cfrac"}
+TEXT_CMDS = {"text", "textrm", "mathrm", "mbox"}
+# \operatorname{...} 과 PDF의 roots(c) 같은 낱말. 아래에 없는 낱말은 원문 그대로 읽는다 (한 글자씩 끊지 않음)
+OPERATOR_WORDS = {
+    "Var": "분산", "var": "분산", "Cov": "공분산", "cov": "공분산", "Corr": "상관계수",
+    "rank": "랭크", "tr": "대각합", "Tr": "대각합", "sgn": "부호", "sign": "부호",
+    "argmax": "아그맥스", "argmin": "아그민", "diag": "대각", "span": "생성", "proj": "정사영",
+}
+ARG_OPS = {"argmax", "argmin"}                  # 첨자를 큰 연산자처럼 읽는 낱말
+# 짝으로 묶어 읽는 기호: 여는 것 → (닫는 것, 종류)
+PAIRS = {"lfloor": ("rfloor", "floor"), "lceil": ("rceil", "ceil")}
+SAME_BARS = {"|": "abs", "Vert": "norm", "lVert": "norm", "rVert": "norm"}
+DELIM_READ = {"abs": "절댓값", "norm": "노름", "floor": "바닥 함수", "ceil": "천장 함수"}
+DELIM_ML = {"abs": ("|", "|"), "norm": ("‖", "‖"), "floor": ("⌊", "⌋"), "ceil": ("⌈", "⌉")}
+# 행렬·경우 나누기·여러 줄 수식 환경
+MATRIX_ENVS = {"matrix": ("행렬", "", ""), "pmatrix": ("행렬", "(", ")"), "bmatrix": ("행렬", "[", "]"),
+               "Bmatrix": ("행렬", "{", "}"), "vmatrix": ("행렬식", "|", "|"),
+               "Vmatrix": ("행렬", "‖", "‖"), "smallmatrix": ("행렬", "", ""), "array": ("배열", "", "")}
+CASES_ENVS = {"cases", "dcases"}
+LINES_ENVS = {"aligned", "align", "align*", "gathered", "gather", "gather*", "split", "eqnarray",
+              "eqnarray*", "multline", "alignat", "equation", "equation*"}
 STYLE_CMDS = {"mathbf", "mathit", "mathcal", "mathbb", "boldsymbol", "mathsf"}
 DELIM_CMDS = {"left", "right", "big", "Big", "bigl", "bigr", "Bigl", "Bigr"}
 ACCENTS = {  # 이름: (읽기, 위에 붙는 글자)
     "overline": ("바", "¯"), "bar": ("바", "¯"), "hat": ("햇", "^"), "widehat": ("햇", "^"),
     "vec": ("벡터", "→"), "dot": ("닷", "˙"), "tilde": ("틸드", "~"),
+    "overrightarrow": ("벡터", "→"), "widetilde": ("틸드", "~"), "ddot": ("더블 닷", "¨"),
+    "underline": ("밑줄", "_"),
 }
+VECTOR_ACCENTS = {"vec", "overrightarrow"}   # "벡터 v" 처럼 앞에 읽는 것
+UNDER_ACCENTS = {"underline"}                # MathML에서 아래에 붙는 것
 
 # ---------------------------------------------------------------------------
 # 2. 유니코드 → LaTeX 맞추기 (PDF에서 뽑은 글자는 x² 처럼 나온다)
 # ---------------------------------------------------------------------------
 _SUP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱ", "0123456789+-ni")
 _SUB = str.maketrans("₀₁₂₃₄₅₆₇₈₉₊₋ₙᵢ", "0123456789+-ni")
+_NO_UNI = {"bullet"}   # • 는 글머리표로 더 많이 쓰이므로 기호로 바꾸지 않는다
 _UNI2CMD = {}
 for _name, (_r, _ch, _t) in SYMBOLS.items():
-    if len(_ch) == 1 and not _ch.isascii() and _name.isalpha():
+    if len(_ch) == 1 and not _ch.isascii() and _name.isalpha() and _name not in _NO_UNI:
         _UNI2CMD.setdefault(_ch, _name)
-_UNI2CMD.update({"·": "cdot", "Σ": "sum", "∑": "sum", "Π": "prod", "∏": "prod"})
-_FUNC_WORD = re.compile(r"(?<![\\A-Za-z])(sin|cos|tan|log|ln|exp|lim|max|min)(?![A-Za-z])")
+_UNI2CMD.update({"·": "cdot", "Σ": "sum", "∑": "sum", "Π": "prod", "∏": "prod", "⊺": "top"})
+_FUNC_WORD = re.compile(r"(?<![\\A-Za-z])(sinh|cosh|tanh|arcsin|arccos|arctan|sin|cos|tan|cot|csc"
+                        r"|log|ln|exp|lim|max|min|det|gcd)(?![A-Za-z])")
+# PDF에서 뽑힌 x̄ 처럼 글자 뒤에 붙는 결합 기호 → 악센트 명령
+_COMBINING = {"\u0304": "bar", "\u0305": "overline", "\u0302": "hat", "\u0303": "tilde",
+              "\u0307": "dot", "\u0308": "ddot", "\u20d7": "vec"}
+_COMBINING_RE = re.compile(r"(\w)([" + "".join(_COMBINING) + "])")
+# d/dx, dy/dx, ∂f/∂x 처럼 글자로 쓴 미분 → \frac
+_DERIV_TEXT = re.compile(r"(?<![A-Za-z\\])([d∂])([²³]?[A-Za-z]?)\s*/\s*\1([A-Za-z][²³]?)(?![A-Za-z])")
+# roots(c), Var(X) 처럼 괄호 앞의 세 글자 이상 영어 낱말 → \operatorname (한 글자씩 끊어 읽지 않게)
+_WORD_CALL = re.compile(r"(?<![\\A-Za-z{])([A-Za-z]{3,})(?=\s*\()")
+
+
+def _plain_char(c: str) -> str:
+    if "\U0001D400" <= c <= "\U0001D7FF" or c == "ℎ":   # 수학용 글자 → 보통 글자
+        return unicodedata.normalize("NFKC", c)
+    d = unicodedata.normalize("NFD", c)                  # ȳ 처럼 한 글자로 합쳐진 것 → y + 윗줄
+    if len(d) == 2 and d[1] in _COMBINING and not ("가" <= c <= "힣"):
+        return d
+    return c
+
+
+def _plain_math_letters(s: str) -> str:
+    """수학용 기울임·굵은 글자(𝑁, 𝑡, 𝜆, 𝐱 …)를 보통 글자로, ȳ 같은 합친 글자를 글자 + 결합 기호로 바꾼다.
+    위첨자 ² 나 한글은 건드리지 않는다."""
+    return "".join(_plain_char(c) for c in s)
 
 
 def normalize(src: str) -> str:
@@ -93,13 +201,18 @@ def normalize(src: str) -> str:
         if s.startswith(a) and s.endswith(b) and len(s) > len(a) + len(b):
             s = s[len(a):-len(b)].strip()
             break
-    s = s.replace("−", "-").replace("–", "-").replace("∕", "/")
+    s = _plain_math_letters(s)
+    s = _COMBINING_RE.sub(lambda m: f"\\{_COMBINING[m.group(2)]}{{{m.group(1)}}}", s)
+    s = s.replace("−", "-").replace("–", "-").replace("∕", "/").replace("||", "‖")
+    s = _DERIV_TEXT.sub(lambda m: f"\\frac{{{m.group(1)}{m.group(2)}}}{{{m.group(1)}{m.group(3)}}}", s)
+    s = re.sub(r"\\arg\s*\\(max|min)(?![A-Za-z])", r"\\operatorname*{arg\1}", s)
     s = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱ]+", lambda m: "^{" + m.group().translate(_SUP) + "}", s)
     s = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋ₙᵢ]+", lambda m: "_{" + m.group().translate(_SUB) + "}", s)
     s = re.sub(r"√\(([^()]*)\)", r"\\sqrt{\1}", s)
     s = s.replace("√", "\\sqrt ")
     s = "".join(f"\\{_UNI2CMD[c]} " if c in _UNI2CMD else c for c in s)
     s = _FUNC_WORD.sub(r"\\\1 ", s)
+    s = _WORD_CALL.sub(r"\\operatorname{\1}", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -108,9 +221,60 @@ def normalize(src: str) -> str:
 #    노드 모양: ("num","3") ("var","x") ("text","속도") ("char",".") ("sym","alpha")
 #              ("unknown","foo") ("group",[...]) ("frac",분자,분모) ("sqrt",안,몇제곱근)
 #              ("script",밑,아래첨자,위첨자) ("accent","hat",안) ("binom",n,k)
+#              ("op","rank") ("delim","abs",안) ("env","pmatrix",[[칸,...],...]) ("pmod",안) ("not",안)
 # ---------------------------------------------------------------------------
 # 숫자는 10,000 처럼 천 단위 쉼표가 있어도 한 덩어리로 읽는다
 _TOKEN = re.compile(r"\\([A-Za-z]+|.)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)|([A-Za-z])|([가-힣]+)|(\S)")
+
+
+def _bar_of(node):
+    """node 가 묶는 기호(또는 첨자 붙은 묶는 기호)면 그 기호 이름."""
+    base = node[1] if node[0] == "script" else node
+    return base[1] if base[0] == "sym" else None
+
+
+def _wrap(kind, inner_nodes, closer):
+    """여는 기호~닫는 기호 사이를 ("delim", 종류, 안) 으로 묶는다. 닫는 기호의 첨자는 묶음에 붙인다."""
+    node = ("delim", kind, ("group", inner_nodes))
+    if closer[0] == "script":
+        return ("script", node, closer[2], closer[3])
+    return node
+
+
+def _pair_delims(nodes: list) -> list:
+    """같은 줄 안에서 짝이 맞는 묶는 기호를 묶는다.
+
+    - ⌊…⌋, ⌈…⌉: 여는 것 뒤의 첫 닫는 것과 짝.
+    - |…|, ‖…‖: 같은 기호가 짝수 개이고, 앞에서부터 둘씩 짝지었을 때 안이 모두 비어 있지 않을 때만.
+      (P(A|B) 처럼 하나뿐이거나, {x | |x|<1} 처럼 홀수면 뜻을 단정할 수 없으므로 묶지 않는다 → '세로선')
+    """
+    out, i = [], 0
+    while i < len(nodes):
+        name = _bar_of(nodes[i]) if nodes[i][0] != "script" else None
+        if name in PAIRS:
+            close, kind = PAIRS[name]
+            j = next((k for k in range(i + 1, len(nodes)) if _bar_of(nodes[k]) == close), None)
+            if j is not None:
+                out.append(_wrap(kind, nodes[i + 1:j], nodes[j]))
+                i = j + 1
+                continue
+        out.append(nodes[i])
+        i += 1
+    nodes = out
+    for kind in ("abs", "norm"):
+        marks = [k for k, n in enumerate(nodes) if SAME_BARS.get(_bar_of(n)) == kind]
+        if not marks or len(marks) % 2:
+            continue
+        pairs = list(zip(marks[0::2], marks[1::2]))
+        if any(b - a < 2 or nodes[a][0] == "script" for a, b in pairs):
+            continue
+        out, last = [], 0
+        for a, b in pairs:
+            out += nodes[last:a]
+            out.append(_wrap(kind, nodes[a + 1:b], nodes[b]))
+            last = b + 1
+        nodes = out + nodes[last:]
+    return nodes
 
 
 class _Parser:
@@ -139,6 +303,10 @@ class _Parser:
     def parse(self):
         return ("group", self.parse_list(stop_at_brace=False))
 
+    def is_cmd(self, name) -> bool:
+        t = self.peek()
+        return t is not None and t[0] == "cmd" and t[1] == name
+
     def parse_list(self, stop_at_brace: bool):
         nodes = []
         while self.peek() is not None:
@@ -150,7 +318,43 @@ class _Parser:
             node = self.parse_scripted()
             if node is not None:
                 nodes.append(node)
-        return nodes
+        return _pair_delims(nodes)
+
+    def parse_cell(self):
+        r"""행렬·경우 나누기의 한 칸: & 나 \\ 나 \end 앞까지."""
+        nodes = []
+        while self.peek() is not None and not (self.is_char("&") or self.is_cmd("\\") or self.is_cmd("end")):
+            if self.is_char("}"):
+                self.next()
+                continue
+            node = self.parse_scripted()
+            if node is not None:
+                nodes.append(node)
+        return ("group", _pair_delims(nodes))
+
+    def parse_env(self):
+        r"""\begin{이름} … \end{이름} → ("env", 이름, 줄 목록). 줄은 칸 목록."""
+        name = self._raw_text_arg()
+        if name == "array" and self.is_char("{"):
+            self._raw_text_arg()  # 칸 정렬 지정 {cc} 은 읽지 않는다
+        rows, row = [], []
+        while self.peek() is not None:
+            row.append(self.parse_cell())
+            if self.is_char("&"):
+                self.next()
+                continue
+            if self.is_cmd("\\"):
+                self.next()
+                rows.append(row)
+                row = []
+                continue
+            if self.is_cmd("end"):
+                self.next()
+                self._raw_text_arg()
+            break
+        rows.append(row)
+        rows = [r for r in rows if any(c[1] for c in r)]   # 끝에 붙은 줄바꿈으로 생긴 빈 줄은 뺀다
+        return ("env", name, rows)
 
     def parse_scripted(self):
         base = self.parse_atom()
@@ -234,6 +438,26 @@ class _Parser:
             return ("sqrt", self.parse_arg(), index)
         if val in TEXT_CMDS:
             return ("text", self._raw_text_arg())
+        if val == "operatorname":
+            if self.is_char("*"):
+                self.next()
+            return ("op", self._raw_text_arg())
+        if val == "begin":
+            return self.parse_env()
+        if val == "end":   # 짝 없는 end
+            self._raw_text_arg()
+            return None
+        if val == "pmod":
+            return ("pmod", self.parse_arg())
+        if val == "not":
+            inner = self.parse_atom()
+            negated = {("sym", "in"): "notin", ("sym", "="): "neq", ("sym", "subset"): "nsubset",
+                       ("sym", "subseteq"): "nsubseteq", ("sym", "exists"): "nexists"}
+            if inner in negated:
+                return ("sym", negated[inner])
+            return ("not", inner) if inner is not None else None
+        if val == "|":
+            return ("sym", "Vert")
         if val in STYLE_CMDS:
             return self.parse_arg()
         if val in DELIM_CMDS:
@@ -249,6 +473,9 @@ class _Parser:
 # ---------------------------------------------------------------------------
 # 4. 나무 구조 → 한국어 읽기
 # ---------------------------------------------------------------------------
+SELF_CLOSED = {"delim", "env", "pmod"}   # 읽기가 스스로 '…끝'으로 닫히거나 한 덩어리인 것
+
+
 def _is_simple(node) -> bool:
     if node is None:
         return True
@@ -274,11 +501,27 @@ def _read(node, unknown: list) -> str:
         return node[1]
     if kind == "sym":
         return SYMBOLS[node[1]][0]
+    if kind == "op":
+        return OPERATOR_WORDS.get(node[1], node[1])
+    if kind == "delim":
+        name, inner = DELIM_READ[node[1]], _read(node[2], unknown)
+        if _is_simple(node[2]):
+            return f"{name} {inner}"
+        return f"{name} 시작, {inner}, {name} 끝"
+    if kind == "env":
+        return _read_env(node, unknown)
+    if kind == "pmod":
+        return f"모드 {_read(node[1], unknown)}"
+    if kind == "not":
+        return f"{_read(node[1], unknown)} 아님"
     if kind == "unknown":
         if "\\" + node[1] not in unknown:
             unknown.append("\\" + node[1])
         return node[1]
     if kind == "frac":
+        deriv = _read_derivative(node[1], node[2], unknown)
+        if deriv:
+            return deriv
         num, den = _read(node[1], unknown), _read(node[2], unknown)
         if _is_simple(node[1]) and _is_simple(node[2]):
             return f"{den} 분의 {num}"
@@ -293,10 +536,120 @@ def _read(node, unknown: list) -> str:
         return f"{_read(node[1], unknown)} C {_read(node[2], unknown)}"
     if kind == "accent":
         word, inner = ACCENTS[node[1]][0], _read(node[2], unknown)
-        return f"벡터 {inner}" if node[1] == "vec" else f"{inner} {word}"
+        return f"벡터 {inner}" if node[1] in VECTOR_ACCENTS else f"{inner} {word}"
     if kind == "script":
         return _read_script(node, unknown)
     return ""
+
+
+def _d_mark(node):
+    """미분 기호 d·∂ 인지 보고 (종류, 차수 노드)를 돌려준다. d², ∂² 처럼 위첨자가 차수."""
+    order = None
+    if node is not None and node[0] == "script" and node[2] is None:
+        node, order = _only(node[1]), node[3]
+    if node == ("var", "d"):
+        return "미분", order
+    if node == ("sym", "partial"):
+        return "편미분", order
+    return None, None
+
+
+def _read_derivative(num, den, unknown: list) -> str:
+    r"""\frac{d}{dx}, \frac{dy}{dx}, \frac{\partial^2 f}{\partial x \partial y} 를 미분으로 읽는다.
+
+    분자·분모가 d(또는 ∂)와 변수 짝으로 딱 맞고 차수가 같을 때만. 아니면 '' (보통 분수로 읽음).
+    """
+    num_items = num[1] if num[0] == "group" else [num]
+    den_items = den[1] if den[0] == "group" else [den]
+    if not num_items or len(den_items) < 2 or len(den_items) % 2:
+        return ""
+    kind, num_order = _d_mark(num_items[0])
+    if kind is None:
+        return ""
+    names, total, symbolic = [], 0, []
+    for mark, var in zip(den_items[0::2], den_items[1::2]):
+        k, extra = _d_mark(mark)
+        power = None
+        if var[0] == "script" and var[2] is None:
+            var, power = _only(var[1]), var[3]
+        if k != kind or extra is not None or var is None or var[0] not in ("var", "sym"):
+            return ""
+        name = _read(var, unknown)
+        if name not in names:
+            names.append(name)
+        p = _only(power)
+        if power is None:
+            total += 1
+        elif p is not None and p[0] == "num" and p[1].isdigit():
+            total += int(p[1])
+        else:
+            symbolic.append(_read(power, unknown))
+    order_n = _only(num_order)
+    if num_order is None:
+        num_r, ok = "1", total == 1 and not symbolic
+    elif order_n is not None and order_n[0] == "num" and order_n[1].isdigit():
+        num_r, ok = order_n[1], int(order_n[1]) == total and not symbolic
+    else:
+        num_r = _read(num_order, unknown)
+        ok = total == 0 and symbolic == [num_r]
+    if not ok:
+        return ""
+    order_word = "" if num_r == "1" else f"{num_r}계 "
+    target = f"{', '.join(names)} 에 대한 {order_word}{kind}"
+    if not num_items[1:]:
+        return f"{target},"   # 연산자만: 뒤에 오는 식과 구분되게 쉼표
+    return f"{_read(('group', num_items[1:]), unknown)} 의 {target}"
+
+
+def _read_env(node, unknown: list) -> str:
+    _, name, rows = node
+    cells = [[_read(c, unknown) for c in row] for row in rows]
+    if name in CASES_ENVS:
+        parts = []
+        for row in cells:
+            value, cond = row[0], " ".join(c for c in row[1:] if c)
+            parts.append(f"{value}, 조건 {cond}" if cond else value)
+        return "경우 나누기 시작; " + "; ".join(parts) + "; 경우 나누기 끝"
+    if name in LINES_ENVS:
+        lines = [" ".join(c for c in row if c) for row in cells]
+        return ("여러 줄 수식 시작; " + "; ".join(f"{i}줄: {t}" for i, t in enumerate(lines, 1))
+                + "; 여러 줄 수식 끝")
+    if name not in MATRIX_ENVS:
+        unknown.append("\\begin{" + name + "}")
+    word = MATRIX_ENVS.get(name, ("배열", "", ""))[0]
+    if not cells:
+        return f"빈 {word}"
+    n_cols = max((len(r) for r in cells), default=0)
+    body = "; ".join(f"{i}행: " + ", ".join(row) for i, row in enumerate(cells, 1))
+    return f"{len(cells)}행 {n_cols}열 {word} 시작; {body}; {word} 끝"
+
+
+# 이름이 두 글자 이상인 함수 기호 (sin, log …): f^{-1} 처럼 '역함수'로 읽을 대상
+_FUNC_SYMS = {n for n, v in SYMBOLS.items() if v[2] == "mi" and v[1].isascii() and len(v[1]) > 1}
+
+
+def _sup_meaning(b, s, sup_r: str):
+    """위첨자를 '제곱'으로 단정하면 틀릴 수 있는 경우의 읽기. 해당 없으면 None."""
+    letter = b is not None and b[0] == "var" and b[1] != "e"
+    upper = letter and b[1].isupper()
+    # 전치: A^T, x^⊤, (AB)^T
+    if s in (("var", "T"), ("sym", "top"), ("sym", "intercal")) and (letter or b == ("sym", ")")):
+        return " 의 전치"
+    # 역: A^{-1} 은 '역', f^{-1}·sin^{-1} 은 '역함수'. x^{-1} 같은 소문자는 그대로 '마이너스 1 제곱'
+    if sup_r == "마이너스 1" and b is not None:
+        if upper:
+            return " 의 역"
+        if (b[0] == "var" and b[1] in "fgh") or (b[0] == "sym" and b[1] in _FUNC_SYMS):
+            return " 의 역함수"
+    # 여집합: A^c, A^∁
+    if s in (("var", "c"), ("sym", "complement")) and upper:
+        return " 의 여집합"
+    # 한쪽 극한 0^+, 0^-
+    if s == ("sym", "+"):
+        return " 플러스"
+    if s == ("sym", "-"):
+        return " 마이너스"
+    return None
 
 
 def _read_script(node, unknown: list) -> str:
@@ -305,16 +658,20 @@ def _read_script(node, unknown: list) -> str:
     sub_r = _read(sub, unknown) if sub is not None else ""
     sup_r = _read(sup, unknown) if sup is not None else ""
 
-    # 큰 연산자: 합·곱·적분·극한
+    # \operatorname*{argmax}_x 는 큰 연산자처럼 읽는다
+    if b is not None and b[0] == "op" and b[1] in ARG_OPS and sub_r:
+        return f"{sub_r} 에 대한 {OPERATOR_WORDS[b[1]]},"
+
+    # 큰 연산자: 합·곱·적분·극한·상한…
     if b is not None and b[0] == "sym" and b[1] in BIG_OPS:
         # 뒤에 오는 식과 구분되도록 끝에 쉼표를 붙인다
         word = SYMBOLS[b[1]][0]
-        if b[1] == "lim":
-            return f"{sub_r} 일 때의 극한," if sub_r else f"{word},"
-        if b[1] == "int":
+        if b[1] in LIMIT_OPS:
+            return f"{sub_r} 일 때의 {word}," if sub_r else f"{word},"
+        if b[1] in INT_OPS:
             if sub_r and sup_r:
-                return f"{sub_r} 부터 {sup_r} 까지 적분,"
-            return f"{sub_r} 에서 적분," if sub_r else f"{word},"
+                return f"{sub_r} 부터 {sup_r} 까지 {word},"
+            return f"{sub_r} 에서 {word}," if sub_r else f"{word},"
         if sub_r and sup_r:
             return f"{sub_r} 부터 {sup_r} 까지의 {word},"
         return f"{sub_r} 에 대한 {word}," if sub_r else f"{word},"
@@ -324,13 +681,16 @@ def _read_script(node, unknown: list) -> str:
         return f"밑이 {sub_r} 인 로그"
 
     text = _read(base, unknown)
-    if not _is_simple(base):
+    if not _is_simple(base) and (b is None or b[0] not in SELF_CLOSED):
         text = f"{text} 끝"  # 밑이 길면 어디까지인지 알려 준다
     if sub_r:
         text = f"{text} 아래첨자 {sub_r}"
     if sup_r:
         s = _only(sup)
-        if s == ("num", "2"):
+        meaning = _sup_meaning(b, s, sup_r)
+        if meaning:
+            text += meaning
+        elif s == ("num", "2"):
             text += " 제곱"
         elif s == ("num", "3"):
             text += " 세제곱"
@@ -338,9 +698,20 @@ def _read_script(node, unknown: list) -> str:
             text += " 도"
         elif s in (("sym", "prime"), ("sym", "'")):
             text += " 프라임"
+        elif _has_script(sup):
+            text += f" 의 지수 시작, {sup_r}, 지수 끝"   # e^{-x^2}: 지수 안의 '제곱'과 헷갈리지 않게
         else:
             text += f" 의 {sup_r} 제곱"
     return text
+
+
+def _has_script(node) -> bool:
+    """묶음 안에 첨자가 또 들어 있는지."""
+    if node is None:
+        return False
+    if node[0] == "script":
+        return True
+    return node[0] == "group" and any(_has_script(n) for n in node[1])
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +745,17 @@ def _ml(node) -> str:
         return f"<{tag}>{_esc(ch)}</{tag}>"
     if kind == "unknown":
         return f"<mtext>{_esc(chr(92) + node[1])}</mtext>"
+    if kind == "op":
+        return f"<mi>{_esc(node[1])}</mi>"
+    if kind == "delim":
+        left, right = DELIM_ML[node[1]]
+        return f"<mrow><mo>{_esc(left)}</mo>{_ml(node[2])}<mo>{_esc(right)}</mo></mrow>"
+    if kind == "env":
+        return _ml_env(node)
+    if kind == "pmod":
+        return f"<mrow><mo>(</mo><mo>mod</mo>{_ml(node[1])}<mo>)</mo></mrow>"
+    if kind == "not":
+        return f'<menclose notation="updiagonalstrike">{_row(node[1])}</menclose>'
     if kind == "frac":
         return f"<mfrac>{_row(node[1])}{_row(node[2])}</mfrac>"
     if kind == "sqrt":
@@ -384,11 +766,14 @@ def _ml(node) -> str:
         return (f'<mrow><mo>(</mo><mfrac linethickness="0">{_row(node[1])}{_row(node[2])}</mfrac>'
                 f"<mo>)</mo></mrow>")
     if kind == "accent":
-        return f'<mover accent="true">{_row(node[2])}<mo>{_esc(ACCENTS[node[1]][1])}</mo></mover>'
+        mark = f"<mo>{_esc(ACCENTS[node[1]][1])}</mo>"
+        if node[1] in UNDER_ACCENTS:
+            return f'<munder accentunder="true">{_row(node[2])}{mark}</munder>'
+        return f'<mover accent="true">{_row(node[2])}{mark}</mover>'
     if kind == "script":
         _, base, sub, sup = node
         b = _only(base)
-        big = b is not None and b[0] == "sym" and b[1] in ("sum", "prod", "lim")
+        big = b is not None and ((b[0] == "sym" and b[1] in UNDER_OPS) or (b[0] == "op" and b[1] in ARG_OPS))
         if sub is not None and sup is not None:
             tag = "munderover" if big else "msubsup"
             return f"<{tag}>{_row(base)}{_row(sub)}{_row(sup)}</{tag}>"
@@ -398,6 +783,19 @@ def _ml(node) -> str:
         tag = "mover" if big else "msup"
         return f"<{tag}>{_row(base)}{_row(sup)}</{tag}>"
     return ""
+
+
+def _ml_env(node) -> str:
+    _, name, rows = node
+    body = "".join("<mtr>" + "".join(f"<mtd>{_ml(c)}</mtd>" for c in row) + "</mtr>" for row in rows)
+    if name in CASES_ENVS:
+        return f'<mrow><mo>{{</mo><mtable columnalign="left">{body}</mtable></mrow>'
+    if name in LINES_ENVS:
+        return f'<mtable columnalign="left">{body}</mtable>'
+    _, left, right = MATRIX_ENVS.get(name, ("", "", ""))
+    fence_l = f"<mo>{_esc(left)}</mo>" if left else ""
+    fence_r = f"<mo>{_esc(right)}</mo>" if right else ""
+    return f"<mrow>{fence_l}<mtable>{body}</mtable>{fence_r}</mrow>"
 
 
 # ---------------------------------------------------------------------------
@@ -414,7 +812,7 @@ def describe(src: str) -> dict:
     try:
         tree = _Parser(latex).parse()
         reading = _read(tree, unknown)
-        reading = re.sub(r"\s+", " ", reading).replace(" ,", ",").strip()
+        reading = re.sub(r"\s+", " ", reading).replace(" ,", ",").replace(" ;", ";").strip().rstrip(",")
         mathml = (f'<math xmlns="http://www.w3.org/1998/Math/MathML" display="block" '
                   f'alttext="{_esc(reading)}">{_row(tree)}</math>')
         return {"latex": latex, "reading": reading or "(빈 수식)", "mathml": mathml,
@@ -431,7 +829,14 @@ _INLINE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]")
 _LATEX_CMD = re.compile(r"\\(frac|dfrac|sqrt|sum|int|prod|lim|cdot|times|leq|geq|neq|infty|partial"
                         r"|alpha|beta|gamma|theta|lambda|sigma|mu|pi|mathbf|left|binom)(?![A-Za-z])")
 _REL = set("=≠≈≤≥<>")
-_MATH_ONLY = set("±×÷√∑∏∫∂∇∞∈∉⊂⊆∪∩→⇒⇔⋅⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉") | set(_UNI2CMD)
+# 글 속에서도 흔히 쓰여서 이것만으로는 수식이라고 보지 않는 기호 (예: 1∼5쪽, ∴ 결론, ⟨참고⟩)
+_WEAK = set("∼≃≅↔←↑↓⟶↦∴∵⟨⟩△°⋆∗‖∣⊤⊺ℓℏ⋮⋱ℜℑ⇐⟹∁")
+_MATH_ONLY = set("±×÷√∑∏∫∂∇∞∈∉⊂⊆∪∩→⇒⇔⋅⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉") | (set(_UNI2CMD) - _WEAK)
+# 수식이 아닌 조각을 거르는 규칙 (실제 강의 PDF에서 잘못 잡혔던 것)
+_BAD_START = set("/:+′^)]}×÷·,;.")                      # 앞이 잘린 조각: "/m².", ": 1 m²", "+ ^{=}", "′ x"
+_REL_IN_SUP = re.compile(r"\^\{[^}]*[=≠≈≤≥<>∝]")          # 위첨자 안에 관계 기호: 수식편집기 분수가 깨진 것
+_UNIT_ONLY = re.compile(r"[\d.,\s]*(?:[kcmμµn]?m|kg|g|m?s|m?L|k?Hz|°C)(?:²|³|\^\{[23]\})?"
+                        r"(?:/(?:s|m|h)(?:²|³|\^\{[23]\})?)?[.,]?")      # 숫자 + 단위만: "1 m²"
 _FUNC_NAMES = {"sin", "cos", "tan", "log", "exp", "lim", "max", "min"}
 
 
@@ -449,15 +854,19 @@ def looks_like_formula(line: str) -> bool:
     if hangul > len(chars) * 0.2:  # 한글 문장은 수식이 아님
         return False
     has_rel = any(c in _REL for c in s)
-    has_math = any(c in _MATH_ONLY for c in s) or "^{" in s
+    has_math = any(c in _MATH_ONLY for c in s) or "^{" in s or "_{" in s
     if not (has_rel or has_math):
         return False
+    if s[0] in _BAD_START or _REL_IN_SUP.search(s):
+        return False
+    if not has_rel and (_UNIT_ONLY.fullmatch(s) or s.count("(") != s.count(")") or s.count("[") != s.count("]")):
+        return False   # 숫자 + 단위뿐이거나, 괄호 짝이 안 맞는 짧은 조각 ("(Δt")
     words = [w for w in re.findall(r"[A-Za-z]{3,}", s) if w.lower() not in _FUNC_NAMES]
     if len(words) >= 2:  # 영어 문장·주소 등
         return False
     if has_math:
         return True
-    return bool(re.search(r"[A-Za-z0-9)\]}]\s*[=<>≤≥≠≈]\s*[A-Za-z0-9(\-\\]", s))
+    return bool(re.search(r"[A-Za-z0-9)\]}|]\s*[=<>≤≥≠≈]\s*[A-Za-z0-9(\-\\|]", s))
 
 
 def find_formulas(line: str) -> list[str]:

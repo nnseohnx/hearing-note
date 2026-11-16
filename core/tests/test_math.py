@@ -54,6 +54,154 @@ READING_CASES = [
     ("E = mc²", "E 이퀄 m c 제곱"),
     ("n = 10,000", "n 이퀄 10,000"),
     ("$x^2$", "x 제곱"),
+
+    # ---- 2차 (2026-11): 여기부터 새로 정한 읽기. 팀이 고칠 때는 math_describe.py 의 규칙과 같이 고친다 ----
+    # PDF에서 뽑힌 글자: 결합 윗줄, 수학용 기울임 글자, 규칙에 없는 영어 낱말
+    ("x̄", "x 바"),
+    ("ȳ = 3", "y 바 이퀄 3"),
+    ("𝑁_{𝑡} = 𝑁_{0} 𝑒^{𝑟𝑡}", "N 아래첨자 t 이퀄 N 아래첨자 0 e 의 r t 제곱"),
+    ("𝜆 = 𝑒^{𝑟}", "람다 이퀄 e 의 r 제곱"),
+    ("x = roots(c)", "x 이퀄 roots 괄호 열고 c 괄호 닫고"),
+    ("c = poly(r)", "c 이퀄 poly 괄호 열고 r 괄호 닫고"),
+    ("y′ = 2x", "y 프라임 이퀄 2 x"),
+    # pdf_extract.py 가 아래첨자를 _{ } 로 내보낸 줄 + data/testset/annotations.csv 의 수식
+    ("x̄ = (1/n) Σ x_{i}", "x 바 이퀄 괄호 열고 1 나누기 n 괄호 닫고 합 x 아래첨자 i"),
+    ("σ^{2} = (1/n) Σ (x_{i} − μ)^{2}",
+     "시그마 제곱 이퀄 괄호 열고 1 나누기 n 괄호 닫고 합 괄호 열고 x 아래첨자 i 마이너스 뮤 괄호 닫고 제곱"),
+    ("T(n) = n(n − 1) / 2 = O(n^{2})",
+     "T 괄호 열고 n 괄호 닫고 이퀄 n 괄호 열고 n 마이너스 1 괄호 닫고 나누기 2 이퀄 O 괄호 열고 n 제곱 괄호 닫고"),
+    ("T(n) = log_{2} n + 1 = O(log n)",
+     "T 괄호 열고 n 괄호 닫고 이퀄 밑이 2 인 로그 n 플러스 1 이퀄 O 괄호 열고 로그 n 괄호 닫고"),
+    ("lim_{x→0} (sin x) / x = 1", "x 화살표 0 일 때의 극한, 괄호 열고 사인 x 괄호 닫고 나누기 x 이퀄 1"),
+    ("∫₀¹ x² dx = 1/3", "0 부터 1 까지 적분, x 제곱 d x 이퀄 1 나누기 3"),
+    ("∫_{0}^{1} x^{2} dx", "0 부터 1 까지 적분, x 제곱 d x"),
+    ("log_{2} n", "밑이 2 인 로그 n"),
+    ("x_{i}", "x 아래첨자 i"),
+    ("d/dx x^{n} = n x^{n−1}", "x 에 대한 미분, x 의 n 제곱 이퀄 n x 의 n 마이너스 1 제곱"),
+    # 절댓값·노름·바닥·천장 (짝이 맞을 때만. 짝이 안 맞으면 '세로선'으로 중립)
+    ("|x|", "절댓값 x"),
+    (r"\left| x-a \right|", "절댓값 시작, x 마이너스 a, 절댓값 끝"),
+    ("|a| + |b|", "절댓값 a 플러스 절댓값 b"),
+    ("|x|^{2}", "절댓값 x 제곱"),
+    ("P(A|B) = P(A ∩ B) / P(B)",
+     "P 괄호 열고 A 세로선 B 괄호 닫고 이퀄 P 괄호 열고 A 교집합 B 괄호 닫고 나누기 P 괄호 열고 B 괄호 닫고"),
+    (r"P(A \mid B)", "P 괄호 열고 A 세로선 B 괄호 닫고"),
+    (r"\{x \mid x > 0\}", "중괄호 열고 x 세로선 x 큼 0 중괄호 닫고"),
+    (r"\|v\|", "노름 v"),
+    (r"\lfloor x \rfloor", "바닥 함수 x"),
+    (r"\lceil n/2 \rceil", "천장 함수 시작, n 나누기 2, 천장 함수 끝"),
+    # 전치·역·여집합·한쪽 극한 (제곱으로 단정하지 않는다)
+    ("A^{T}", "A 의 전치"),
+    (r"(AB)^{T} = B^{T} A^{T}", "괄호 열고 A B 괄호 닫고 의 전치 이퀄 B 의 전치 A 의 전치"),
+    (r"\mathbf{x}^{\top} A \mathbf{x}", "x 의 전치 A x"),
+    ("A^{-1}", "A 의 역"),
+    ("AA^{-1} = I", "A A 의 역 이퀄 I"),
+    ("f^{-1}(x)", "f 의 역함수 괄호 열고 x 괄호 닫고"),
+    (r"\sin^{-1} x", "사인 의 역함수 x"),
+    ("x^{-1}", "x 의 마이너스 1 제곱"),
+    ("A^{c}", "A 의 여집합"),
+    (r"\lim_{x \to 0^{+}} f(x)", "x 화살표 0 플러스 일 때의 극한, f 괄호 열고 x 괄호 닫고"),
+    # 미분 (분자·분모가 d·∂ 짝으로 맞을 때만. 아니면 보통 분수로)
+    (r"\frac{d}{dx}", "x 에 대한 미분"),
+    (r"\frac{d}{dx} x^{2} = 2x", "x 에 대한 미분, x 제곱 이퀄 2 x"),
+    (r"\frac{dy}{dx}", "y 의 x 에 대한 미분"),
+    (r"\frac{dx}{dt}", "x 의 t 에 대한 미분"),
+    (r"\frac{d^{2}y}{dx^{2}}", "y 의 x 에 대한 2계 미분"),
+    (r"\frac{\partial f}{\partial x}", "f 의 x 에 대한 편미분"),
+    (r"\frac{\partial}{\partial t}", "t 에 대한 편미분"),
+    (r"\frac{\partial^{2} f}{\partial x \partial y}", "f 의 x, y 에 대한 2계 편미분"),
+    ("dy/dx = 2x", "y 의 x 에 대한 미분 이퀄 2 x"),
+    ("∂f/∂x", "f 의 x 에 대한 편미분"),
+    (r"\frac{d}{2}", "2 분의 d"),
+    # 행렬·경우 나누기·여러 줄
+    (r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}", "2행 2열 행렬 시작; 1행: a, b; 2행: c, d; 행렬 끝"),
+    (r"A = \begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}",
+     "A 이퀄 2행 2열 행렬 시작; 1행: 1, 2; 2행: 3, 4; 행렬 끝"),
+    (r"\begin{pmatrix} x \\ y \\ z \end{pmatrix}", "3행 1열 행렬 시작; 1행: x; 2행: y; 3행: z; 행렬 끝"),
+    (r"\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc",
+     "2행 2열 행렬식 시작; 1행: a, b; 2행: c, d; 행렬식 끝 이퀄 a d 마이너스 b c"),
+    (r"\begin{array}{cc} a & b \\ c & d \end{array}", "2행 2열 배열 시작; 1행: a, b; 2행: c, d; 배열 끝"),
+    (r"|x| = \begin{cases} x & x \geq 0 \\ -x & x < 0 \end{cases}",
+     "절댓값 x 이퀄 경우 나누기 시작; x, 조건 x 크거나 같음 0; 마이너스 x, 조건 x 작음 0; 경우 나누기 끝"),
+    (r"f(x) = \begin{cases} 1 & \text{if } x > 0 \\ 0 & \text{otherwise} \end{cases}",
+     "f 괄호 열고 x 괄호 닫고 이퀄 경우 나누기 시작; 1, 조건 if x 큼 0; 0, 조건 otherwise; 경우 나누기 끝"),
+    (r"\begin{aligned} y &= 2x + 1 \\ &= 5 \end{aligned}",
+     "여러 줄 수식 시작; 1줄: y 이퀄 2 x 플러스 1; 2줄: 이퀄 5; 여러 줄 수식 끝"),
+    # 큰 연산자 더하기
+    (r"\iint_{D} f \, dA", "D 에서 이중적분, f d A"),
+    (r"\iiint_{V} dV", "V 에서 삼중적분, d V"),
+    (r"\oint_{C} F \cdot dr", "C 에서 폐곡선 적분, F 곱하기 d r"),
+    (r"\sup_{x \in A} f(x)", "x 원소 A 에 대한 상한, f 괄호 열고 x 괄호 닫고"),
+    (r"\max_{1 \leq i \leq n} a_{i}", "1 작거나 같음 i 작거나 같음 n 에 대한 맥스, a 아래첨자 i"),
+    (r"\limsup_{n \to \infty} a_{n}", "n 화살표 무한대 일 때의 상극한, a 아래첨자 n"),
+    (r"\arg\max_{x} f(x)", "x 에 대한 아그맥스, f 괄호 열고 x 괄호 닫고"),
+    (r"\prod_{i=1}^{n} a_{i}", "i 이퀄 1 부터 n 까지의 곱, a 아래첨자 i"),
+    (r"\int_{a}^{b} f(x) \, dx = F(b) - F(a)",
+     "a 부터 b 까지 적분, f 괄호 열고 x 괄호 닫고 d x 이퀄 F 괄호 열고 b 괄호 닫고 마이너스 F 괄호 열고 a 괄호 닫고"),
+    (r"\sum_{k=0}^{\infty} \frac{x^{k}}{k!}", "k 이퀄 0 부터 무한대 까지의 합, 분수 시작, k 팩토리얼 분의 x 의 k 제곱, 분수 끝"),
+    (r"\lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^{n} = e",
+     "n 화살표 무한대 일 때의 극한, 괄호 열고 1 플러스 n 분의 1 괄호 닫고 의 n 제곱 이퀄 e"),
+    # 함수 이름
+    (r"\sinh x", "하이퍼볼릭 사인 x"),
+    (r"\cosh x", "하이퍼볼릭 코사인 x"),
+    (r"\sec^{2} x", "시컨트 제곱 x"),
+    (r"\csc x + \cot x", "코시컨트 x 플러스 코탄젠트 x"),
+    (r"\arcsin x", "아크사인 x"),
+    (r"\arctan x", "아크탄젠트 x"),
+    (r"\arg z", "편각 z"),
+    (r"\gcd(a, b) = 1", "최대공약수 괄호 열고 a 쉼표 b 괄호 닫고 이퀄 1"),
+    (r"\dim V = n", "차원 V 이퀄 n"),
+    (r"\ker T", "커널 T"),
+    (r"\operatorname{rank}(A) = 2", "랭크 괄호 열고 A 괄호 닫고 이퀄 2"),
+    (r"\operatorname{tr}(A)", "대각합 괄호 열고 A 괄호 닫고"),
+    # 관계·기하 기호
+    (r"\vec{a} \perp \vec{b}", "벡터 a 수직 벡터 b"),
+    (r"l_{1} \parallel l_{2}", "l 아래첨자 1 평행 l 아래첨자 2"),
+    (r"\epsilon \ll 1", "엡실론 매우 작음 1"),
+    (r"N \gg 1", "N 매우 큼 1"),
+    (r"\overrightarrow{AB}", "벡터 A B"),
+    (r"\langle u, v \rangle", "꺾쇠 열고 u 쉼표 v 꺾쇠 닫고"),
+    (r"x \not\in A", "x 원소 아님 A"),
+    # 집합·논리 (이산수학)
+    (r"\neg (p \land q) \iff \neg p \lor \neg q", "부정 괄호 열고 p 그리고 q 괄호 닫고 필요충분조건 부정 p 또는 부정 q"),
+    (r"p \leftrightarrow q", "p 양쪽 화살표 q"),
+    (r"A \setminus B", "A 차집합 B"),
+    (r"A \subsetneq B", "A 진부분집합 B"),
+    (r"B \supseteq A", "B 포함하거나 같음 A"),
+    (r"A \cup B = \varnothing", "A 합집합 B 이퀄 공집합"),
+    (r"\forall x \in \mathbb{R}, x^{2} \geq 0", "모든 x 원소 R 쉼표 x 제곱 크거나 같음 0"),
+    (r"\nexists x", "존재하지 않음 x"),
+    (r"\therefore x = 1", "그러므로 x 이퀄 1"),
+    (r"a \equiv b \pmod{n}", "a 합동 b 모드 n"),
+    (r"a \bmod n", "a 모드 n"),
+    (r"x \mapsto x^{2}", "x 대응 x 제곱"),
+    (r"A \oplus B", "A 원 플러스 B"),
+    (r"\binom{n}{k} = \frac{n!}{k!(n-k)!}",
+     "n C k 이퀄 분수 시작, k 팩토리얼 괄호 열고 n 마이너스 k 괄호 닫고 팩토리얼 분의 n 팩토리얼, 분수 끝"),
+    # 통계 기호
+    (r"X \sim N(\mu, \sigma^{2})", "X 물결 N 괄호 열고 뮤 쉼표 시그마 제곱 괄호 닫고"),
+    (r"\bar{x} \pm z_{\alpha/2} \frac{\sigma}{\sqrt{n}}",
+     "x 바 플러스 마이너스 z 아래첨자 알파 나누기 2 분수 시작, 루트 n 분의 시그마, 분수 끝"),
+    (r"\hat{p} = \frac{x}{n}", "p 햇 이퀄 n 분의 x"),
+    (r"E(X) = \sum_{i} x_{i} p_{i}", "E 괄호 열고 X 괄호 닫고 이퀄 i 에 대한 합, x 아래첨자 i p 아래첨자 i"),
+    (r"\operatorname{Var}(X) = \sigma^{2}", "분산 괄호 열고 X 괄호 닫고 이퀄 시그마 제곱"),
+    ("Var(X) = E(X^{2}) - E(X)^{2}",
+     "분산 괄호 열고 X 괄호 닫고 이퀄 E 괄호 열고 X 제곱 괄호 닫고 마이너스 E 괄호 열고 X 괄호 닫고 제곱"),
+    (r"\rho = \frac{\operatorname{Cov}(X,Y)}{\sigma_{X} \sigma_{Y}}",
+     "로 이퀄 분수 시작, 시그마 아래첨자 X 시그마 아래첨자 Y 분의 공분산 괄호 열고 X 쉼표 Y 괄호 닫고, 분수 끝"),
+    (r"\Pr(A) = 0.5", "확률 괄호 열고 A 괄호 닫고 이퀄 0.5"),
+    (r"\chi^{2}", "카이 제곱"),
+    (r"\nu + \zeta", "뉴 플러스 제타"),
+    # 기타
+    (r"\frac{1}{1 + e^{-x}}", "분수 시작, 1 플러스 e 의 마이너스 x 제곱 분의 1, 분수 끝"),
+    (r"e^{i\pi} + 1 = 0", "e 의 i 파이 제곱 플러스 1 이퀄 0"),
+    (r"\ell + \hbar", "엘 플러스 에이치 바"),
+    (r"a_{1}, \ldots, a_{n}", "a 아래첨자 1 쉼표 점점점 쉼표 a 아래첨자 n"),
+    # 지수 안에 또 지수가 있으면 어디까지가 지수인지 알려 준다 ("x 제곱 제곱" 처럼 겹치지 않게)
+    (r"e^{-x^{2}}", "e 의 지수 시작, 마이너스 x 제곱, 지수 끝"),
+    (r"\int_{0}^{\infty} e^{-x^{2}} dx", "0 부터 무한대 까지 적분, e 의 지수 시작, 마이너스 x 제곱, 지수 끝 d x"),
+    ("∂²f/∂x²", "f 의 x 에 대한 2계 편미분"),
+    (r"\begin{pmatrix} \end{pmatrix}", "빈 행렬"),
 ]
 
 
@@ -83,6 +231,66 @@ def test_mathml_escapes_special_chars():
     ET.fromstring(ml)
 
 
+def test_reading_cases_reach_plan_target():
+    """계획서 목표: 수식 한국어 읽기 단위 테스트 100건 이상."""
+    assert len(READING_CASES) >= 100
+
+
+@pytest.mark.parametrize("src", [c[0] for c in READING_CASES])
+def test_reading_cases_have_no_unknown(src):
+    """읽기 시험에 넣은 수식은 모두 규칙으로 읽혀야 한다. ('확인 필요'가 남지 않음)"""
+    d = describe(src)
+    assert d["ok"] and d["unknown"] == []
+
+
+@pytest.mark.parametrize("cmd", [
+    r"\mid", r"\iint", r"\sim", r"\perp", r"\parallel", r"\ll", r"\neg", r"\land", r"\lor",
+    r"\lfloor x \rfloor", r"\overrightarrow{v}", r"\arg", r"\sinh", r"\sec", r"\arcsin",
+    r"\iiint", r"\oint", r"\gg", r"\lnot", r"\wedge", r"\vee", r"\lceil x \rceil", r"\cosh", r"\tanh",
+    r"\csc", r"\cot", r"\arccos", r"\arctan", r"\sup", r"\inf", r"\limsup", r"\liminf",
+    r"\supset", r"\supseteq", r"\setminus", r"\varnothing", r"\complement", r"\subsetneq", r"\ni",
+    r"\therefore", r"\because", r"\Leftrightarrow", r"\leftrightarrow", r"\implies", r"\mapsto",
+    r"\leftarrow", r"\gets", r"\Leftarrow", r"\longrightarrow", r"\oplus", r"\otimes", r"\nexists",
+    r"\bmod", r"\pmod{n}", r"\gcd", r"\dim", r"\ker", r"\deg", r"\Pr", r"\ell", r"\hbar", r"\Re", r"\Im",
+    r"\vdots", r"\ddots", r"\langle", r"\rangle", r"\lVert", r"\rVert", r"\top", r"\bot", r"\ast",
+    r"\star", r"\bullet", r"\degree", r"\triangle", r"\leqslant", r"\geqslant", r"\lt", r"\gt",
+    r"\zeta", r"\nu", r"\iota", r"\upsilon", r"\Xi", r"\Psi", r"\vartheta", r"\varrho",
+    r"\underline{x}", r"\widetilde{x}", r"\ddot{x}", r"\cfrac{1}{2}", r"\operatorname*{argmax}",
+    r"\not\in", r"\hline", r"\uparrow", r"\downarrow", r"\cong", r"\simeq",
+])
+def test_new_commands_are_known(cmd):
+    """대학 1~2학년 강의(미적분, 선형대수, 통계, 이산수학)에 흔한 명령이 '확인 필요'로 남지 않는지."""
+    d = describe(cmd)
+    assert d["ok"] and d["unknown"] == [], d
+
+
+def test_unknown_environment_is_reported():
+    d = describe(r"\begin{foo} a & b \end{foo}")
+    assert d["unknown"] == [r"\begin{foo}"]
+    ET.fromstring(d["mathml"])
+
+
+def test_matrix_mathml_uses_mtable():
+    ml = describe(r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}")["mathml"]
+    assert ml.count("<mtr>") == 2 and ml.count("<mtd>") == 4
+    assert "<mtable>" in ml and "<mo>(</mo>" in ml and "<mo>)</mo>" in ml
+    ml = describe(r"\begin{cases} x & x \geq 0 \\ -x & x < 0 \end{cases}")["mathml"]
+    assert "<mtable" in ml and ml.count("<mtr>") == 2 and "<mo>{</mo>" in ml
+
+
+def test_abs_mathml_keeps_bars():
+    ml = describe(r"\left| x-a \right|")["mathml"]
+    assert ml.count("<mo>|</mo>") == 2
+    ET.fromstring(ml)
+
+
+def test_unicode_math_letters_are_plain():
+    """수학용 기울임 글자(𝑁, 𝑡, 𝜆)는 보통 글자로 바꾼다. 위첨자 ² 같은 것은 그대로 첨자로 남는다."""
+    assert normalize("𝑁𝑡= 𝜆𝑁𝑡−1") == r"Nt= \lambda Nt-1"
+    assert normalize("𝑥²") == "x^{2}"
+    assert normalize("x̄") == r"\bar{x}"
+
+
 def test_unknown_command_is_reported():
     d = describe(r"\foo{x} + 1")
     assert d["unknown"] == [r"\foo"]
@@ -101,6 +309,13 @@ def test_normalize():
     ("T(n) = 2T(n/2) + n", ["T(n) = 2T(n/2) + n"]),
     (r"\sum_{i=1}^{n} i", [r"\sum_{i=1}^{n} i"]),
     ("a = 3", ["a = 3"]),
+    # pdf_extract.py 가 아래첨자를 _{ } 로 내보낸 줄 (등호가 없어도 수식)
+    ("log_{2} n", ["log_{2} n"]),
+    ("lim_{x→0} (sin x) / x = 1", ["lim_{x→0} (sin x) / x = 1"]),
+    ("∫_{0}^{1} x^{2} dx = 1/3", ["∫_{0}^{1} x^{2} dx = 1/3"]),
+    ("|x| = 3", ["|x| = 3"]),
+    ("-𝑁1 = 10 + 0.5 10 −0.1 10 = 14", ["-𝑁1 = 10 + 0.5 10 −0.1 10 = 14"]),
+    ("x → 0^{+}", ["x → 0^{+}"]),
 ])
 def test_find_formulas(line, expected):
     assert find_formulas(line) == expected
@@ -113,6 +328,17 @@ def test_find_formulas(line, expected):
     "https://example.com/?x=1",
     "Price $5 and $10",
     "O(n log n)",
+    # 실제 강의 PDF에서 수식으로 잘못 잡혔던 조각 (단위, 깨진 첨자, 앞뒤가 잘린 조각)
+    "/m².",
+    ": 1 m²",
+    "1 m²",
+    "+ ^{=}",
+    "2 ^{=}",
+    "+ ^{∝}",
+    "′ x",
+    "(Δ𝑡",
+    "Δ𝑡^{= (𝑏−𝑑)𝑁𝑡}",
+    "d𝑡^{= 𝑟𝑁}",
 ])
 def test_not_formulas(line):
     assert find_formulas(line) == []
