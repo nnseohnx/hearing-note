@@ -110,6 +110,20 @@ def test_same_image_on_a_few_pages_is_kept(tmp_path):
     assert [len(p.figures) for p in pages] == [0, 0, 1, 0, 1, 0]
 
 
+@pytest.mark.parametrize("pages,shown", [(5, (1, 2, 3)), (6, (2, 3, 4))], ids=["5쪽중3쪽", "6쪽중3쪽"])
+def test_chart_shown_step_by_step_in_short_deck_is_kept(tmp_path, pages, shown):
+    """짧은 자료에서 같은 그래프를 쪽 가운데에 여러 번 보여 줘도(단계별 슬라이드) 배경으로 버리지 않는다."""
+    doc = pymupdf.open()
+    chart = _image(400, 280, seed=5)
+    for i in range(pages):
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((60, 60), f"{i + 1}쪽", fontsize=24, fontname=KOREAN)
+        if i in shown:
+            page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=chart)
+    figs = [len(p.figures) for p in extract(_save(doc, tmp_path))]
+    assert figs == [1 if i in shown else 0 for i in range(pages)]
+
+
 def test_text_box_frame_is_not_a_figure(tmp_path):
     """글자를 두른 테두리 상자(글상자·인용 상자)는 그림이 아니다. 같은 쪽의 막대그래프는 남긴다."""
     doc = pymupdf.open()
@@ -180,6 +194,25 @@ def test_real_tables_stay_tables(tmp_path):
     assert len(pages[1].tables[0].rows) == 5
 
 
+@pytest.mark.parametrize("cap_xy", [(60, 460), (60, 300)], ids=["옆그림캡션", "위그림캡션"])
+def test_table_next_to_figure_caption_stays_table(tmp_path, cap_xy):
+    """옆이나 위에 있는 그림의 '그림 1.' 캡션이 가까이 있어도, 칸이 꽉 찬 진짜 표는 표로 남는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    if cap_xy[1] > 400:   # 왼쪽 사진 + 그 아래 캡션, 오른쪽 표
+        page.insert_image(pymupdf.Rect(60, 280, 400, 440), stream=_image(300, 200, seed=6))
+        rows_y = 300
+    else:                 # 위에 사진 + 캡션, 그 아래 표
+        page.insert_image(pymupdf.Rect(60, 100, 400, 280), stream=_image(300, 200, seed=6))
+        rows_y = 330
+    page.insert_text(cap_xy, "그림 1. 실험 장치 사진", fontsize=14, fontname=KOREAN)
+    _grid_table(page, [["구분", "1회", "2회"], ["A", "12", "15"], ["B", "9", "11"], ["C", "7", "8"]],
+                x0=480 if cap_xy[1] > 400 else 60, y0=rows_y, col_w=120, row_h=28)
+    p = extract(_save(doc, tmp_path))[0]
+    assert len(p.tables) == 1 and p.tables[0].rows[1] == ["A", "12", "15"]
+    assert [f.kind for f in p.figures] == ["image"]
+
+
 # ---------------------------------------------------------------- 3) 아래첨자
 
 def _write_scripts(page, parts, x=91.0, base=173.0):
@@ -231,3 +264,15 @@ def test_subscript_formula_reaches_pipeline(tmp_path, monkeypatch):
                    [("T(n) = log", "base"), ("2", "sub"), (" n + 1", "base")])
     formulas = extract(_save(doc, tmp_path))[0].formulas
     assert [f.source for f in formulas] == ["T(n) = log_{2} n + 1"]
+
+
+def test_text_after_big_bullet_is_not_subscript(tmp_path):
+    """큰 글머리표(●) 뒤에 조금 낮게 놓인 보통 글자를 아래첨자로 보지 않는다. (기준은 글자가 가장 많은 조각)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((60, 170), "●", font=pymupdf.Font("korea"), fontsize=40)
+    tw.append((110, 173), "핵심 개념 정리", font=pymupdf.Font("korea"), fontsize=30)
+    tw.write_text(page)
+    lines = _lines_with_scripts(pymupdf.open(_save(doc, tmp_path))[0])
+    assert "_{" not in lines[0][0]
