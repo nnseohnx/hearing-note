@@ -12,7 +12,9 @@ r"""수식을 '한국어 읽기 문장'과 'MathML'로 바꾼다. AI 없이 규�
 
 뜻을 단정할 수 없는 기호는 틀린 뜻으로 읽지 않고 중립으로 읽는다.
   예) 짝 없는 | 는 '세로선'(조건부 확률·집합 조건·나누어떨어짐 중 무엇인지 모름), ~ 는 '물결'
-      A^{T} 는 '제곱'이 아니라 '전치', A^{-1} 은 '역' (전치·역행렬인지 거듭제곱인지 단정하지 않기 위해)
+      A^{T} 처럼 글자에 붙은 T 는 '전치', (1+r)^{T} 처럼 괄호에 붙어 뜻이 갈리면 '위첨자 T'
+      A^{-1} 은 '역'(역행렬·역수 모두 맞는 말), 소문자 x^{-1} 은 그대로 '마이너스 1 제곱'
+      | 는 같은 괄호 높이에서 짝이 맞고, 여는 | 앞이 글자가 아닐 때만 절댓값 (P(A|B), a|b 는 '세로선')
 """
 import html
 import re
@@ -172,26 +174,29 @@ _FUNC_WORD = re.compile(r"(?<![\\A-Za-z])(sinh|cosh|tanh|arcsin|arccos|arctan|si
 # PDF에서 뽑힌 x̄ 처럼 글자 뒤에 붙는 결합 기호 → 악센트 명령
 _COMBINING = {"\u0304": "bar", "\u0305": "overline", "\u0302": "hat", "\u0303": "tilde",
               "\u0307": "dot", "\u0308": "ddot", "\u20d7": "vec"}
-_COMBINING_RE = re.compile(r"(\w)([" + "".join(_COMBINING) + "])")
+_COMBINING_RE = re.compile(r"(?<![A-Za-z])(\w)([" + "".join(_COMBINING) + "])(?![A-Za-z])")
 # d/dx, dy/dx, ∂f/∂x 처럼 글자로 쓴 미분 → \frac
-_DERIV_TEXT = re.compile(r"(?<![A-Za-z\\])([d∂])([²³]?[A-Za-z]?)\s*/\s*\1([A-Za-z][²³]?)(?![A-Za-z])")
+_DERIV_TEXT = re.compile(r"(?<![A-Za-z\\])([d∂])([²³]?[A-Za-z]?)\s*/\s*((?:\1[A-Za-z][²³]?)+)(?![A-Za-z])")
 # roots(c), Var(X) 처럼 괄호 앞의 세 글자 이상 영어 낱말 → \operatorname (한 글자씩 끊어 읽지 않게)
 _WORD_CALL = re.compile(r"(?<![\\A-Za-z{])([A-Za-z]{3,})(?=\s*\()")
 
 
-def _plain_char(c: str) -> str:
-    if "\U0001D400" <= c <= "\U0001D7FF" or c == "ℎ":   # 수학용 글자 → 보통 글자
-        return unicodedata.normalize("NFKC", c)
-    d = unicodedata.normalize("NFD", c)                  # ȳ 처럼 한 글자로 합쳐진 것 → y + 윗줄
-    if len(d) == 2 and d[1] in _COMBINING and not ("가" <= c <= "힣"):
-        return d
-    return c
+def _is_latin(c: str) -> bool:
+    return c.isalpha() and c.isascii() or "\u00c0" <= c <= "\u024f"
 
 
 def _plain_math_letters(s: str) -> str:
     """수학용 기울임·굵은 글자(𝑁, 𝑡, 𝜆, 𝐱 …)를 보통 글자로, ȳ 같은 합친 글자를 글자 + 결합 기호로 바꾼다.
-    위첨자 ² 나 한글은 건드리지 않는다."""
-    return "".join(_plain_char(c) for c in s)
+    위첨자 ² 나 한글, 영어 낱말 속 글자(Hölder 의 ö)는 건드리지 않는다."""
+    out = []
+    for i, c in enumerate(s):
+        if "\U0001D400" <= c <= "\U0001D7FF" or c == "ℎ":   # 수학용 글자 → 보통 글자
+            out.append(unicodedata.normalize("NFKC", c))
+            continue
+        d = unicodedata.normalize("NFD", c)                  # ȳ 처럼 한 글자로 합쳐진 것 → y + 윗줄
+        alone = not (i > 0 and _is_latin(s[i - 1])) and not (i + 1 < len(s) and _is_latin(s[i + 1]))
+        out.append(d if len(d) == 2 and d[1] in _COMBINING and d[0].isascii() and alone else c)
+    return "".join(out)
 
 
 def normalize(src: str) -> str:
@@ -203,8 +208,10 @@ def normalize(src: str) -> str:
             break
     s = _plain_math_letters(s)
     s = _COMBINING_RE.sub(lambda m: f"\\{_COMBINING[m.group(2)]}{{{m.group(1)}}}", s)
-    s = s.replace("−", "-").replace("–", "-").replace("∕", "/").replace("||", "‖")
-    s = _DERIV_TEXT.sub(lambda m: f"\\frac{{{m.group(1)}{m.group(2)}}}{{{m.group(1)}{m.group(3)}}}", s)
+    s = s.replace("−", "-").replace("–", "-").replace("∕", "/")
+    if "||" in s and s.count("|") == 2 * s.count("||") and s.count("||") % 2 == 0:
+        s = s.replace("||", "‖")   # ||v|| = 1 → 노름. |A||B| 나 ||a|-|b|| 처럼 섞이면 그대로 둔다
+    s = _DERIV_TEXT.sub(lambda m: f"\\frac{{{m.group(1)}{m.group(2)}}}{{{m.group(3)}}}", s)
     s = re.sub(r"\\arg\s*\\(max|min)(?![A-Za-z])", r"\\operatorname*{arg\1}", s)
     s = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱ]+", lambda m: "^{" + m.group().translate(_SUP) + "}", s)
     s = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋ₙᵢ]+", lambda m: "_{" + m.group().translate(_SUB) + "}", s)
@@ -241,21 +248,58 @@ def _wrap(kind, inner_nodes, closer):
     return node
 
 
-def _pair_delims(nodes: list) -> list:
-    """같은 줄 안에서 짝이 맞는 묶는 기호를 묶는다.
+_OPENERS = {"(", "[", "{", "langle"}
+_CLOSERS = {")", "]", "}", "rangle"}
 
-    - ⌊…⌋, ⌈…⌉: 여는 것 뒤의 첫 닫는 것과 짝.
-    - |…|, ‖…‖: 같은 기호가 짝수 개이고, 앞에서부터 둘씩 짝지었을 때 안이 모두 비어 있지 않을 때만.
-      (P(A|B) 처럼 하나뿐이거나, {x | |x|<1} 처럼 홀수면 뜻을 단정할 수 없으므로 묶지 않는다 → '세로선')
+
+def _depths(nodes: list) -> list:
+    """각 자리의 괄호 높이 ( [ \\{ ⟨ 안으로 들어갈수록 1씩 커진다."""
+    out, d = [], 0
+    for n in nodes:
+        name = _bar_of(n)
+        if name in _CLOSERS:
+            d -= 1
+        out.append(d)
+        if name in _OPENERS:
+            d += 1
+    return out
+
+
+def _operand_before(nodes: list, k: int) -> bool:
+    """k 자리 앞이 글자(변수·그리스 문자)인지. a|b (나누어떨어짐) 처럼 글자 바로 뒤의 | 는 절댓값이 아니다."""
+    if k == 0:
+        return False
+    prev = nodes[k - 1]
+    prev = prev[1] if prev[0] == "script" else prev
+    return prev[0] == "var" or (prev[0] == "sym" and SYMBOLS[prev[1]][2] == "mi")
+
+
+def _pair_delims(nodes: list) -> list:
+    """같은 줄 안에서 짝이 맞는 묶는 기호를 묶는다. 뜻을 단정할 수 없으면 묶지 않는다(→ '세로선').
+
+    - ⌊…⌋, ⌈…⌉: 같은 종류가 안에 또 있으면 높이를 세어 짝을 찾는다. 안쪽도 다시 묶는다.
+    - |…|, ‖…‖: 같은 기호가 짝수 개이고, 앞에서부터 둘씩 짝지었을 때 모든 짝이
+        안이 비어 있지 않고, 같은 괄호 높이에 있고 그 사이에서 괄호 밖으로 나가지 않고,
+        여는 기호 바로 앞이 글자가 아닐 때만.
+      (P(A|B), {x | x>0}, a|b, ||a|-|b|| 처럼 그렇지 않으면 하나도 묶지 않는다)
     """
     out, i = [], 0
     while i < len(nodes):
         name = _bar_of(nodes[i]) if nodes[i][0] != "script" else None
         if name in PAIRS:
             close, kind = PAIRS[name]
-            j = next((k for k in range(i + 1, len(nodes)) if _bar_of(nodes[k]) == close), None)
+            depth, j = 0, None
+            for k in range(i + 1, len(nodes)):
+                inner_name = _bar_of(nodes[k])
+                if inner_name == name and nodes[k][0] != "script":
+                    depth += 1
+                elif inner_name == close:
+                    if depth == 0:
+                        j = k
+                        break
+                    depth -= 1
             if j is not None:
-                out.append(_wrap(kind, nodes[i + 1:j], nodes[j]))
+                out.append(_wrap(kind, _pair_delims(nodes[i + 1:j]), nodes[j]))
                 i = j + 1
                 continue
         out.append(nodes[i])
@@ -265,8 +309,10 @@ def _pair_delims(nodes: list) -> list:
         marks = [k for k, n in enumerate(nodes) if SAME_BARS.get(_bar_of(n)) == kind]
         if not marks or len(marks) % 2:
             continue
+        depth = _depths(nodes)
         pairs = list(zip(marks[0::2], marks[1::2]))
-        if any(b - a < 2 or nodes[a][0] == "script" for a, b in pairs):
+        if any(b - a < 2 or nodes[a][0] == "script" or depth[a] != depth[b]
+               or min(depth[a:b + 1]) < depth[a] or _operand_before(nodes, a) for a, b in pairs):
             continue
         out, last = [], 0
         for a, b in pairs:
@@ -453,8 +499,9 @@ class _Parser:
             inner = self.parse_atom()
             negated = {("sym", "in"): "notin", ("sym", "="): "neq", ("sym", "subset"): "nsubset",
                        ("sym", "subseteq"): "nsubseteq", ("sym", "exists"): "nexists"}
-            if inner in negated:
-                return ("sym", negated[inner])
+            key = _only(inner)
+            if key is not None and key[0] == "sym" and key in negated:
+                return ("sym", negated[key])
             return ("not", inner) if inner is not None else None
         if val == "|":
             return ("sym", "Vert")
@@ -502,7 +549,11 @@ def _read(node, unknown: list) -> str:
     if kind == "sym":
         return SYMBOLS[node[1]][0]
     if kind == "op":
-        return OPERATOR_WORDS.get(node[1], node[1])
+        if node[1] in OPERATOR_WORDS:
+            return OPERATOR_WORDS[node[1]]
+        if node[1] in SYMBOLS and SYMBOLS[node[1]][2] == "mi":   # sec(x), arg(z) 처럼 괄호 앞 함수 이름
+            return SYMBOLS[node[1]][0]
+        return node[1]
     if kind == "delim":
         name, inner = DELIM_READ[node[1]], _read(node[2], unknown)
         if _is_simple(node[2]):
@@ -632,9 +683,13 @@ def _sup_meaning(b, s, sup_r: str):
     """위첨자를 '제곱'으로 단정하면 틀릴 수 있는 경우의 읽기. 해당 없으면 None."""
     letter = b is not None and b[0] == "var" and b[1] != "e"
     upper = letter and b[1].isupper()
-    # 전치: A^T, x^⊤, (AB)^T
-    if s in (("var", "T"), ("sym", "top"), ("sym", "intercal")) and (letter or b == ("sym", ")")):
-        return " 의 전치"
+    greek = b is not None and b[0] == "sym" and SYMBOLS[b[1]][2] == "mi" and b[1] not in _FUNC_SYMS
+    # 전치: A^T, x^⊤, β^T, 행렬^T.  (1+r)^T 처럼 괄호에 붙으면 거듭제곱일 수도 있어 '위첨자 T' 로 중립
+    if s in (("var", "T"), ("text", "T"), ("sym", "top"), ("sym", "intercal")):
+        if letter or greek or (b is not None and b[0] == "env"):
+            return " 의 전치"
+        if b == ("sym", ")"):
+            return " 의 위첨자 T"
     # 역: A^{-1} 은 '역', f^{-1}·sin^{-1} 은 '역함수'. x^{-1} 같은 소문자는 그대로 '마이너스 1 제곱'
     if sup_r == "마이너스 1" and b is not None:
         if upper:
@@ -663,7 +718,8 @@ def _read_script(node, unknown: list) -> str:
         return f"{sub_r} 에 대한 {OPERATOR_WORDS[b[1]]},"
 
     # 큰 연산자: 합·곱·적분·극한·상한…
-    if b is not None and b[0] == "sym" and b[1] in BIG_OPS:
+    only_sup = bool(sup_r) and not sub_r and b is not None and b[0] == "sym" and b[1] not in INT_OPS | {"sum", "prod"}
+    if b is not None and b[0] == "sym" and b[1] in BIG_OPS and not only_sup:
         # 뒤에 오는 식과 구분되도록 끝에 쉼표를 붙인다
         word = SYMBOLS[b[1]][0]
         if b[1] in LIMIT_OPS:
@@ -671,7 +727,11 @@ def _read_script(node, unknown: list) -> str:
         if b[1] in INT_OPS:
             if sub_r and sup_r:
                 return f"{sub_r} 부터 {sup_r} 까지 {word},"
+            if sup_r:
+                return f"{sup_r} 까지 {word},"
             return f"{sub_r} 에서 {word}," if sub_r else f"{word},"
+        if sup_r and not sub_r and b[1] in ("sum", "prod"):
+            return f"{sup_r} 까지의 {word},"
         if sub_r and sup_r:
             return f"{sub_r} 부터 {sup_r} 까지의 {word},"
         return f"{sub_r} 에 대한 {word}," if sub_r else f"{word},"
@@ -837,7 +897,8 @@ _BAD_START = set("/:+′^)]}×÷·,;.")                      # 앞이 잘린 조
 _REL_IN_SUP = re.compile(r"\^\{[^}]*[=≠≈≤≥<>∝]")          # 위첨자 안에 관계 기호: 수식편집기 분수가 깨진 것
 _UNIT_ONLY = re.compile(r"[\d.,\s]*(?:[kcmμµn]?m|kg|g|m?s|m?L|k?Hz|°C)(?:²|³|\^\{[23]\})?"
                         r"(?:/(?:s|m|h)(?:²|³|\^\{[23]\})?)?[.,]?")      # 숫자 + 단위만: "1 m²"
-_FUNC_NAMES = {"sin", "cos", "tan", "log", "exp", "lim", "max", "min"}
+_FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and len(n) >= 3 and n.isascii()}
+               | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
 
 
 def _mathy(s: str) -> bool:
@@ -857,10 +918,11 @@ def looks_like_formula(line: str) -> bool:
     has_math = any(c in _MATH_ONLY for c in s) or "^{" in s or "_{" in s
     if not (has_rel or has_math):
         return False
-    if s[0] in _BAD_START or _REL_IN_SUP.search(s):
+    if _REL_IN_SUP.search(s):
         return False
-    if not has_rel and (_UNIT_ONLY.fullmatch(s) or s.count("(") != s.count(")") or s.count("[") != s.count("]")):
-        return False   # 숫자 + 단위뿐이거나, 괄호 짝이 안 맞는 짧은 조각 ("(Δt")
+    opened, closed = s.count("(") + s.count("["), s.count(")") + s.count("]")   # [0, 1) 같은 반열린구간 허용
+    if not has_rel and (s[0] in _BAD_START or _UNIT_ONLY.fullmatch(s) or opened != closed):
+        return False   # 앞이 잘린 조각, 숫자 + 단위뿐, 괄호 짝이 안 맞는 조각 ("(Δt")
     words = [w for w in re.findall(r"[A-Za-z]{3,}", s) if w.lower() not in _FUNC_NAMES]
     if len(words) >= 2:  # 영어 문장·주소 등
         return False

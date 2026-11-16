@@ -1,6 +1,7 @@
 r"""수식 변환 테스트. 실행: pytest tests/test_math.py
 
-계획서 목표: 수식 한국어 읽기 단위 테스트 100건. 지금은 1차로 핵심 규칙만 넣었다.
+계획서 목표: 수식 한국어 읽기 단위 테스트 100건. 1차(37건)는 핵심 규칙, 2차는 절댓값·행렬·미분·전치,
+집합·논리·통계 기호와 PDF에서 뽑힌 글자를 더했다. 1차 37건의 기대 읽기는 팀이 정한 규칙이므로 바꾸지 않는다.
 새 규칙을 만들면 READING_CASES 에 (원문, 기대 읽기) 한 줄을 추가하면 된다.
 """
 import xml.etree.ElementTree as ET
@@ -92,7 +93,11 @@ READING_CASES = [
     (r"\lceil n/2 \rceil", "천장 함수 시작, n 나누기 2, 천장 함수 끝"),
     # 전치·역·여집합·한쪽 극한 (제곱으로 단정하지 않는다)
     ("A^{T}", "A 의 전치"),
-    (r"(AB)^{T} = B^{T} A^{T}", "괄호 열고 A B 괄호 닫고 의 전치 이퀄 B 의 전치 A 의 전치"),
+    (r"(AB)^{T} = B^{T} A^{T}", "괄호 열고 A B 괄호 닫고 의 위첨자 T 이퀄 B 의 전치 A 의 전치"),
+    (r"(1+r)^{T}", "괄호 열고 1 플러스 r 괄호 닫고 의 위첨자 T"),
+    (r"A^{\mathrm{T}}", "A 의 전치"),
+    (r"\beta^{T} x", "베타 의 전치 x"),
+    (r"\begin{pmatrix} 1 & 2 \end{pmatrix}^{T}", "1행 2열 행렬 시작; 1행: 1, 2; 행렬 끝 의 전치"),
     (r"\mathbf{x}^{\top} A \mathbf{x}", "x 의 전치 A x"),
     ("A^{-1}", "A 의 역"),
     ("AA^{-1} = I", "A A 의 역 이퀄 I"),
@@ -202,6 +207,24 @@ READING_CASES = [
     (r"\int_{0}^{\infty} e^{-x^{2}} dx", "0 부터 무한대 까지 적분, e 의 지수 시작, 마이너스 x 제곱, 지수 끝 d x"),
     ("∂²f/∂x²", "f 의 x 에 대한 2계 편미분"),
     (r"\begin{pmatrix} \end{pmatrix}", "빈 행렬"),
+    # 코드 리뷰에서 나온 경우: 괄호를 넘는 | 는 짝짓지 않는다 (틀린 뜻보다 중립 '세로선')
+    ("P(A|B) = P(B|A)P(A)/P(B)",
+     "P 괄호 열고 A 세로선 B 괄호 닫고 이퀄 P 괄호 열고 B 세로선 A 괄호 닫고 P 괄호 열고 A 괄호 닫고 나누기 "
+     "P 괄호 열고 B 괄호 닫고"),
+    (r"\{x | x > 0\} \cup \{y | y < 0\}",
+     "중괄호 열고 x 세로선 x 큼 0 중괄호 닫고 합집합 중괄호 열고 y 세로선 y 작음 0 중괄호 닫고"),
+    ("||a| - |b|| ≤ |a - b|",
+     "세로선 세로선 a 세로선 마이너스 세로선 b 세로선 세로선 작거나 같음 세로선 a 마이너스 b 세로선"),
+    ("|A||B| = |AB|", "절댓값 A 절댓값 B 이퀄 절댓값 시작, A B, 절댓값 끝"),
+    ("||v|| = 1", "노름 v 이퀄 1"),
+    (r"\lfloor \lfloor x \rfloor / 2 \rfloor", "바닥 함수 시작, 바닥 함수 x 나누기 2, 바닥 함수 끝"),
+    (r"x \not{=} y", "x 같지 않음 y"),
+    ("∂²f/∂x∂y", "f 의 x, y 에 대한 2계 편미분"),
+    ("sec(x) + arg(z)", "시컨트 괄호 열고 x 괄호 닫고 플러스 편각 괄호 열고 z 괄호 닫고"),
+    ("ŷ = b_{0} + b_{1} x", "y 햇 이퀄 b 아래첨자 0 플러스 b 아래첨자 1 x"),
+    ("Hölder", "H ö l d e r"),
+    ("a | b, c | d", "a 세로선 b 쉼표 c 세로선 d"),
+    (r"\sum^{n} a", "n 까지의 합, a"),
 ]
 
 
@@ -264,6 +287,12 @@ def test_new_commands_are_known(cmd):
     assert d["ok"] and d["unknown"] == [], d
 
 
+def test_not_with_braces_does_not_crash():
+    for src in [r"\not{\in}", r"\not\begin{pmatrix} a \end{pmatrix}", r"\not^{2}"]:
+        d = describe(src)
+        assert d["ok"], d
+
+
 def test_unknown_environment_is_reported():
     d = describe(r"\begin{foo} a & b \end{foo}")
     assert d["unknown"] == [r"\begin{foo}"]
@@ -316,6 +345,13 @@ def test_normalize():
     ("|x| = 3", ["|x| = 3"]),
     ("-𝑁1 = 10 + 0.5 10 −0.1 10 = 14", ["-𝑁1 = 10 + 0.5 10 −0.1 10 = 14"]),
     ("x → 0^{+}", ["x → 0^{+}"]),
+    # 코드 리뷰에서 나온 경우: 반열린구간, 이어지는 줄, 가운뎃점 글머리, 함수 이름 여럿
+    ("x ∈ [0, 1)", ["x ∈ [0, 1)"]),
+    ("t ∈ (0, T]", ["t ∈ (0, T]"]),
+    ("+ 2xy + y² = 0", ["+ 2xy + y² = 0"]),
+    ("· E = mc²", ["· E = mc²"]),
+    ("arcsin x + arccos x = π/2", ["arcsin x + arccos x = π/2"]),
+    ("cosh² x − sinh² x = 1", ["cosh² x − sinh² x = 1"]),
 ])
 def test_find_formulas(line, expected):
     assert find_formulas(line) == expected
