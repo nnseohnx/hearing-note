@@ -13,6 +13,11 @@ export function shorten(text: string, length = 40): string {
   return cut + end;
 }
 
+/** 숫자 뒤에 붙는 조사 '과/와'. 끝자리를 읽은 소리(일·이·삼…)에 받침이 없으면(2·4·5·9) '와'. */
+export function gwa(n: number): string {
+  return [2, 4, 5, 9].includes(n % 10) ? "와" : "과";
+}
+
 /** 오류 신고 메일 링크를 만든다. 제목만 채워 두고 받는 사람은 사용자가 정한다. */
 export function reportMailto(subject: string): string {
   return "mailto:?subject=" + encodeURIComponent(subject);

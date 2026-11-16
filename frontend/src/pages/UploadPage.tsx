@@ -7,17 +7,26 @@ import { PageHeading } from "../components/PageHeading";
 import { useConvertResult } from "../hooks/resultContext";
 import { useAnnounce } from "../hooks/settingsContext";
 import { paths } from "../routes/paths";
+import type { ConvertResult } from "../types/api";
 
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 const BUSY_MESSAGE =
   "처리 중입니다. 그래프가 많으면 1~2분 걸릴 수 있습니다. 끝나면 결과 화면으로 이동합니다.";
 
-/** 변환이 끝났을 때 알려 줄 문장. 예: "변환이 끝났습니다. 표 1개, 그림 3개, 수식 2개를 찾았습니다." */
-function doneMessage(tables: number, figures: number, formulas: number): string {
+/**
+ * 변환이 끝났을 때 알려 줄 문장. 예: "변환이 끝났습니다. 표 1개, 그림 3개, 수식 2개를 찾았습니다."
+ * 오류가 나서 처리하지 못한 쪽이 있으면 빠뜨리지 않고 함께 알린다.
+ */
+function doneMessage(result: ConvertResult): string {
+  const { n_tables: tables, n_figures: figures, n_formulas: formulas } = result;
+  const errorPages = result.pages.filter((page) =>
+    (page.notices ?? []).some((notice) => notice.level === "error"),
+  ).length;
+  const failed = errorPages > 0 ? ` 처리하지 못한 곳이 ${errorPages}쪽 있습니다.` : "";
   if (tables + figures + formulas === 0) {
-    return "변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.";
+    return `변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.${failed}`;
   }
-  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.`;
+  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.${failed}`;
 }
 
 /** 첫 화면: PDF를 올리고 변환을 시작한다 */
@@ -68,8 +77,7 @@ export function UploadPage() {
       const response = await convertPdf(form);
       setResult(response);
       // 결과 화면으로 가면 초점이 결과 제목(h1)으로 옮겨지고, 끝났다는 사실과 개수는 알림 영역으로 알린다
-      const { n_tables, n_figures, n_formulas } = response.result;
-      announce(doneMessage(n_tables, n_figures, n_formulas));
+      announce(doneMessage(response.result));
       navigate(paths.result);
     } catch (caught) {
       setError(errorMessage(caught));

@@ -19,6 +19,11 @@ find_tables()는 눈금선이 있는 차트도 표로 잡는다. 그래서 표 �
   (옆 그림의 캡션이 가까이 있어도 칸이 꽉 찬 진짜 표는 표로 남기기 위해서)
   차트로 판단한 영역은 표에서 빼고 그림(벡터)으로 넘긴다.
 
+거른 것과 실패한 것은 조용히 넘기지 않고 Page 에 남긴다. (pipeline.py 가 결과에 알린다)
+  - filtered:  규칙으로 거른 그림 (이유 → 서로 다른 그림의 열쇠 모음. 이미지는 지문, 도형은 쪽·순번)
+  - errors:    표·그림·수식을 찾다가 오류가 나서 그 쪽에서 못 찾은 것
+  - fragments: 수식처럼 보이지만 잘린 조각이라 읽지 않은 줄 (원문)
+
 수식은 '글자로 뽑히는 수식'만 찾는다. ($\frac{a}{b}$ 같은 LaTeX, x² + y² = z² 같은 줄)
 작게 위로 올라간 글자(위첨자)는 ^{ } 로, 작게 아래로 내려간 글자(아래첨자)는 _{ } 로 감싸서
 x2 가 아니라 x^{2}, xi 가 아니라 x_{i} 로 읽히게 한다.
@@ -27,7 +32,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import re
 import pymupdf
-from .math_describe import find_formulas
+from .math_describe import find_formulas, formula_fragment
 
 MIN_SIZE = 80          # 이보다 작은 그림(아이콘·로고)은 장식으로 보고 건너뜀 (pt 단위)
 MIN_PIXELS = 10        # 가로나 세로가 이보다 적은 픽셀인 이미지는 늘려 붙인 무늬로 보고 건너뜀
@@ -42,6 +47,13 @@ CAPTIONED_CHART_FILLED = 0.5  # '그림' 캡션이 가까이 있으면 이 비�
 
 CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s*\d+", re.I)
 FIGURE_CAPTION_RE = re.compile(r"^\s*(그림|Figure|Fig\.|차트|그래프)\s*\d+", re.I)
+
+# 규칙으로 거른 그림의 이유 (결과 화면에 그대로 보인다)
+SMALL = "작은 이미지(아이콘·로고)"
+PATTERN = "몇 픽셀짜리 무늬를 늘려 붙인 것"
+REPEATED = "여러 쪽에 반복되는 배경·로고"
+TEXT_BOX = "글을 두른 글상자"
+PAGE_BACKGROUND = "쪽 전체를 덮는 배경 도형"
 
 
 @dataclass
@@ -74,6 +86,9 @@ class Page:
     tables: list[Table] = field(default_factory=list)
     figures: list[Figure] = field(default_factory=list)
     formulas: list[Formula] = field(default_factory=list)
+    filtered: dict[str, set[str]] = field(default_factory=dict)   # 규칙으로 거른 그림: 이유 → 그림 열쇠 모음
+    errors: list[str] = field(default_factory=list)          # 오류가 나서 이 쪽에서 찾지 못한 것
+    fragments: list[str] = field(default_factory=list)       # 읽지 않은 수식 조각 (원문)
 
 
 def _caption_near(page, rect) -> str:
@@ -153,17 +168,20 @@ def _lines_with_scripts(page) -> list[tuple[str, pymupdf.Rect]]:
     return out
 
 
-def _formulas(page, skip_rects) -> list[Formula]:
-    """표·그림 영역 밖의 줄에서 수식을 찾는다."""
-    found, seen = [], set()
+def _formulas(page, skip_rects) -> tuple[list[Formula], list[str]]:
+    """표·그림 영역 밖의 줄에서 수식을 찾는다. 수식처럼 보이지만 잘린 조각은 따로 모은다."""
+    found, seen, fragments = [], set(), []
     for text, rect in _lines_with_scripts(page):
         if any(_overlaps(rect, r, 0.3) for r in skip_rects):
             continue
-        for latex in find_formulas(text):
+        latexes = find_formulas(text)
+        for latex in latexes:
             if latex not in seen:
                 seen.add(latex)
                 found.append(Formula(latex=latex, source=text, bbox=tuple(rect)))
-    return found
+        if not latexes and formula_fragment(text) and text not in fragments:
+            fragments.append(text)
+    return found, fragments
 
 
 def _overlaps(a, b, ratio=0.5) -> bool:
@@ -251,14 +269,27 @@ def _is_chart(table, rect, caption: str, drawings) -> bool:
 def extract(pdf_path: str) -> list[Page]:
     doc = pymupdf.open(pdf_path)
     # 인라인 이미지(xref 0)는 예전처럼 보지 않는다. (실제 자료에서는 큰 그림을 덮는 반투명 조각들이었다)
-    image_infos = [[i for i in page.get_image_info(hashes=True, xrefs=True) if i["xref"]] for page in doc]
+    image_infos, image_failed = [], set()
+    for page in doc:
+        try:
+            image_infos.append([i for i in page.get_image_info(hashes=True, xrefs=True) if i["xref"]])
+        except Exception:
+            image_infos.append([])
+            image_failed.add(page.number)
     repeated = _repeated_images(image_infos)
     pages = []
     for page in doc:
         text = page.get_text("text").strip()
         lines = [l.strip() for l in text.splitlines() if l.strip()]
         p = Page(number=page.number + 1, title=lines[0][:60] if lines else f"{page.number + 1}쪽", text=text)
-        drawings = page.get_drawings()
+        filtered = defaultdict(set)
+        if page.number in image_failed:
+            p.errors.append("이미지를 읽는 중에 오류가 나서 이 쪽의 이미지 그림을 찾지 못했습니다.")
+        try:
+            drawings = page.get_drawings()
+        except Exception:
+            drawings = []
+            p.errors.append("도형을 읽는 중에 오류가 나서 이 쪽의 도형 그림과 표 테두리를 찾지 못했습니다.")
 
         # ---- 표 (차트로 판단한 것은 빼서 그림으로 넘긴다) ----
         table_rects, chart_rects = [], []
@@ -279,37 +310,44 @@ def extract(pdf_path: str) -> list[Page]:
                     table_rects.append(rect)
                     p.tables.append(Table(rows=rows, caption=caption))
         except Exception:
-            pass
+            p.errors.append("표를 찾는 중에 오류가 나서 이 쪽의 표를 찾지 못했습니다.")
 
         # ---- 그림 (이미지) ----
         fig_rects = []
         for info in image_infos[page.number]:
             rect = pymupdf.Rect(info["bbox"])
-            if rect.width < MIN_SIZE or rect.height < MIN_SIZE:
+            key = info["digest"].hex()   # 같은 이미지는 몇 번 나와도 한 개로 센다
+            if min(info["width"], info["height"]) < MIN_PIXELS:   # 늘려 붙인 무늬 (글자 효과 등. 크기보다 먼저 본다)
+                filtered[PATTERN].add(key)
                 continue
-            if min(info["width"], info["height"]) < MIN_PIXELS:   # 늘려 붙인 무늬
+            if rect.width < MIN_SIZE or rect.height < MIN_SIZE:
+                filtered[SMALL].add(key)
                 continue
             if info["digest"] in repeated and _decoration_spot(rect, page.rect):   # 배경·로고
+                filtered[REPEATED].add(key)
                 continue
             fig_rects.append((rect, "image"))
 
         # ---- 그림 (벡터로 그린 차트) ----
         try:
-            for rect in page.cluster_drawings(drawings=drawings):
-                if rect.width < MIN_SIZE or rect.height < MIN_SIZE:
+            for n, rect in enumerate(page.cluster_drawings(drawings=drawings) if drawings else []):
+                key = f"도형:{page.number}:{n}"
+                if rect.width < MIN_SIZE or rect.height < MIN_SIZE:   # 밑줄·글머리표 같은 작은 도형 (세지 않음)
                     continue
                 if any(_overlaps(rect, t) for t in table_rects):   # 표 테두리는 제외
                     continue
                 if rect.get_area() > 0.9 * page.rect.get_area():  # 페이지 전체 배경 제외
+                    filtered[PAGE_BACKGROUND].add(key)
                     continue
                 try:
-                    if _is_text_box(page, rect, drawings):       # 글상자 제외
+                    if _is_text_box(page, rect, drawings):       # 글상자 제외 (안의 글은 본문으로 읽힘)
+                        filtered[TEXT_BOX].add(key)
                         continue
                 except Exception:   # 판단하다 실패하면 예전처럼 그림으로 남긴다
                     pass
                 fig_rects.append((rect, "vector"))
         except Exception:
-            pass
+            p.errors.append("도형으로 그린 그림을 찾는 중에 오류가 나서 이 쪽의 도형 그림을 찾지 못했습니다.")
         # 차트로 판단해 표에서 뺀 영역은 그림 후보로 넣는다. (도형 묶음이 따로 잡히지 않아도 빠지지 않게)
         fig_rects += [(rect, "vector") for rect in chart_rects]
 
@@ -322,11 +360,20 @@ def extract(pdf_path: str) -> list[Page]:
             kept.append((rect, kind))
         for rect, kind in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
             pad = rect + (-6, -6, 6, 6)
-            p.figures.append(Figure(png=_render(page, pad), bbox=tuple(rect), kind=kind,
+            try:
+                png = _render(page, pad)
+            except Exception:
+                p.errors.append("그림 하나를 이미지로 잘라 내지 못해 설명하지 못했습니다.")
+                continue
+            p.figures.append(Figure(png=png, bbox=tuple(rect), kind=kind,
                                     inner_text=_inner_text(page, pad),
                                     caption=_caption_near(page, rect)))
 
         # ---- 수식 (표·그림 안의 글자는 제외) ----
-        p.formulas = _formulas(page, table_rects + [k[0] for k in kept])
+        try:
+            p.formulas, p.fragments = _formulas(page, table_rects + [k[0] for k in kept])
+        except Exception:
+            p.errors.append("수식을 찾는 중에 오류가 나서 이 쪽의 수식을 찾지 못했습니다.")
+        p.filtered = dict(filtered)
         pages.append(p)
     return pages

@@ -1,12 +1,36 @@
 import { Navigate } from "react-router-dom";
+import { DecorationList } from "../components/DecorationList";
 import { FigureItem } from "../components/FigureItem";
 import { FormulaItem } from "../components/FormulaItem";
 import { PageHeading } from "../components/PageHeading";
+import { PageNotices } from "../components/PageNotices";
 import { ResultActions } from "../components/ResultActions";
 import { ResultToc } from "../components/ResultToc";
 import { TableItem } from "../components/TableItem";
 import { useConvertResult } from "../hooks/resultContext";
 import { paths } from "../routes/paths";
+import type { ResultPage as ResultPageData } from "../types/api";
+
+/** 그 단계(error·check)의 알림이 있는 쪽 번호. 맨 위에 모아서 알린다. */
+function pagesWith(pages: ResultPageData[], level: "error" | "check"): number[] {
+  return pages
+    .filter((page) => (page.notices ?? []).some((notice) => notice.level === level))
+    .map((page) => page.number);
+}
+
+/** "3쪽, 5쪽" 처럼 쪽 번호마다 그 쪽 제목(h2)으로 가는 링크를 만든다 */
+function PageLinks({ numbers }: { numbers: number[] }) {
+  return (
+    <>
+      {numbers.map((number, index) => (
+        <span key={number}>
+          {index > 0 && ", "}
+          <a href={`#p${number}`}>{number}쪽</a>
+        </span>
+      ))}
+    </>
+  );
+}
 
 /**
  * 변환 결과 화면.
@@ -21,6 +45,11 @@ export function ResultPage() {
   }
 
   const { job, provider, result } = response;
+  const errorPages = pagesWith(result.pages, "error");
+  const checkPages = pagesWith(result.pages, "check");
+  const filtered = result.filtered ?? [];
+  const nDecorations = result.n_decorations ?? 0;
+  const hasItems = result.n_tables + result.n_figures + result.n_formulas > 0;
 
   return (
     <>
@@ -29,13 +58,42 @@ export function ResultPage() {
       </PageHeading>
       <p className="lead">
         전체 {result.n_pages}쪽에서 표 {result.n_tables}개, 그래프·그림 {result.n_figures}개, 수식{" "}
-        {result.n_formulas}개를 찾았습니다. 쪽은 제목2, 표·그림·수식은 제목3이라 제목 단위로 이동할
-        수 있습니다.
+        {result.n_formulas}개를 찾았습니다.{" "}
+        {nDecorations > 0 && `장식으로 본 그림 ${nDecorations}개는 각 쪽 끝에 한 줄씩 적었습니다. `}
+        쪽은 제목2, 표·그림·수식은 제목3이라 제목 단위로 이동할 수 있습니다.
       </p>
+      {/* 빠진 것은 빠졌다고 맨 위에서 먼저 알린다 (조용히 넘어가지 않기) */}
+      {errorPages.length > 0 && (
+        <p className="error">
+          <strong>처리하지 못한 곳이 있습니다:</strong> <PageLinks numbers={errorPages} />. 오류가 나서
+          빠진 내용이 있으니 각 쪽의 안내와 원본을 함께 확인해 주세요.
+        </p>
+      )}
+      {checkPages.length > 0 && (
+        <p className="warn">
+          <strong>확인 필요:</strong> <PageLinks numbers={checkPages} />에 읽지 않은 수식 조각이
+          있습니다.
+        </p>
+      )}
+      {filtered.length > 0 && (
+        <details>
+          <summary>
+            그림이 아니라고 보고 자동으로 거른 것{" "}
+            {filtered.reduce((sum, item) => sum + item.count, 0)}개
+          </summary>
+          <ul>
+            {filtered.map((item) => (
+              <li key={item.reason}>
+                {item.reason} {item.count}개
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <ResultActions job={job} />
 
-      {result.pages.length > 0 ? (
+      {hasItems ? (
         <ResultToc pages={result.pages} />
       ) : (
         // 화면과 함께 처음부터 보이는 글이라 role="alert"를 쓰지 않는다 (제목 읽기를 끊지 않게)
@@ -50,6 +108,7 @@ export function ResultPage() {
           <h2 id={`p${page.number}`}>
             {page.number}쪽: {page.title}
           </h2>
+          <PageNotices notices={page.notices ?? []} />
           {page.tables.map((table) => (
             <TableItem key={table.no} table={table} />
           ))}
@@ -69,6 +128,9 @@ export function ResultPage() {
               pageNumber={page.number}
             />
           ))}
+          {(page.decorations ?? []).length > 0 && (
+            <DecorationList decorations={page.decorations ?? []} pageNumber={page.number} />
+          )}
         </section>
       ))}
 

@@ -44,8 +44,18 @@ export interface ConvertResult {
   n_tables: number;
   n_figures: number;
   n_formulas: number;
-  /** 표·그림·수식이 하나라도 있는 쪽만 들어 있다 */
+  /** AI가 장식으로 판단한 그림 수 (n_figures에는 들어가지 않는다) */
+  n_decorations?: number;
+  /** 규칙으로 거른 그림의 이유와 개수 (많은 순) */
+  filtered?: FilterCount[];
+  /** 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어 있다 */
   pages: ResultPage[];
+}
+
+export interface FilterCount {
+  /** 예: "여러 쪽에 반복되는 배경·로고" */
+  reason: string;
+  count: number;
 }
 
 export interface ResultPage {
@@ -54,6 +64,33 @@ export interface ResultPage {
   tables: ResultTable[];
   figures: ResultFigure[];
   formulas: ResultFormula[];
+  /** AI가 장식으로 판단한 그림. 제목(h3) 없이 쪽 끝 목록으로 보여 준다 */
+  decorations?: ResultDecoration[];
+  /** 이 쪽에서 빠졌거나 확인이 필요한 것. 숨기지 않고 쪽 맨 앞에 보여 준다 */
+  notices?: ResultNotice[];
+}
+
+export interface ResultDecoration {
+  /** 문서 전체에서 1부터 센 장식 그림 번호 */
+  no: number;
+  kind: string;
+  summary: string;
+  /** data: 로 시작하는 이미지 주소 */
+  img: string;
+}
+
+export interface ResultNotice {
+  /** error = 오류가 나서 처리하지 못함, check = 확인 필요 */
+  level: "error" | "check";
+  message: string;
+  /** 예: 읽지 않은 수식 조각의 원문 */
+  items: string[];
+}
+
+/** 같은 그림이 처음 나온 곳 */
+export interface SameAs {
+  page: number;
+  no: number;
 }
 
 export interface ResultTable {
@@ -86,6 +123,8 @@ export interface ResultFigure {
   checks: string[];
   /** data: 로 시작하는 이미지 주소 */
   img: string;
+  /** 앞에서 나온 그림과 똑같으면 처음 나온 곳. 설명은 그때 것을 다시 쓴다 */
+  same_as?: SameAs | null;
 }
 
 export interface ResultFormula {

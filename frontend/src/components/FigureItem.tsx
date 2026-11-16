@@ -1,5 +1,5 @@
 import type { ResultFigure } from "../types/api";
-import { reportMailto } from "../utils/text";
+import { gwa, reportMailto } from "../utils/text";
 import { DataTable } from "./DataTable";
 import { SpeakButton } from "./SpeakButton";
 
@@ -20,6 +20,16 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
       <h3 id={headingId} tabIndex={-1}>
         그림 {figure.no} ({figure.kind}): {figure.summary}
       </h3>
+      {/* 앞에서 나온 그림과 똑같으면 알려 주고, 기억하지 않아도 되게 설명 전체를 이 자리에도 둔다 */}
+      {figure.same_as && (
+        <p className="same">
+          {figure.same_as.page}쪽 그림 {figure.same_as.no}
+          {gwa(figure.same_as.no)} 같은 그림입니다. 설명도 같으며, 아래 상세 설명에 다시 적었습니다.{" "}
+          <a href={`#f${figure.same_as.no}`}>
+            {figure.same_as.page}쪽 그림 {figure.same_as.no} 설명으로 가기
+          </a>
+        </p>
+      )}
       {/* 원본 글에서 찾지 못한 숫자는 숨기지 않고 "확인 필요"로 알려 준다 */}
       {figure.warn.length > 0 && (
         <p className="warn">
