@@ -90,6 +90,10 @@ summary { cursor: pointer; min-height: 44px; display: flex; align-items: center;
 code { font-family: Consolas, "Courier New", monospace; overflow-wrap: anywhere; }
 .img-box img { max-width: 100%; height: auto; background: #fff; border: 1px solid var(--line); }
 .report { font-size: .95rem; margin: .5rem 0 0; }
+/* 같은 그림 안내, 장식으로 본 그림 목록 (색만으로 구분하지 않게 테두리 모양도 다르게) */
+.same { border-left: 6px solid var(--accent); padding: .4rem .8rem; margin: .5rem 0; }
+.deco { border: 2px dashed var(--line); border-radius: 12px; padding: .25rem 1rem; margin: 1rem 0; }
+.deco li { margin: .25rem 0; }
 
 @media (forced-colors: active) {
   button[aria-pressed="true"] { border-width: 4px; }

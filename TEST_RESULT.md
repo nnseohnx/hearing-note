@@ -10,11 +10,11 @@
 | 단계 | 명령 | 결과 | 비고 |
 |------|------|------|------|
 | FE install | `npm ci` | PASS | 깨끗한 폴더에서 실행. `npm audit`가 중간 등급 9건을 알려 줌(아래 참고) |
-| FE build | `npm run build` | PASS | `tsc -b && vite build` |
+| FE build | `npm run build` | PASS | `tsc -b && vite build`. 2026-11-16 결과 화면을 고친 뒤 다시 돌려 통과(Linux, Node.js v22.23.4) |
 | FE lint | `npm run lint` | PASS | 오류 0건 (접근성 규칙 `jsx-a11y` 포함). 2026-11-14에 lint 규칙을 고친 뒤 build · lint를 다시 돌려 통과(이때는 Node.js v24.21.0. v22로는 다시 돌리지 않음) |
 | BE build | `./gradlew clean build` | PASS | 테스트 42개 통과, 실패 0 |
 | Core install | `poetry install` | PASS | Poetry 2가 "`[tool.poetry]` 표기는 옛 방식"이라는 경고를 보여 줌(동작에는 문제 없음) |
-| Core test | `poetry run pytest` | PASS | 테스트 708개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함) |
+| Core test | `poetry run pytest` | PASS | 테스트 733개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 빠진 것 알리기 시험 25개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함) |
 | 훅 시험 | `py -3.11 .claude/hooks/test_guard.py` | PASS | 15개 통과 (2026-11-14. Claude Code 훅의 판정 도구 시험) |
 | API check | API_SPEC 확인 | PASS | 서버 3개를 켜고 아래 "이어서 돌려 본 것"대로 확인 |
 
@@ -37,6 +37,7 @@
 | 글자 200%: 화면이 옆으로 넘치지 않음(표와 수식만 자기 칸 안에서 가로 스크롤) | PASS |
 | '읽어주기'는 켜기 전에는 단추가 보이지 않고, 켜도 스스로 말하지 않음 | PASS |
 | `실행.bat check` (필요한 프로그램 찾기) | PASS |
+| (2026-11-16) 결과 화면·내려받기 HTML의 새 안내: 처리하지 못한 쪽(맨 위 모음 + 쪽 맨 앞), 읽지 않은 수식 조각(확인 필요), 자동으로 거른 그림 수, 같은 그림 안내와 처음 설명으로 가는 링크, 장식 그림 목록(제목 h3 없음). 서버 없이 Core가 실제로 만든 결과를 가짜 API 응답으로 넣고 Playwright로 확인. 보통·고대비·글자 200%·640px 폭에서 가로 넘침 없음, 제목 순서 건너뜀 없음, 단추·펼침 44px 이상, 알림 글자 대비 최소 6.77:1(고대비 16.75:1), 끝났을 때 알림 "처리하지 못한 곳이 1쪽 있습니다" 포함 | PASS |
 
 ## 아직 확인하지 못한 것
 

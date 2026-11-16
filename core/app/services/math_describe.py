@@ -902,6 +902,7 @@ _BAD_START = set("/:+′^)]}×÷·,;.")                      # 앞이 잘린 조
 _REL_IN_SUP = re.compile(r"\^\{[^}]*[=≠≈≤≥<>∝]")          # 위첨자 안에 관계 기호: 수식편집기 분수가 깨진 것
 _UNIT_ONLY = re.compile(r"[\d.,\s]*(?:[kcmμµn]?m|kg|g|m?s|m?L|k?Hz|°C)(?:²|³|\^\{[23]\})?"
                         r"(?:/(?:s|m|h)(?:²|³|\^\{[23]\})?)?[.,]?")      # 숫자 + 단위만: "1 m²"
+_SCALE_ONLY = re.compile(r"10(?:[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+|\^\{?[-−]?\d+\}?)")             # 축 배율: "× 10³"
 _FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and len(n) >= 3 and n.isascii()}
                | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
 
@@ -910,30 +911,49 @@ def _mathy(s: str) -> bool:
     return any(c in s for c in "\\^_=+-*/<>") or any(c in _MATH_ONLY for c in s)
 
 
-def looks_like_formula(line: str) -> bool:
-    """LaTeX 표시가 없는 줄이 수식처럼 보이는지 (예: x² + y² = z²,  T(n) = 2T(n/2) + n)."""
+def _classify_line(line: str) -> str | None:
+    """줄 하나가 수식인지 본다. "formula"(수식), "fragment"(수식처럼 보이지만 잘린 조각), None(수식 아님)."""
     s = line.strip()
     if not 3 <= len(s) <= 120:
-        return False
+        return None
     chars = [c for c in s if not c.isspace()]
     hangul = sum("가" <= c <= "힣" for c in chars)
     if hangul > len(chars) * 0.2:  # 한글 문장은 수식이 아님
-        return False
+        return None
     has_rel = any(c in _REL for c in s)
     has_math = any(c in _MATH_ONLY for c in s) or "^{" in s or "_{" in s
     if not (has_rel or has_math):
-        return False
+        return None
+    rest = s.lstrip("".join(_BAD_START) + " ")
+    if not has_rel and (_UNIT_ONLY.fullmatch(rest) or _SCALE_ONLY.fullmatch(rest)):
+        return None    # 숫자 + 단위뿐 ("1 m²", "/m².") 이나 그래프 축 배율 ("× 10³"): 수식이 아님
     if _REL_IN_SUP.search(s):
-        return False
+        return "fragment"   # 위첨자 안에 관계 기호: 수식편집기 분수가 깨진 것
     opened, closed = s.count("(") + s.count("["), s.count(")") + s.count("]")   # [0, 1) 같은 반열린구간 허용
-    if not has_rel and (s[0] in _BAD_START or _UNIT_ONLY.fullmatch(s) or opened != closed):
-        return False   # 앞이 잘린 조각, 숫자 + 단위뿐, 괄호 짝이 안 맞는 조각 ("(Δt")
+    if not has_rel and (s[0] in _BAD_START or opened != closed):
+        return "fragment"   # 앞이 잘린 조각("′ x", "+ ^{−}"), 괄호 짝이 안 맞는 조각("(Δt")
+    if s[0] in _REL and not has_math and any(c.isalnum() for c in s):
+        return "fragment"   # 왼쪽이 잘린 식("= 3x + 2"): 조용히 버리지 않고 조각으로 알린다
     words = [w for w in re.findall(r"[A-Za-z]{3,}", s) if w.lower() not in _FUNC_NAMES]
     if len(words) >= 2:  # 영어 문장·주소 등
-        return False
+        return None
     if has_math:
-        return True
-    return bool(re.search(r"[A-Za-z0-9)\]}|]\s*[=<>≤≥≠≈]\s*[A-Za-z0-9(\-\\|]", s))
+        return "formula"
+    if re.search(r"[A-Za-z0-9)\]}|]\s*[=<>≤≥≠≈]\s*[A-Za-z0-9(\-\\|]", s):
+        return "formula"
+    return None
+
+
+def looks_like_formula(line: str) -> bool:
+    """LaTeX 표시가 없는 줄이 수식처럼 보이는지 (예: x² + y² = z²,  T(n) = 2T(n/2) + n)."""
+    return _classify_line(line) == "formula"
+
+
+def formula_fragment(line: str) -> bool:
+    """수식처럼 보이지만 잘린 조각이라 읽지 않는 줄인지. (결과에 '확인 필요'로 원문을 알린다)"""
+    if find_formulas(line):
+        return False
+    return _classify_line(line) == "fragment"
 
 
 def find_formulas(line: str) -> list[str]:

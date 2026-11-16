@@ -26,6 +26,12 @@ class TableItem(BaseModel):
     rows: Grid = []
 
 
+class SameAs(BaseModel):
+    """같은 그림이 처음 나온 곳."""
+    page: int
+    no: int
+
+
 class FigureItem(BaseModel):
     no: int
     kind: Text = "기타"
@@ -41,6 +47,32 @@ class FigureItem(BaseModel):
     warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
     checks: list[Text] = []    # 설명 글과 값 표가 서로 맞지 않는 점 → 화면에 "확인 필요"
     img: str = ""              # data:image/png;base64,...
+    same_as: SameAs | None = None   # 앞에서 나온 그림과 똑같으면 처음 나온 곳 (설명은 그때 것을 다시 씀)
+
+
+class DecorationItem(BaseModel):
+    """AI가 장식(로고·배경·꾸밈 사진)으로 판단한 그림. 버리지 않고 한 줄 설명으로 남긴다."""
+    no: int
+    kind: Text = "기타"
+    summary: Text = ""
+    detail: Text = ""          # AI의 자세한 설명 (장식 판단이 틀렸을 때를 위해 버리지 않는다)
+    warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
+    same_as: SameAs | None = None   # 앞에서 나온 장식 그림과 똑같으면 처음 나온 곳 (no 는 장식 그림 번호)
+    img: str = ""              # 같은 장식 그림이 다시 나오면 빈 글자 (이미지를 다시 싣지 않음)
+
+
+class Notice(BaseModel):
+    """그 쪽에서 빠졌거나 확인이 필요한 것. error=오류가 나서 처리하지 못함, check=확인 필요"""
+    level: Literal["error", "check"]
+    message: Text
+    items: list[Text] = []     # 예: 읽지 않은 수식 조각의 원문
+
+
+class FilterCount(BaseModel):
+    """규칙으로 거른 그림의 이유와 개수(서로 다른 그림 수), 나온 쪽."""
+    reason: Text
+    count: int
+    pages: list[int] = []
 
 
 class FormulaItem(BaseModel):
@@ -59,6 +91,8 @@ class PageItem(BaseModel):
     tables: list[TableItem] = []
     figures: list[FigureItem] = []
     formulas: list[FormulaItem] = []
+    decorations: list[DecorationItem] = []
+    notices: list[Notice] = []
 
 
 class ConvertResult(BaseModel):
@@ -67,6 +101,8 @@ class ConvertResult(BaseModel):
     n_tables: int
     n_figures: int
     n_formulas: int
+    n_decorations: int = 0
+    filtered: list[FilterCount] = []
     pages: list[PageItem] = []
 
 

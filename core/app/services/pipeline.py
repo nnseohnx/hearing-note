@@ -1,11 +1,25 @@
-"""전체 연결: PDF → 표·그림·수식 설명이 담긴 결과 데이터."""
+"""전체 연결: PDF → 표·그림·수식 설명이 담긴 결과 데이터.
+
+빠진 것은 빠졌다고 알린다. (조용히 넘어가지 않는다)
+  - 규칙으로 거른 그림은 이유별 개수를 result["filtered"] 에
+  - 오류가 나서 찾지 못한 것, 읽지 않은 수식 조각은 그 쪽의 page["notices"] 에
+  - AI가 장식으로 판단한 그림은 버리지 않고 page["decorations"] 에 한 줄 설명으로
+같은 그림이 다시 나오면 AI를 다시 부르지 않고 앞 설명을 다시 쓰며, figure["same_as"] 로 처음 나온 곳을 알린다.
+  (숫자 대조는 쪽마다 다시 한다. AI 설명이 실패한 결과는 다시 쓰지 않고, 실패는 그 쪽의 오류 알림으로 남긴다)
+"""
 import base64
+import hashlib
 import re
+from collections import defaultdict
+
 from .pdf_extract import extract
 from .table_describe import summarize
 from .figure_describe import describe
 from .math_describe import describe as describe_math
 from .verify import check_data_source, consistency_checks, unsupported_numbers
+
+FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
+                    "수식편집기로 만든 수식이 조각나 뽑혔을 수 있으니 원본에서 확인해 주세요.")
 
 
 def _ctx(pages, i, lecture):
@@ -13,41 +27,97 @@ def _ctx(pages, i, lecture):
     return {"lecture": lecture, "cur": get(i), "prev": get(i - 1), "next": get(i + 1)}
 
 
+def _png_url(png: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+def _ask_figure(f, pages, i, lecture) -> dict:
+    """AI(또는 기본 안내)의 설명 그대로. 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다."""
+    d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption)
+    # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
+    d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
+                          d.get("summary", ""), flags=re.I) or "설명 없음"
+    return d
+
+
+def _check_figure(raw: dict, f, p) -> dict:
+    """설명을 그 쪽의 원본(쪽 글 + 그림 속 글자)과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남."""
+    d = dict(raw)
+    said = f"{d.get('summary', '')} {d.get('detail', '')}"
+    sources = (p.text, " ".join(f.inner_text))
+    d["warn"] = unsupported_numbers(said, *sources)
+    d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *sources)
+    d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
+    return d
+
+
 def run(pdf_path: str, lecture: str) -> dict:
     pages = extract(pdf_path)
-    out_pages, n_tab, n_fig, n_math = [], 0, 0, 0
+    out_pages, n_tab, n_fig, n_math, n_deco = [], 0, 0, 0, 0
+    filtered = defaultdict(set)          # 이유 → 서로 다른 그림 열쇠 (같은 로고가 50쪽에 나와도 1개)
+    filtered_pages = defaultdict(set)    # 이유 → 쪽 번호
+    # 그림 지문 → {"raw": AI 설명(대조 전), "fig": 그림으로 처음 나온 곳, "deco": 장식으로 처음 나온 곳}
+    # AI 설명이 실패한 결과는 넣지 않는다 (같은 그림이 다시 나오면 다시 시도)
+    seen: dict[str, dict] = {}
     for i, p in enumerate(pages):
+        for reason, keys in p.filtered.items():
+            filtered[reason] |= keys
+            filtered_pages[reason].add(p.number)
         tables = []
         for t in p.tables:
             n_tab += 1
             info = summarize(t.rows, t.caption)
             tables.append({"no": n_tab, "rows": t.rows, **info})
 
-        figures = []
+        figures, decorations, ai_failed = [], [], []
         for f in p.figures:
-            d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption)
+            key = hashlib.sha256(f.png).hexdigest()
+            entry = seen.get(key)
+            raw = entry["raw"] if entry else _ask_figure(f, pages, i, lecture)
+            failed = raw.get("failed_reason")
+            d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p)
+            if entry is None and not failed:
+                entry = seen[key] = {"raw": raw, "fig": None, "deco": None}
             if d.get("decorative"):
+                n_deco += 1
+                first = entry["deco"] if entry else None
+                decorations.append({"no": n_deco, "kind": d.get("kind", "기타"), "summary": d.get("summary", ""),
+                                    "detail": d.get("detail", ""), "warn": d["warn"], "same_as": first,
+                                    # 앞에서 본 장식 그림이면 이미지를 다시 싣지 않는다 (내려받기 HTML이 커지지 않게)
+                                    "img": "" if first else _png_url(f.png)})
+                if entry is not None and first is None:
+                    entry["deco"] = {"page": p.number, "no": n_deco}
                 continue
             n_fig += 1
-            # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
-            d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
-                                  d.get("summary", ""), flags=re.I) or "설명 없음"
-            said = f"{d.get('summary', '')} {d.get('detail', '')}"
-            sources = (p.text, " ".join(f.inner_text))   # 원본: 쪽 글 + 그림 속 글자
-            d["warn"] = unsupported_numbers(said, *sources)
-            d["data_source"] = check_data_source(d.get("data_source"), d.get("data", []), *sources)
-            d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
+            first = entry["fig"] if entry else None
+            if entry is not None and first is None:
+                entry["fig"] = {"page": p.number, "no": n_fig}
+            if failed:
+                ai_failed.append((n_fig, failed))
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
-                            "img": "data:image/png;base64," + base64.b64encode(f.png).decode(), **d})
+                            "img": _png_url(f.png), **d, "same_as": first})
 
         formulas = []
         for m in p.formulas:
             n_math += 1
             formulas.append({"no": n_math, "source": m.source, **describe_math(m.latex)})
 
-        if tables or figures or formulas:
+        notices = [{"level": "error", "message": e, "items": []} for e in p.errors]
+        if ai_failed:
+            names = ", ".join(f"그림 {no}" for no, _ in ai_failed)
+            reasons = " / ".join(dict.fromkeys(why for _, why in ai_failed))
+            notices.append({"level": "error", "items": [],
+                            "message": f"{names}의 AI 설명을 만들지 못해 그림 속 글자만 보여 드립니다. ({reasons}) "
+                                       "원본 PDF의 그림을 직접 확인해 주세요."})
+        if p.fragments:
+            notices.append({"level": "check", "message": FRAGMENT_MESSAGE, "items": p.fragments})
+
+        if tables or figures or formulas or decorations or notices:
             out_pages.append({"number": p.number, "title": p.title, "tables": tables,
-                              "figures": figures, "formulas": formulas})
+                              "figures": figures, "formulas": formulas,
+                              "decorations": decorations, "notices": notices})
 
     return {"lecture": lecture, "pages": out_pages, "n_tables": n_tab, "n_figures": n_fig,
-            "n_formulas": n_math, "n_pages": len(pages)}
+            "n_formulas": n_math, "n_decorations": n_deco, "n_pages": len(pages),
+            "filtered": [{"reason": r, "count": len(k), "pages": sorted(filtered_pages[r])}
+                         for r, k in sorted(filtered.items(), key=lambda x: -len(x[1]))]}
