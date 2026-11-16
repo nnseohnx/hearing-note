@@ -4,6 +4,7 @@ r"""수식 변환 테스트. 실행: pytest tests/test_math.py
 집합·논리·통계 기호와 PDF에서 뽑힌 글자를 더했다. 1차 37건의 기대 읽기는 팀이 정한 규칙이므로 바꾸지 않는다.
 새 규칙을 만들면 READING_CASES 에 (원문, 기대 읽기) 한 줄을 추가하면 된다.
 """
+import pathlib
 import xml.etree.ElementTree as ET
 import pymupdf
 import pytest
@@ -404,3 +405,29 @@ def test_sample_pdf_has_no_false_formulas(monkeypatch):
     from tests.test_basic import SAMPLE
     from app.services.pipeline import run
     assert run(str(SAMPLE), "t")["n_formulas"] == 0
+
+
+RULE_DOC = pathlib.Path(__file__).resolve().parents[2] / "docs" / "수식_읽기_규칙.md"
+
+
+def _doc_rows():
+    """docs/수식_읽기_규칙.md 의 '읽기 확인' 표시 사이 표에서 (원문, 읽기)를 뽑는다."""
+    text = RULE_DOC.read_text(encoding="utf-8")
+    start, end = text.index("<!-- 읽기 확인 시작"), text.index("<!-- 읽기 확인 끝")
+    rows = []
+    for line in text[start:end].splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = [c.strip().replace("\x00", "|") for c in line.replace("\\|", "\x00").strip("|").split("|")]
+        src = cells[0].strip("`")
+        reading = cells[2] if len(cells) == 4 else cells[1]   # 기호 표: 명령 | 기호 | 읽기 | 들어온 때
+        rows.append((src, reading))
+    return rows
+
+
+def test_rule_doc_matches_code():
+    """규칙 문서의 표가 코드가 실제로 읽는 것과 같은지. 한쪽만 고치면 여기서 알려 준다."""
+    rows = _doc_rows()
+    assert len(rows) >= 200
+    wrong = [(src, reading, to_korean(src)) for src, reading in rows if to_korean(src) != reading]
+    assert wrong == [], "문서와 코드의 읽기가 다릅니다 (원문, 문서, 코드): " + repr(wrong[:5])
