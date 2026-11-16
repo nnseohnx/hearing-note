@@ -14,7 +14,7 @@
 | FE lint | `npm run lint` | PASS | 오류 0건 (접근성 규칙 `jsx-a11y` 포함). 2026-11-14에 lint 규칙을 고친 뒤 build · lint를 다시 돌려 통과(이때는 Node.js v24.21.0. v22로는 다시 돌리지 않음) |
 | BE build | `./gradlew clean build` | PASS | 테스트 42개 통과, 실패 0 |
 | Core install | `poetry install` | PASS | Poetry 2가 "`[tool.poetry]` 표기는 옛 방식"이라는 경고를 보여 줌(동작에는 문제 없음) |
-| Core test | `poetry run pytest` | PASS | 테스트 132개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개 포함) |
+| Core test | `poetry run pytest` | PASS | 테스트 708개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함) |
 | 훅 시험 | `py -3.11 .claude/hooks/test_guard.py` | PASS | 15개 통과 (2026-11-14. Claude Code 훅의 판정 도구 시험) |
 | API check | API_SPEC 확인 | PASS | 서버 3개를 켜고 아래 "이어서 돌려 본 것"대로 확인 |
 
