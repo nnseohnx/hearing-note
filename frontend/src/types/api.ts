@@ -140,12 +140,45 @@ export interface ResultFormula {
   no: number;
   source: string;
   latex: string;
+  /** 최종 읽기. 맥락으로 고른 후보가 있으면 반영된 문장이다 */
   reading: string;
+  /** 구조만 담는다. alttext는 최종 읽기 */
   mathml: string;
   /** 읽기 규칙에 없는 기호 목록 */
   unknown: string[];
   /** false이면 수식 자동 변환 실패 */
   ok: boolean;
+  /** 뜻이 갈리는 자리(|A|, ≡ …). 없으면 빈 목록 (예전 결과에는 필드가 없을 수 있다) */
+  choices?: FormulaChoice[];
+  /** rule=규칙만으로 읽음, context=모든 자리를 맥락으로 고름, neutral=고르지 못한 자리가 있음("확인 필요") */
+  chosen_by?: "rule" | "context" | "neutral";
+}
+
+/** 수식에서 뜻이 갈리는 자리 하나와, 무엇을 누가 골랐는지 */
+export interface FormulaChoice {
+  /** 뜻이 갈리는 기호. 예: "|A|", "≡" */
+  symbol: string;
+  /** 그 자리의 기본(중립) 읽기. 예: "절댓값 A" */
+  neutral: string;
+  /** 규칙 사전이 만든 후보 (AI가 쓴 문장이 아니다) */
+  candidates: FormulaCandidate[];
+  /** 고른 후보의 순서(0부터). 고르지 못했으면 null이고 reading은 기본 읽기다 */
+  chosen: number | null;
+  /** context=쪽 글을 보고 AI가 고름, neutral=고르지 못함 */
+  chosen_by: "context" | "neutral";
+  /** 고른 근거로 쪽 글에서 그대로 옮긴 구절 (Core가 쪽 글에 있는지 확인한 것만) */
+  evidence: string;
+  /** 고르지 못한 이유. "확인 필요"와 함께 보여 준다 */
+  reason: string;
+}
+
+export interface FormulaCandidate {
+  /** 뜻 이름. 예: "원소 개수" */
+  meaning: string;
+  /** 그 자리의 읽기. 예: "A 의 원소 개수" */
+  part: string;
+  /** 이 후보로 읽은 수식 전체. 예: "A 의 원소 개수 이퀄 3" */
+  reading: string;
 }
 
 // ---------- GET /dataset ----------
