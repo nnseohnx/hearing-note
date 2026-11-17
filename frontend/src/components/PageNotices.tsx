@@ -20,7 +20,7 @@ export function PageNotices({ notices }: { notices: ResultNotice[] }) {
             </p>
             {notice.items.length > 0 && (
               <details>
-                <summary>읽지 않은 줄 {notice.items.length}개 원문 보기</summary>
+                <summary>해당 줄 {notice.items.length}개 원문 보기</summary>
                 <ul>
                   {notice.items.map((line, lineIndex) => (
                     <li key={lineIndex}>

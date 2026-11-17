@@ -454,3 +454,15 @@ def test_cut_lines_with_relation_are_fragments(line):
     """관계 기호가 있어도 ')' ',' 로 시작하거나 괄호 짝이 안 맞으면 잘린 조각이다. 수식으로 읽지 않고 '확인 필요'로 알린다."""
     assert find_formulas(line) == []
     assert formula_fragment(line)
+
+
+@pytest.mark.parametrize("line", [
+    "1) y = 2x + 1",
+    "a) x + y = 3",
+    "가) x = 3",
+    "2) f(x) = x^{2}",
+    "Step 1) x = 2",
+])
+def test_numbered_formulas_are_formulas(line):
+    """번호 '1)', 'a)', '가)' 가 붙은 식은 닫는 괄호 하나 때문에 잘린 조각으로 보지 않는다."""
+    assert find_formulas(line) == [line]

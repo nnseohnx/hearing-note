@@ -7,7 +7,7 @@
 """
 import pymupdf
 import pytest
-from app.services.pdf_extract import _lines_with_scripts, extract
+from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, extract
 
 KOREAN = "korea"   # pymupdf 내장 한글 글꼴 이름
 
@@ -426,6 +426,12 @@ def _write(tw, x, y, text, size=24):
     return x + font.text_length(text, fontsize=size)
 
 
+def _centered(tw, x0, width, y, text, size):
+    """분수선(x0 ~ x0 + width) 가운데에 글자를 놓는다. (수식편집기 분자·분모처럼)"""
+    w = pymupdf.Font("tiro").text_length(text, fontsize=size)
+    return _write(tw, x0 + (width - w) / 2, y, text, size)
+
+
 def _editor_fraction_line(page, x=200.0, axis=300.0, size=24, curves=False):
     """수식편집기 분수 dN/dt = rN(1 − N/K) 처럼: 분자·분모를 분수선 위아래 따로 쓰고, 나머지는 분수선 높이(수식 축)에 쓴다.
     (곤충생태학 60쪽과 같은 짜임. 분수선은 얇게 칠한 네모)
@@ -473,8 +479,8 @@ def test_two_fractions_in_a_row(tmp_path):
     tw = pymupdf.TextWriter(page.rect)
     for x0, num, den in ((300, "5", "20"), (360, "16", "N")):
         page.draw_rect(pymupdf.Rect(x0, 299.4, x0 + 26, 300.6), color=None, fill=(0, 0, 0))
-        _write(tw, x0 + 2, 292, num, 18)
-        _write(tw, x0 + 2, 317, den, 18)
+        _centered(tw, x0, 26, 292, num, 18)
+        _centered(tw, x0, 26, 317, den, 18)
     _write(tw, 334, 305.5, "=", 18)
     tw.write_text(page)
     p = extract(_save(doc, tmp_path))[0]
@@ -634,9 +640,99 @@ def test_round_bullet_before_rebuilt_fraction_is_dropped(tmp_path):
     tw.append((282, 305.5), "•", font=pymupdf.Font("korea"), fontsize=18)
     for x0, num, den in ((300, "5", "20"), (360, "16", "N")):
         page.draw_rect(pymupdf.Rect(x0, 299.4, x0 + 26, 300.6), color=None, fill=(0, 0, 0))
-        _write(tw, x0 + 2, 292, num, 18)
-        _write(tw, x0 + 2, 317, den, 18)
+        _centered(tw, x0, 26, 292, num, 18)
+        _centered(tw, x0, 26, 317, den, 18)
     _write(tw, 334, 305.5, "=", 18)
     tw.write_text(page)
     p = extract(_save(doc, tmp_path))[0]
     assert [f.latex for f in p.formulas] == [r"\frac{5}{20} = \frac{16}{N}"]
+
+
+# ---------------------------------------------------------------- 9) 코드 리뷰에서 나온 퇴행 막기
+
+def test_bordered_table_with_shaded_header_keeps_body_rows(tmp_path):
+    """머리 두 줄만 색칠한 테두리 표: 색칠한 바둑판(머리)이 표 전체를 밀어내서 본문 줄이 사라지면 안 된다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    rows = [["지역", "2023", "2024"], ["", "비율 %", "비율 %"], ["서울", "4.1", "4.0"], ["부산", "3.8", "3.6"],
+            ["대구", "3.5", "3.4"]]
+    for r in range(2):
+        for c in range(3):
+            page.draw_rect(pymupdf.Rect(150 + c * 150, 130 + r * 36, 300 + c * 150, 166 + r * 36),
+                           color=None, fill=(0.8, 0.85, 0.95))
+    _grid_table(page, rows)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [len(t.rows) for t in p.tables] == [5]
+    assert p.tables[0].rows[2] == ["서울", "4.1", "4.0"]
+
+
+def test_large_filled_grid_is_quick(tmp_path):
+    """글자 없는 40×40 색칸 그림(열지도·픽셀 그림)이 있어도 쪽 하나를 몇 초 안에 끝낸다."""
+    import time
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for r in range(40):
+        for c in range(40):
+            page.draw_rect(pymupdf.Rect(100 + c * 10, 50 + r * 10, 110 + c * 10, 60 + r * 10),
+                           color=None, fill=((r * 6) % 256 / 255, (c * 6) % 256 / 255, 0.5))
+    path = _save(doc, tmp_path)
+    start = time.perf_counter()
+    p = extract(path)[0]
+    assert time.perf_counter() - start < 3
+    assert p.tables == []
+
+
+def test_underline_above_short_line_is_not_a_fraction(tmp_path):
+    """밑줄 친 'a = b' 바로 아래에 짧은 줄이 있어도 분수로 묶지 않는다. (분자·분모는 분수선 가운데에 놓인다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((100, 200), "a = b", fontsize=20)
+    page.draw_line((100, 203), (150, 203), color=(0, 0, 0), width=1)
+    page.insert_text((100, 222), "c", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+def test_korean_words_around_fraction_are_not_in_formula(tmp_path):
+    """'따라서 확률 P = 1/6 이다' 처럼 문장 속 분수는 한글 낱말을 빼고 식만 묶는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    kfont = pymupdf.Font("korea")
+    tw.append((100, 305.5), "따라서 확률", font=kfont, fontsize=18)
+    x = _write(tw, 100 + kfont.text_length("따라서 확률 ", fontsize=18), 305.5, "P =", 18)
+    page.draw_rect(pymupdf.Rect(x + 5, 299.4, x + 19, 300.6), color=None, fill=(0, 0, 0))
+    _write(tw, x + 8, 292, "1", 18)
+    _write(tw, x + 8, 317, "6", 18)
+    tw.append((x + 24, 305.5), "이다", font=kfont, fontsize=18)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"P = \frac{1}{6}"]
+
+
+@pytest.mark.parametrize("text", ["✓ x = 3", "✔x = 3"])
+def test_check_mark_alone_is_a_bullet(text):
+    """체크 표시 ✓·✔는 수식 기호로 쓰이지 않으므로 혼자 있어도 글머리표다. ('판단 못 함'으로 알리지 않는다)
+    (내장 글꼴에 ✓ 글자가 없어서 PDF 대신 줄을 직접 만들어 판단만 본다)"""
+    line = Line(text, pymupdf.Rect(44, 160, 140, 180))
+    assert _bullet_kind(line, [line]) == "bullet"
+
+
+def test_check_mark_list_of_words_is_not_formulas(tmp_path):
+    """'√ IoT', '√ AI' 처럼 체크 표시 목록의 낱말은 글머리표를 뗀 뒤 수식으로 남기지 않는다."""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540), [("√", "IoT", "tiro"), ("√", "AI", "tiro"), ("√", "5G", "tiro")])
+    assert extract(_save(doc, tmp_path))[0].formulas == []
+
+
+def test_tall_drawn_parentheses_are_not_put_into_lines(tmp_path):
+    """분수처럼 두 줄 높이를 감싸는 큰 괄호 도형은 줄마다 넣지 않는다. (줄마다 넣으면 'a)' '(b' 처럼 원문이 깨진다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((120, 190), "a", fontsize=20)
+    page.insert_text((120, 230), "b", fontsize=20)
+    _drawn_paren_pair(page, 105, 145, 170, 236, w=10)
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    parens = _drawn_parens(page.get_drawings())
+    assert len(parens) == 1                       # 괄호로는 알아본다 (분수 다시 묶기에서 쓴다)
+    assert sorted(l.text for l in _lines_with_scripts(page, parens)) == ["a", "b"]

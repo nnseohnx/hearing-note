@@ -1097,8 +1097,16 @@ _FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and
                | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
 
 
+_LIST_LABEL = re.compile(r"^(?:Step\s*)?(?:\d{1,2}|[A-Za-z]|[가-힣]|[ivxIVX]{1,4})\)\s*")   # 줄 앞 번호표: 1) a) 가) iv) Step 1)
+
+
 def _mathy(s: str) -> bool:
     return any(c in s for c in "\\^_=+-*/<>") or any(c in _MATH_ONLY for c in s)
+
+
+def has_math_signs(line: str) -> bool:
+    """연산·관계 기호나 수학 기호가 하나라도 있는지. (글머리표를 뗀 낱말 'IoT' 같은 것을 수식으로 남기지 않으려고)"""
+    return _mathy(line)
 
 
 def _classify_line(line: str) -> str | None:
@@ -1121,7 +1129,8 @@ def _classify_line(line: str) -> str | None:
         return None    # 숫자 + 단위뿐 ("1 m²", "/m².") 이나 그래프 축 배율 ("× 10³"): 수식이 아님
     if _REL_IN_SUP.search(s):
         return "fragment"   # 위첨자 안에 관계 기호: 수식편집기 분수가 깨진 것
-    opened, closed = s.count("(") + s.count("["), s.count(")") + s.count("]")   # [0, 1) 같은 반열린구간 허용
+    body = _LIST_LABEL.sub("", s, count=1)   # '1) y = 2x + 1' 의 번호표 ')' 는 괄호 짝에 넣지 않는다
+    opened, closed = body.count("(") + body.count("["), body.count(")") + body.count("]")   # [0, 1) 같은 반열린구간 허용
     if not has_rel and (s[0] in _BAD_START or opened != closed):
         return "fragment"   # 앞이 잘린 조각("′ x", "+ ^{−}"), 괄호 짝이 안 맞는 조각("(Δt")
     if has_rel and (s[0] in ")]},;:" or opened != closed):

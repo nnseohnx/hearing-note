@@ -20,7 +20,9 @@ find_tables()는 눈금선이 있는 차트도 표로 잡는다. 그래서 표 �
   차트로 판단한 영역은 표에서 빼고 그림(벡터)으로 넘긴다.
 테두리 선 없이 칸마다 바탕색 네모만 칠한 표는 _filled_tables()가 따로 찾는다. (색칠한 네모가 빈틈없이 바둑판을 이루는 것)
   find_tables()는 표에 겹친 설명 상자의 테두리까지 표 선으로 써서 칸을 잘못 나누거나 표를 놓치기 때문이다.
-  같은 자리에서 find_tables()가 찾은 것은 버리고 바둑판 쪽을 쓴다.
+  find_tables()가 거의 같은 자리(겹친 넓이 / 합친 넓이 0.8 이상)나 바둑판 안에서 찾은 것은 버리고 바둑판 쪽을 쓴다.
+  반대로 바둑판을 품거나 걸치는 더 큰 표(머리 줄만 색칠한 테두리 표)는 find_tables() 쪽을 쓰고 바둑판을 버린다.
+  쪽에 색 네모가 FILLED_MAX_RECTS개보다 많으면(열지도·픽셀 그림) 바둑판 표를 찾지 않는다. (오래 걸리지 않게)
 
 줄 앞의 '-'·'√'는 글머리표일 수도, 마이너스·루트일 수도 있다. _bullet_kind()가 같은 쪽의 배치를 보고 가른다.
   글머리표(같은 자리에 같은 기호로 시작하는 줄이 여럿 + 기호가 따로 떨어진 조각)면 떼고 수식을 찾고,
@@ -44,10 +46,11 @@ x2 가 아니라 x^{2}, xi 가 아니라 x_{i} 로 읽히게 한다.
 """
 from collections import defaultdict
 from dataclasses import dataclass, field
+import bisect
 import re
 from typing import NamedTuple
 import pymupdf
-from .math_describe import find_formulas, formula_fragment
+from .math_describe import find_formulas, formula_fragment, has_math_signs
 
 MIN_SIZE = 80          # 이보다 작은 그림(아이콘·로고)은 장식으로 보고 건너뜀 (pt 단위)
 MIN_PIXELS = 10        # 가로나 세로가 이보다 적은 픽셀인 이미지는 늘려 붙인 무늬로 보고 건너뜀
@@ -61,6 +64,7 @@ CHART_FILLED_CELLS = 0.25  # 표 후보 칸 중 글자가 든 칸이 이 비율 
 CAPTIONED_CHART_FILLED = 0.5  # '그림' 캡션이 가까이 있으면 이 비율 미만까지 차트로 봄
 CELL_GAP = 2.5         # 색칠한 칸 사이에 둘 수 있는 틈 (칸을 가르는 흰 선 두께까지, pt)
 FILLED_TABLE_TEXT = 0.5  # 색칠한 바둑판의 칸 중 글자가 든 칸이 이 비율 이상이어야 표로 봄
+FILLED_MAX_RECTS = 600  # 쪽에 색칠한 네모가 이보다 많으면 표가 아니라 그림(열지도·픽셀 그림)으로 보고 바둑판 표를 찾지 않음
 BULLET_MARKS = "-‐‑–—√✓✔"  # 글머리표로도 쓰이는 줄표·체크 표시. 수식의 마이너스 기호(−, U+2212)는 넣지 않는다
 BULLET_ALIGN = 2.0     # 같은 기호로 시작하는 줄들이 같은 목록인지 볼 때 허용하는 시작 위치 차이 (pt)
 BAR_MAX_HEIGHT = 2.5   # 분수선으로 볼 가로 도형의 최대 두께 (pt)
@@ -274,11 +278,14 @@ def _lines_with_scripts(page, parens=()) -> list[Line]:
             reordered = horizontal and any(b["bbox"][0] < a["bbox"][0] - 1 for a, b in zip(spans, spans[1:]))
             if reordered:
                 spans = sorted(spans, key=lambda sp: sp["bbox"][0])
-            if parens and horizontal:
+            # 줄 높이 정도의 괄호만 줄 글자에 넣는다. 분수처럼 두 줄을 감싸는 큰 괄호는 줄마다 넣으면 원문이 깨지므로
+            # 분수 다시 묶기(_editor_fractions)에서만 쓴다
+            line_parens = [p for p in parens if p[2].height <= 1.5 * max(sp["size"] for sp in spans)]
+            if line_parens and horizontal:
                 keyed = [((ch["bbox"][0] + ch["bbox"][2]) / 2, (ch["bbox"][1] + ch["bbox"][3]) / 2, (i, j),
                           not ch["c"].strip())
                          for i, sp in enumerate(spans) for j, ch in enumerate(sp["chars"])]
-                before, after, drop = _paren_marks(keyed, parens)
+                before, after, drop = _paren_marks(keyed, line_parens)
                 for i, sp in enumerate(spans):
                     sp["text"] = "".join(before.get((i, j), "") + ("" if (i, j) in drop else ch["c"])
                                          + after.get((i, j), "") for j, ch in enumerate(sp["chars"]))
@@ -312,6 +319,8 @@ def _bullet_kind(line: Line, lines: list[Line]) -> str | None:
     mark = line.text[:1]
     if not mark or mark not in BULLET_MARKS:
         return None
+    if mark in "✓✔":   # 체크 표시는 수식 기호로 쓰이지 않는다
+        return "bullet"
     in_list = sum(1 for o in lines if o.text[:1] == mark and abs(o.rect.x0 - line.rect.x0) <= BULLET_ALIGN) >= 2
     apart = line.split_mark or line.text[1:2].isspace() or len(line.text) == 1   # 기호만 따로 한 줄로 뽑힌 것도 떨어진 조각
     if in_list and apart:
@@ -343,6 +352,10 @@ def _page_chars(page) -> list[_Char]:
             for span in line["spans"]:
                 out += [_Char(pymupdf.Rect(ch["bbox"]), ch["c"], span["size"]) for ch in span["chars"]]
     return out
+
+
+def _hangul(ch: _Char) -> bool:
+    return "가" <= ch.c <= "힣"
 
 
 def _join(chars: list[_Char]) -> str:
@@ -398,7 +411,14 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
         den = [c for c in inside if 0.4 * c.size <= c.cy - axis <= 1.3 * c.size]
         if not num or not den or not _one_row(num) or not _one_row(den):
             continue
-        if any("가" <= c.c <= "힣" for c in num + den):
+        if any(_hangul(c) for c in num + den):
+            continue
+        # 수식편집기 분수는 분자·분모가 분수선 가운데에 놓이고 분수선보다 넓지 않다.
+        # (밑줄 친 글자 아래에 왼쪽 맞춤으로 놓인 다음 줄을 분모로 보지 않게)
+        middle, size = (r.x0 + r.x1) / 2, max(c.size for c in num + den)
+        if any(abs((min(c.rect.x0 for c in part) + max(c.rect.x1 for c in part)) / 2 - middle) > 0.3 * size
+               or max(c.rect.x1 for c in part) - min(c.rect.x0 for c in part) > r.width + 0.5 * size
+               for part in (num, den)):
             continue
         fracs.append((r, num, den, max(c.size for c in num + den)))
     used = {id(c) for _, num, den, _ in fracs for c in num + den}
@@ -409,15 +429,17 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
         axis = (r.y0 + r.y1) / 2
         row_fracs = [i for i, f in enumerate(fracs) if abs((f[0].y0 + f[0].y1) / 2 - axis) <= 1.5]
         main = [c for c in chars if id(c) not in used and abs(c.cy - axis) <= 0.25 * c.size]
-        # 분수와 본 줄 글자를 왼쪽부터 늘어놓고, 첫 분수에서 좌우로 이어진 것만 한 식으로 본다
+        # 분수와 본 줄 글자를 왼쪽부터 늘어놓고, 첫 분수에서 좌우로 이어진 것만 한 식으로 본다.
+        # 한글 글자에서는 끊는다. ('따라서 확률 P = 1/6 이다' → 'P = 1/6')
         items = sorted([(fracs[i][0].x0, fracs[i][0].x1, ("frac", i)) for i in row_fracs]
-                       + [(c.rect.x0, c.rect.x1, ("char", c)) for c in main], key=lambda t: t[0])
+                       + [(c.rect.x0, c.rect.x1, ("stop" if _hangul(c) else "char", c)) for c in main],
+                       key=lambda t: t[0])
         start = next(j for j, t in enumerate(items) if t[2] == ("frac", k))
         size = max([fracs[i][3] for i in row_fracs] + [c.size for c in main])
         lo = hi = start
-        while lo > 0 and items[lo][0] - items[lo - 1][1] <= size:
+        while lo > 0 and items[lo - 1][2][0] != "stop" and items[lo][0] - items[lo - 1][1] <= size:
             lo -= 1
-        while hi < len(items) - 1 and items[hi + 1][0] - items[hi][1] <= size:
+        while hi < len(items) - 1 and items[hi + 1][2][0] != "stop" and items[hi + 1][0] - items[hi][1] <= size:
             hi += 1
         run = items[lo:hi + 1]
         run_fracs = [t[2][1] for t in run if t[2][0] == "frac"]
@@ -438,8 +460,8 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
             continue   # 괄호·근호·절댓값 막대 같은 글자가 도형으로 그려져 있음 (식 전체를 감싼 바탕 상자만 괜찮다)
         near = area + (-size, -0.5 * size, size, 0.5 * size)
         mine = {id(c) for c in run_chars} | {id(c) for i in run_fracs for c in fracs[i][1] + fracs[i][2]}
-        if any(near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine for c in chars):
-            continue   # 묶지 못한 글자가 근처에 남음 (첨자, 겹친 분수 등)
+        if any(near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine and not _hangul(c) for c in chars):
+            continue   # 묶지 못한 글자가 근처에 남음 (첨자, 겹친 분수 등. 식을 둘러싼 한글 문장은 괜찮다)
         latex, prev = "", None
         for x0, x1, (kind, v) in run:   # 사이가 글자 크기의 0.15배보다 벌어진 곳만 띄운다
             if prev is not None and x0 - prev > 0.15 * size:
@@ -491,8 +513,8 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
         kind = _bullet_kind(line, lines)
         body = text[1:].lstrip() if kind == "bullet" else text   # 글머리표는 떼고 찾는다 (원문 source 는 그대로)
         latexes = find_formulas(body)
-        if kind == "bullet" and not latexes and find_formulas(text):
-            # 글머리표를 떼서 수식이 사라지면 안 된다. ('√ 𝑁0 + 𝐵−𝐷= 𝑁(1)': 기울임 글자만 남으면 수식 찾기가 놓친다)
+        if kind == "bullet" and not latexes and find_formulas(text) and has_math_signs(body):
+            # 글머리표를 떼서 수식이 사라지면 안 된다. ('√ A + B') 단, 기호가 없는 낱말('√ IoT')은 수식이 아니다
             latexes = [body]
         for latex in latexes:
             add(latex, text, rect)
@@ -605,11 +627,13 @@ def _fill_rects(drawings, page_rect) -> list[pymupdf.Rect]:
 
 
 def _touching(a, b) -> bool:
-    """두 네모가 옆이나 위아래로 맞붙어 있는지. (틈은 CELL_GAP까지, 맞닿은 변이 짧은 쪽 길이의 절반 이상)"""
-    side = ((abs(a.x1 - b.x0) <= CELL_GAP or abs(b.x1 - a.x0) <= CELL_GAP)
-            and min(a.y1, b.y1) - max(a.y0, b.y0) > 0.5 * min(a.height, b.height))
-    stacked = ((abs(a.y1 - b.y0) <= CELL_GAP or abs(b.y1 - a.y0) <= CELL_GAP)
-               and min(a.x1, b.x1) - max(a.x0, b.x0) > 0.5 * min(a.width, b.width))
+    """두 네모(x0, y0, x1, y1)가 옆이나 위아래로 맞붙어 있는지. (틈은 CELL_GAP까지, 맞닿은 변이 짧은 쪽 길이의 절반 이상)"""
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    side = ((abs(ax1 - bx0) <= CELL_GAP or abs(bx1 - ax0) <= CELL_GAP)
+            and min(ay1, by1) - max(ay0, by0) > 0.5 * min(ay1 - ay0, by1 - by0))
+    stacked = ((abs(ay1 - by0) <= CELL_GAP or abs(by1 - ay0) <= CELL_GAP)
+               and min(ax1, bx1) - max(ax0, bx0) > 0.5 * min(ax1 - ax0, bx1 - bx0))
     return side or stacked
 
 
@@ -631,7 +655,9 @@ def _filled_tables(page, drawings) -> list[tuple[pymupdf.Rect, list[list[str]]]]
     (막대그래프의 막대는 사이가 떨어져 있고, 제목 띠 + 본문 상자는 한 열이라 걸리지 않는다)
     합친 칸은 덮은 자리 중 첫 자리에 글자를 두고 나머지는 빈칸으로 둔다.
     """
-    rects = _fill_rects(drawings, page.rect)
+    rects = [tuple(r) for r in _fill_rects(drawings, page.rect)]   # 튜플로: pymupdf.Rect 속성 읽기는 느리다
+    if len(rects) > FILLED_MAX_RECTS:
+        return []   # 색 네모가 이렇게 많으면 표가 아니라 그림(열지도·픽셀 그림)이다. 묶기만 해도 오래 걸린다
     groups, left = [], list(range(len(rects)))
     while left:   # 맞붙은 네모끼리 묶기
         todo, group = [left.pop()], []
@@ -643,36 +669,57 @@ def _filled_tables(page, drawings) -> list[tuple[pymupdf.Rect, list[list[str]]]]
             todo += near
         if len(group) >= 4:
             groups.append(group)
-    found = []
+    found, words = [], None
     for group in groups:
-        xs = _grid_lines([v for r in group for v in (r.x0, r.x1)])
-        ys = _grid_lines([v for r in group for v in (r.y0, r.y1)])
+        xs = _grid_lines([v for r in group for v in (r[0], r[2])])
+        ys = _grid_lines([v for r in group for v in (r[1], r[3])])
         if len(xs) < 3 or len(ys) < 3:
             continue
-        rows, cells, filled, tiled = [], 0, 0, True
-        for r0, r1 in zip(ys, ys[1:]):
-            row = []
-            for c0, c1 in zip(xs, xs[1:]):
-                center = pymupdf.Point((c0 + c1) / 2, (r0 + r1) / 2)
-                covering = [r for r in group if r.contains(center)]
-                if len(covering) != 1:   # 빈 자리나 겹친 자리가 있으면 바둑판이 아니다
-                    tiled = False
-                    break
-                cell = covering[0]
-                first = abs(cell.x0 - c0) <= CELL_GAP and abs(cell.y0 - r0) <= CELL_GAP
-                text = _cell_text(page, cell) if first else ""
-                cells += first
-                filled += bool(first and text)
-                row.append(text)
-            if not tiled:
+        # 네모마다 덮는 칸(행·열 번호)을 매긴다. 빈 자리나 두 번 덮인 자리가 있으면 바둑판이 아니다
+        owner, tiled = {}, True
+        for n, r in enumerate(group):
+            c0, c1 = _nearest(xs, r[0]), _nearest(xs, r[2])
+            r0, r1 = _nearest(ys, r[1]), _nearest(ys, r[3])
+            if c1 <= c0 or r1 <= r0:
+                tiled = False
                 break
-            rows.append(row)
-        if not tiled or filled < FILLED_TABLE_TEXT * cells:
+            for a in range(r0, r1):
+                for b in range(c0, c1):
+                    tiled = tiled and (a, b) not in owner
+                    owner[(a, b)] = n
+        if not tiled or len(owner) != (len(xs) - 1) * (len(ys) - 1):
             continue
+        # 쪽의 낱말을 한 번만 읽어, 가운데가 든 칸의 네모에 나눠 담는다
+        if words is None:
+            words = page.get_text("words")
+        texts = defaultdict(list)
+        for w in words:
+            cx, cy = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
+            if xs[0] <= cx <= xs[-1] and ys[0] <= cy <= ys[-1]:
+                n = owner.get((max(0, bisect.bisect_right(ys, cy) - 1), max(0, bisect.bisect_right(xs, cx) - 1)))
+                if n is not None:
+                    texts[n].append(w)
+        if len(texts) < FILLED_TABLE_TEXT * len(group):
+            continue
+        rows = [[""] * (len(xs) - 1) for _ in range(len(ys) - 1)]
+        for n, r in enumerate(group):   # 합친 칸은 덮은 자리 중 첫 자리에 글자를 둔다
+            ws = sorted(texts.get(n, []), key=lambda w: (round(w[3] / 3), w[0]))
+            rows[_nearest(ys, r[1])][_nearest(xs, r[0])] = " ".join(w[4] for w in ws)
         rows = [r for r in rows if any(r)]
         if len(rows) >= 2:
             found.append((pymupdf.Rect(xs[0], ys[0], xs[-1], ys[-1]), rows))
     return found
+
+
+def _nearest(lines: list[float], v: float) -> int:
+    """v 에 가장 가까운 칸 경계의 번호."""
+    return min(range(len(lines)), key=lambda i: abs(lines[i] - v))
+
+
+def _iou(a, b) -> float:
+    """두 영역이 얼마나 같은 자리인지 (겹친 넓이 / 합친 넓이)."""
+    inter = (a & b).get_area()
+    return inter / ((a | b).get_area() or 1)
 
 
 def extract(pdf_path: str) -> list[Page]:
@@ -701,19 +748,17 @@ def extract(pdf_path: str) -> list[Page]:
             p.errors.append("도형을 읽는 중에 오류가 나서 이 쪽의 도형 그림과 표 테두리를 찾지 못했습니다. " + CHECK_ORIGINAL)
 
         # ---- 표 (차트로 판단한 것은 빼서 그림으로 넘긴다) ----
-        table_rects, chart_rects = [], []
+        chart_rects, found, grids = [], [], []   # found: (영역, 표)  grids: 색칠한 칸 표 (영역, 행)
         try:
-            # 색칠한 칸 표를 먼저 찾고, 같은 자리에서 find_tables()가 찾은 것은 버린다 (겹친 상자 때문에 칸이 틀어지므로)
-            for rect, rows in _filled_tables(page, drawings):
-                table_rects.append(rect)
-                p.tables.append(Table(rows=rows, caption=_caption_near(page, rect)))
-            filled_rects = list(table_rects)
+            grids = _filled_tables(page, drawings)
             for t in page.find_tables().tables:
                 rows = [[_cell_text(page, c) for c in r.cells] for r in t.rows]
                 rows = [r for r in rows if any(r)]
                 if len(rows) >= 2:
                     rect = pymupdf.Rect(t.bbox)
-                    if any(_overlaps(rect, f) for f in filled_rects):
+                    # 색칠한 칸 표와 거의 같은 자리이거나 그 안에 든 것: 겹친 상자 때문에 칸이 틀어진 것이므로 바둑판 쪽을 쓴다
+                    if any(_iou(rect, g) >= 0.8 or (g + (-CELL_GAP, -CELL_GAP, CELL_GAP, CELL_GAP)).contains(rect)
+                           for g, _ in grids):
                         continue
                     caption = _caption_near(page, rect)
                     try:
@@ -723,14 +768,16 @@ def extract(pdf_path: str) -> list[Page]:
                     if chart:
                         chart_rects.append(rect)
                         continue
-                    table_rects.append(rect)
-                    p.tables.append(Table(rows=rows, caption=caption))
+                    # 색칠한 칸을 품거나 걸치는 더 큰 표(머리 줄만 색칠한 테두리 표): find_tables() 쪽을 쓰고 바둑판은 버린다
+                    grids = [(g, r) for g, r in grids if not _overlaps(rect, g)]
+                    found.append((rect, Table(rows=rows, caption=caption)))
         except Exception:
-            p.errors.append("표를 찾는 중에 오류가 나서 이 쪽의 표를 찾지 못했습니다. " + CHECK_ORIGINAL)
-        if len(p.tables) == len(table_rects):   # 두 방법으로 찾은 표를 쪽 위에서부터 차례로 (표 번호 순서)
-            order = sorted(range(len(table_rects)), key=lambda i: (table_rects[i].y0, table_rects[i].x0))
-            table_rects = [table_rects[i] for i in order]
-            p.tables = [p.tables[i] for i in order]
+            what = "표 일부를" if found or grids else "표를"   # 먼저 찾은 색칠한 칸 표는 남아 있다
+            p.errors.append(f"표를 찾는 중에 오류가 나서 이 쪽의 {what} 찾지 못했습니다. " + CHECK_ORIGINAL)
+        found += [(g, Table(rows=r, caption=_caption_near(page, g))) for g, r in grids]
+        found.sort(key=lambda f: (f[0].y0, f[0].x0))   # 두 방법으로 찾은 표를 쪽 위에서부터 차례로 (표 번호 순서)
+        table_rects = [f[0] for f in found]
+        p.tables = [f[1] for f in found]
 
         # ---- 그림 (이미지) ----
         fig_rects = []
