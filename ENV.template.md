@@ -9,7 +9,7 @@
 
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
-| `ANTHROPIC_API_KEY` | Claude로 그림 설명을 만들 때 쓰는 키. 없으면 그림 속 글자만 보여 줌 | `sk-ant-` 로 시작하는 글자 |
+| `ANTHROPIC_API_KEY` | Claude로 그림 설명을 만들고, 수식에서 뜻이 여러 가지인 기호의 뜻을 고를 때 쓰는 키. 없으면 그림은 그림 속 글자만 보여 주고, 수식은 기본 읽기에 "확인 필요"를 붙임 | `sk-ant-` 로 시작하는 글자 |
 | `CLAUDE_MODEL` | 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | `claude-haiku-5-5` |
 | `HEARING_NOTE_OUTPUT_DIR` | 내려받기용 결과 HTML을 저장할 폴더. 없으면 `core/output` | 폴더 경로 |
 | `HEARING_NOTE_MAX_UPLOAD_MB` | 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |

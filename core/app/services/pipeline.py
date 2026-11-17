@@ -6,6 +6,8 @@
   - AI가 장식으로 판단한 그림은 버리지 않고 page["decorations"] 에 한 줄 설명으로
 같은 그림이 다시 나오면 AI를 다시 부르지 않고 앞 설명을 다시 쓰며, figure["same_as"] 로 처음 나온 곳을 알린다.
   (숫자 대조는 쪽마다 다시 한다. AI 설명이 실패한 결과는 다시 쓰지 않고, 실패는 그 쪽의 오류 알림으로 남긴다)
+수식의 뜻이 갈리는 기호는 그 쪽의 글을 보고 후보 중에서 고른다(math_context.py). 고르지 못하면 기본 읽기 그대로 두고
+  수식 자리에 '확인 필요'와 이유를 남기며, AI 호출이 실패했으면 그 쪽의 오류 알림으로도 올린다.
 """
 import base64
 import hashlib
@@ -15,7 +17,7 @@ from collections import defaultdict
 from .pdf_extract import extract
 from .table_describe import summarize
 from .figure_describe import describe
-from .math_describe import describe as describe_math
+from .math_context import describe_formulas
 from .verify import check_data_source, consistency_checks, unsupported_numbers
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
@@ -59,6 +61,8 @@ def run(pdf_path: str, lecture: str) -> dict:
     # 그림 지문 → {"raw": AI 설명(대조 전), "fig": 그림으로 처음 나온 곳, "deco": 장식으로 처음 나온 곳}
     # AI 설명이 실패한 결과는 넣지 않는다 (같은 그림이 다시 나오면 다시 시도)
     seen: dict[str, dict] = {}
+    # 수식 뜻 고르기에서 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나면 이유가 담긴다. 담긴 뒤로는 남은 쪽을 부르지 않는다
+    math_gave_up: list[str] = []
     for i, p in enumerate(pages):
         for reason, keys in p.filtered.items():
             filtered[reason] |= keys
@@ -97,12 +101,20 @@ def run(pdf_path: str, lecture: str) -> dict:
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
                             "img": _png_url(f.png), **d, "same_as": first})
 
+        # 뜻이 갈리는 기호(|A|, ≡ …)는 이 쪽의 글을 보고 후보 중에서 고른다. 쪽마다 AI를 한 번만 부른다.
+        described, math_failed = describe_formulas([m.latex for m in p.formulas], p.text, lecture, math_gave_up)
         formulas = []
-        for m in p.formulas:
+        for m, d in zip(p.formulas, described):
             n_math += 1
-            formulas.append({"no": n_math, "source": m.source, **describe_math(m.latex)})
+            formulas.append({"no": n_math, "source": m.source, **d})
 
         notices = [{"level": "error", "message": e, "items": []} for e in p.errors]
+        if math_failed:
+            names = ", ".join(f"수식 {m['no']}" for m in formulas if m["chosen_by"] == "neutral")
+            notices.append({"level": "error", "items": [],
+                            "message": f"{names}에 뜻이 여러 가지인 기호가 있는데, AI 호출에 실패해 뜻을 고르지 못하고 "
+                                       f"기본 읽기로 읽었습니다. ({math_failed}) "
+                                       "각 수식의 '다른 읽기 후보'와 원본 PDF를 함께 확인해 주세요."})
         if ai_failed:
             names = ", ".join(f"그림 {no}" for no, _ in ai_failed)
             reasons = " / ".join(dict.fromkeys(why for _, why in ai_failed))

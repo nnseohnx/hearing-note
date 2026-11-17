@@ -8,7 +8,12 @@ r"""수식을 '한국어 읽기 문장'과 'MathML'로 바꾼다. AI 없이 규�
     → _ml()         MathML (NVDA+MathCAT 등에서 구조 탐색용)
 
 읽는 법을 바꾸고 싶으면 아래 SYMBOLS 사전만 고치면 된다.
-규칙에 없는 명령(예: \foo)은 'unknown'에 담아 화면에 "확인 필요"로 표시한다. (나중에 LLM 보완 예정)
+규칙에 없는 명령(예: \foo)은 'unknown'에 담아 화면에 "확인 필요"로 표시한다.
+
+뜻이 갈리는 자리(|A|, \circ, \equiv, \sim, 벡터 사이의 \cdot, A^{-1}, (…)^{T})는 기본 읽기와 함께 '후보'를 낸다.
+  후보 문장도 아래 CHOICES 사전에서만 나온다. 이 파일은 AI를 부르지 않는다.
+  후보 중 무엇을 고를지는 math_context.py 가 쪽 글을 보고 정해서 describe(src, picks) 로 알려 준다.
+  고르지 않으면(picks 없음) 지금까지와 똑같은 기본 읽기가 결과다.
 
 뜻을 단정할 수 없는 기호는 틀린 뜻으로 읽지 않고 중립으로 읽는다.
   예) 짝 없는 | 는 '세로선'(조건부 확률·집합 조건·나누어떨어짐 중 무엇인지 모름), ~ 는 '물결'
@@ -157,6 +162,21 @@ ACCENTS = {  # 이름: (읽기, 위에 붙는 글자)
 }
 VECTOR_ACCENTS = {"vec", "overrightarrow"}   # "벡터 v" 처럼 앞에 읽는 것
 UNDER_ACCENTS = {"underline"}                # MathML에서 아래에 붙는 것
+# 뜻이 갈리는 자리의 후보   자리 이름: [(뜻, 읽기 틀), ...]
+#   {x} 자리에는 그 자리의 식을 읽은 말이 들어간다. 예) |A| 의 "{x} 의 원소 개수" → "A 의 원소 개수"
+#   어떤 모양이 '뜻이 갈리는 자리'인지는 아래 4-2절 _spot_of(), _spot_between() 에 있다.
+#   후보를 고치면 docs/수식_읽기_규칙.md 9절의 표도 같이 고친다 (시험이 둘이 같은지 확인한다).
+CHOICES = {
+    "abs":     [("절댓값", "절댓값 {x}"), ("원소 개수", "{x} 의 원소 개수"), ("행렬식", "{x} 의 행렬식")],
+    "circ":    [("함수 합성", "합성")],
+    "equiv":   [("합동", "합동"), ("논리 동치", "동치"), ("항등", "항상 같음")],
+    "sim":     [("분포를 따름", "따름"), ("닮음", "닮음"), ("점근적으로 같음", "점근적으로 같음")],
+    "cdot":    [("곱하기", "곱하기"), ("내적", "내적")],
+    "inverse": [("역행렬", "{x} 의 역행렬"), ("역함수", "{x} 의 역함수")],
+    "paren_T": [("전치", "{x} 의 전치"), ("거듭제곱", "{x} 의 T 제곱")],
+}
+BETWEEN_CHOICES = {"circ", "equiv", "sim", "cdot"}   # 두 식 사이에 놓였을 때만 뜻이 갈리는 기호
+TRANSPOSE_MARKS = (("var", "T"), ("text", "T"), ("sym", "top"), ("sym", "intercal"))   # 위첨자 T, ⊤, ⊺
 
 # ---------------------------------------------------------------------------
 # 2. 유니코드 → LaTeX 맞추기 (PDF에서 뽑은 글자는 x² 처럼 나온다)
@@ -234,6 +254,7 @@ def normalize(src: str) -> str:
 #              ("unknown","foo") ("group",[...]) ("frac",분자,분모) ("sqrt",안,몇제곱근)
 #              ("script",밑,아래첨자,위첨자) ("accent","hat",안) ("binom",n,k)
 #              ("op","rank") ("delim","abs",안) ("env","pmatrix",[[칸,...],...]) ("pmod",안) ("not",안)
+#              ("said",고른 읽기,원래 노드)  ← 맥락으로 고른 자리 (4-2절). 파서는 만들지 않는다
 # ---------------------------------------------------------------------------
 # 숫자는 10,000 처럼 천 단위 쉼표가 있어도 한 덩어리로 읽는다
 _TOKEN = re.compile(r"\\([A-Za-z]+|.)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)|([A-Za-z])|([가-힣]+)|(\S)")
@@ -551,6 +572,8 @@ def _read(node, unknown: list) -> str:
         return " ".join(p for p in (_read(n, unknown) for n in node[1]) if p)
     if kind in ("num", "var", "text", "char"):
         return node[1]
+    if kind == "said":   # 맥락으로 고른 자리: 고른 후보의 읽기를 그대로 쓴다
+        return node[1]
     if kind == "sym":
         return SYMBOLS[node[1]][0]
     if kind == "op":
@@ -690,7 +713,7 @@ def _sup_meaning(b, s, sup_r: str):
     upper = letter and b[1].isupper()
     greek = b is not None and b[0] == "sym" and SYMBOLS[b[1]][2] == "mi" and b[1] not in _FUNC_SYMS
     # 전치: A^T, x^⊤, β^T, 행렬^T.  (1+r)^T 처럼 괄호에 붙으면 거듭제곱일 수도 있어 '위첨자 T' 로 중립
-    if s in (("var", "T"), ("text", "T"), ("sym", "top"), ("sym", "intercal")):
+    if s in TRANSPOSE_MARKS:
         if letter or greek or (b is not None and b[0] == "env"):
             return " 의 전치"
         if b == ("sym", ")"):
@@ -746,7 +769,8 @@ def _read_script(node, unknown: list) -> str:
         return f"밑이 {sub_r} 인 로그"
 
     text = _read(base, unknown)
-    if not _is_simple(base) and (b is None or b[0] not in SELF_CLOSED):
+    shape = _original(b)[0] if b is not None else None   # 고른 자리는 원래 모양으로 본다
+    if not _is_simple(base) and shape not in SELF_CLOSED:
         text = f"{text} 끝"  # 밑이 길면 어디까지인지 알려 준다
     if sub_r:
         text = f"{text} 아래첨자 {sub_r}"
@@ -770,13 +794,151 @@ def _read_script(node, unknown: list) -> str:
     return text
 
 
+def _original(node):
+    """맥락으로 고른 자리("said")면 원래 노드. 읽기 말고 '모양'을 볼 때 쓴다.
+    (고른 뒤에도 "지수 시작 … 지수 끝" 같은 경계 표시가 고르기 전과 같게 붙도록)"""
+    while node is not None and node[0] == "said":
+        node = node[2]
+    return node
+
+
 def _has_script(node) -> bool:
     """묶음 안에 첨자가 또 들어 있는지."""
+    node = _original(node)
     if node is None:
         return False
     if node[0] == "script":
         return True
     return node[0] == "group" and any(_has_script(n) for n in node[1])
+
+
+# ---------------------------------------------------------------------------
+# 4-2. 뜻이 갈리는 자리와 후보
+#      같은 모양인데 과목·맥락에 따라 뜻이 달라지는 자리를 찾고, CHOICES 사전으로 후보 읽기를 만든다.
+#      고른 후보가 있으면 그 자리를 ("said", 고른 읽기, 원래 노드) 로 바꾼 나무를 읽는다.
+#      고르지 않은 자리는 건드리지 않으므로 읽기가 지금까지와 똑같다.
+# ---------------------------------------------------------------------------
+_MOD = re.compile(r"\\[pb]?mod(?![A-Za-z])|(?<![A-Za-z\\])mod(?![A-Za-z])")   # \pmod{n}, \bmod, (mod n)
+
+
+def _spot(name: str, symbol: str, neutral: str, x: str = "") -> dict:
+    return {"symbol": symbol, "neutral": neutral,
+            "candidates": [(meaning, frame.replace("{x}", x)) for meaning, frame in CHOICES[name]]}
+
+
+def _capital(node) -> str | None:
+    """대문자 한 글자(A, Σ)면 그 글자."""
+    v = _only(node)
+    if v is not None and v[0] == "var" and v[1].isupper():
+        return v[1]
+    if v is not None and v[0] == "sym" and SYMBOLS[v[1]][0].startswith("대문자 "):
+        return SYMBOLS[v[1]][1]
+    return None
+
+
+def _spot_of(node) -> dict | None:
+    """노드 하나만 보고 알 수 있는 '뜻이 갈리는 자리'. 아니면 None."""
+    if node[0] == "delim" and node[1] == "abs" and _capital(node[2]):
+        # |A|: 대문자 하나를 감싼 세로선. 절댓값일 수도, 집합의 원소 개수나 행렬식일 수도 있다
+        return _spot("abs", f"|{_capital(node[2])}|", _read(node, []), _read(node[2], []))
+    if node[0] != "script" or node[3] is None:
+        return None
+    _, base, sub, sup = node
+    under = _read(("script", base, sub, None) if sub is not None else base, [])   # 위첨자를 뺀 부분의 읽기
+    if _read(sup, []) == "마이너스 1" and _capital(base) and _only(base)[0] == "var":
+        # A^{-1}: '역'은 틀린 말이 아니지만, 역행렬인지 역함수인지는 맥락이 정한다
+        return _spot("inverse", f"{_capital(base)}^{{-1}}", _read(node, []), under)
+    if _only(sup) in TRANSPOSE_MARKS and _only(base) == ("sym", ")"):
+        # (…)^{T}: 괄호에 붙은 T 는 전치일 수도, T 제곱일 수도 있다
+        return _spot("paren_T", "(…)^{T}", _read(node, []), under)
+    return None
+
+
+def _is_vector(node) -> bool:
+    b = _only(node[1]) if node[0] == "script" else _only(node)
+    return b is not None and b[0] == "accent" and b[1] in VECTOR_ACCENTS
+
+
+# 식의 맨 앞에 올 수 있는 기호: 여는 괄호, 큰 연산자, 묶는 기호, 부호·부정·한정 기호
+_OPERAND_STARTS = (_OPENERS | BIG_OPS | set(PAIRS) | set(SAME_BARS)
+                   | {"-", "partial", "nabla", "neg", "lnot", "forall", "exists", "nexists", "angle"})
+
+
+def _starts_operand(node) -> bool:
+    """이 노드가 '식'의 시작일 수 있는지. (+ = , 닫는 괄호 같은 기호면 아니다)"""
+    b = node[1] if node[0] == "script" else node
+    if b[0] == "char":
+        return False
+    return b[0] != "sym" or SYMBOLS[b[1]][2] == "mi" or b[1] in _OPERAND_STARTS
+
+
+def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
+    r"""두 식 사이에 놓인 기호(\circ \equiv \sim \cdot)가 '뜻이 갈리는 자리'인지. 아니면 None.
+
+    뜻이 분명하면 자리로 보지 않는다(규칙이 정한 읽기 그대로):
+      30 \circ, 1 \sim 5 (숫자 뒤), a \equiv b \pmod{n} (모드가 있으면 합동), 2 \cdot 3 (벡터 사이가 아니면 곱하기)
+      x \circ + y \circ = 180 \circ (오른쪽이 식이 아니라 + = 같은 기호: 두 식 사이가 아니다)
+    """
+    node = nodes[i]
+    if node[0] != "sym" or node[1] not in BETWEEN_CHOICES or not 0 < i < len(nodes) - 1:
+        return None
+    name, left = node[1], nodes[i - 1]
+    left = left[1] if left[0] == "script" else left
+    left_is_operator = left[0] == "sym" and SYMBOLS[left[1]][2] == "mo" and left[1] not in _CLOSERS
+    if left_is_operator or left[0] == "char" or not _starts_operand(nodes[i + 1]):
+        return None
+    if name in ("circ", "sim") and left[0] == "num":
+        return None
+    if name == "equiv" and has_mod:
+        return None
+    if name == "cdot" and not (_is_vector(nodes[i - 1]) and _is_vector(nodes[i + 1])):
+        return None
+    return _spot(name, SYMBOLS[name][1], SYMBOLS[name][0])
+
+
+def _valid_pick(k, spot: dict) -> int | None:
+    """고른 후보 번호가 그 자리의 후보 범위 안의 정수면 그 번호, 아니면 None(고르지 않은 것으로 본다)."""
+    ok = isinstance(k, int) and not isinstance(k, bool) and 0 <= k < len(spot["candidates"])
+    return k if ok else None
+
+
+def _resolve(node, picks: dict, spots: list, has_mod: bool):
+    """나무를 돌며 뜻이 갈리는 자리를 차례로 spots 에 담고, 고른 자리를 바꾼 새 나무를 돌려준다.
+
+    picks = {자리 번호(0부터): 후보 번호(0부터)}. 번호가 맞지 않으면 고르지 않은 것으로 본다.
+    자리 번호는 나무를 도는 순서라서, 같은 수식이면 무엇을 골랐든 항상 같다.
+    """
+    def put(spot, original):
+        k = _valid_pick(picks.get(len(spots)), spot)
+        spots.append(spot)
+        return original if k is None else ("said", spot["candidates"][k][1], original)
+
+    def go(n):
+        return _resolve(n, picks, spots, has_mod) if n is not None else None
+
+    spot = _spot_of(node)
+    if spot is not None:
+        return put(spot, node)
+    kind = node[0]
+    if kind == "group":
+        out = []
+        for i, n in enumerate(node[1]):
+            between = _spot_between(node[1], i, has_mod)
+            out.append(put(between, n) if between is not None else go(n))
+        return ("group", out)
+    if kind in ("frac", "binom"):
+        return (kind, go(node[1]), go(node[2]))
+    if kind == "sqrt":
+        return (kind, go(node[1]), go(node[2]))
+    if kind == "script":
+        return (kind, go(node[1]), go(node[2]), go(node[3]))
+    if kind in ("accent", "delim"):
+        return (kind, node[1], go(node[2]))
+    if kind == "env":
+        return (kind, node[1], [[go(cell) for cell in row] for row in node[2]])
+    if kind in ("pmod", "not"):
+        return (kind, go(node[1]))
+    return node
 
 
 # ---------------------------------------------------------------------------
@@ -870,21 +1032,49 @@ def to_korean(src: str) -> str:
     return describe(src)["reading"]
 
 
-def describe(src: str) -> dict:
-    """수식 하나 → {latex, reading, mathml, unknown, ok}"""
+def _say(tree, unknown: list) -> str:
+    reading = re.sub(r"\s+", " ", _read(tree, unknown))
+    return reading.replace(" ,", ",").replace(" ;", ";").strip().rstrip(",")
+
+
+def describe(src: str, picks: dict[int, int] | None = None) -> dict:
+    """수식 하나 → {latex, reading, mathml, unknown, ok, choices, chosen_by}
+
+    picks 는 뜻이 갈리는 자리에서 고른 후보 {자리 번호: 후보 번호} (math_context.py 가 쪽 글을 보고 정한다).
+    없으면 기본(중립) 읽기다. choices 는 자리마다 하나씩:
+      {symbol 기호, neutral 그 자리의 기본 읽기, candidates [{meaning 뜻, part 그 자리의 읽기, reading 수식 전체 읽기}],
+       chosen 고른 후보 번호 또는 None, chosen_by "context"|"neutral", evidence 근거 구절, reason 고르지 못한 이유}
+    chosen_by: "rule" 뜻이 갈리는 자리가 없음 · "context" 모든 자리를 맥락으로 고름 · "neutral" 고르지 못한 자리가 있음
+    MathML 은 구조만 담으므로 무엇을 골라도 같고, alttext 만 최종 읽기로 바뀐다.
+    """
     latex = normalize(src)
+    picks = dict(picks or {})
     unknown: list[str] = []
     try:
         tree = _Parser(latex).parse()
-        reading = _read(tree, unknown)
-        reading = re.sub(r"\s+", " ", reading).replace(" ,", ",").replace(" ;", ";").strip().rstrip(",")
+        has_mod = bool(_MOD.search(latex))
+        spots: list[dict] = []
+        reading = _say(_resolve(tree, picks, spots, has_mod), unknown)
         mathml = (f'<math xmlns="http://www.w3.org/1998/Math/MathML" display="block" '
                   f'alttext="{_esc(reading)}">{_row(tree)}</math>')
+        choices = []
+        for i, spot in enumerate(spots):
+            chosen = _valid_pick(picks.get(i), spot)
+            choices.append({
+                "symbol": spot["symbol"], "neutral": spot["neutral"],
+                # 후보마다 '이 자리만 그 후보로 바꿔 읽은 수식 전체'를 같이 낸다 (화면에서 다른 후보를 들을 수 있게)
+                "candidates": [{"meaning": meaning, "part": part,
+                                "reading": _say(_resolve(tree, {**picks, i: j}, [], has_mod), [])}
+                               for j, (meaning, part) in enumerate(spot["candidates"])],
+                "chosen": chosen, "chosen_by": "neutral" if chosen is None else "context",
+                "evidence": "", "reason": ""})
+        chosen_by = ("rule" if not choices else
+                     "context" if all(c["chosen"] is not None for c in choices) else "neutral")
         return {"latex": latex, "reading": reading or "(빈 수식)", "mathml": mathml,
-                "unknown": unknown, "ok": True}
+                "unknown": unknown, "ok": True, "choices": choices, "chosen_by": chosen_by}
     except Exception as e:  # 규칙으로 못 읽는 모양: 원문을 그대로 보여 준다
         return {"latex": latex, "reading": f"자동 변환 실패. 원문: {src}", "mathml": "",
-                "unknown": [], "ok": False, "error": type(e).__name__}
+                "unknown": [], "ok": False, "error": type(e).__name__, "choices": [], "chosen_by": "rule"}
 
 
 # ---------------------------------------------------------------------------
