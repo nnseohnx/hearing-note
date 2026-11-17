@@ -134,6 +134,10 @@ export interface ResultFigure {
   img: string;
   /** 앞에서 나온 그림과 똑같으면 처음 나온 곳. 설명은 그때 것을 다시 쓴다 */
   same_as?: SameAs | null;
+  /** 같은 원본 이미지 위에 표시(화살표·강조 상자)를 더한 그림이면, 그 원본으로 처음 설명한 그림 */
+  based_on?: SameAs | null;
+  /** based_on 그림과 달라진 점 (AI가 이 그림에서 보이는 것만). 없으면 빈 글자 */
+  changes?: string;
 }
 
 export interface ResultFormula {

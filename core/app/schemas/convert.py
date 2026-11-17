@@ -27,7 +27,7 @@ class TableItem(BaseModel):
 
 
 class SameAs(BaseModel):
-    """같은 그림이 처음 나온 곳."""
+    """같은 그림(또는 같은 원본 이미지로 처음 설명한 그림)이 나온 곳."""
     page: int
     no: int
 
@@ -48,6 +48,9 @@ class FigureItem(BaseModel):
     checks: list[Text] = []    # 설명 글과 값 표가 서로 맞지 않는 점 → 화면에 "확인 필요"
     img: str = ""              # data:image/png;base64,...
     same_as: SameAs | None = None   # 앞에서 나온 그림과 똑같으면 처음 나온 곳 (설명은 그때 것을 다시 씀)
+    # 같은 원본 이미지 위에 표시(화살표·강조 상자)를 더해 잘라 낸 그림이 달라졌으면, 그 원본으로 처음 설명한 그림
+    based_on: SameAs | None = None
+    changes: Text = ""         # based_on 그림과 달라진 점 (AI가 이 그림에서 보이는 것만). 없으면 빈 글자
 
 
 class DecorationItem(BaseModel):

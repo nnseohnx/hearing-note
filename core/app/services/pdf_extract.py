@@ -12,6 +12,11 @@ r"""PDF에서 페이지별 글, 표, 그림(그래프), 수식을 뽑아낸다.
     쪽 대부분을 덮는 이미지(배경·로고·띠)                           → _repeated_images(), _decoration_spot()
   - 글자를 두른 테두리·바탕 상자(글상자, 인용 상자)                   → _is_text_box()
   - 그림자처럼 다른 그림과 많이 겹치는 조각은 한 그림으로 합친다.     → _overlaps()
+도형 그래프 옆의 범례(작은 색 칸 + 글자)는 그래프 영역에 합친다. (색 칸이 작아서 따로 버려지면 항목 이름이 빠진다) → _with_legends()
+  꺾은선그래프의 짧은 선 범례, 글자가 색 칸 왼쪽에 있는 범례('전공 ■')도 본다.
+  범례 색이 그 그래프에 쓰였고, 그 그래프가 확실히 가장 가까울 때만. 붙어 있는 다른 그래프끼리는 합치지 않는다.
+이미지 그림은 잘라 낸 원본 이미지의 지문(source_digest)을 함께 넘긴다. 같은 사진 위에 화살표·강조 상자를 더해
+  잘라 낸 그림이 달라져도 같은 원본임을 알 수 있게. (pipeline.py 가 앞 설명을 함께 주고 달라진 점을 묻는다)
 
 find_tables()는 눈금선이 있는 차트도 표로 잡는다. 그래서 표 후보마다 _is_chart()로 한 번 더 본다.
   '표·Table' 캡션이면 표. 아니면 사선·곡선이 많거나 칸이 거의 비었을 때 차트로 보고,
@@ -70,6 +75,11 @@ BULLET_ALIGN = 2.0     # 같은 기호로 시작하는 줄들이 같은 목록�
 BAR_MAX_HEIGHT = 2.5   # 분수선으로 볼 가로 도형의 최대 두께 (pt)
 REL_CHARS = "=≠≈≤≥<>"  # 다시 묶은 분수 식에 있어야 하는 관계 기호
 CUT_START = "+-−×÷·/=≠≈≤≥<>:,;.)]}^_′"   # 이 글자로 시작하면 앞이 잘린 식
+LEGEND_SWATCH = 24     # 범례 색 칸으로 볼 작은 도형의 최대 가로·세로 (pt)
+LEGEND_LINE = 40       # 꺾은선그래프 범례로 볼 짧은 가로선의 최대 길이 (pt)
+LEGEND_GAP = 80        # 그래프와 범례 사이에 둘 수 있는 거리 (pt)
+LEGEND_ITEM_GAP = 60   # 한 범례 안에서 칸(색 칸 + 글자) 사이에 둘 수 있는 틈 (pt)
+LEGEND_MAX_SWATCHES = 200   # 작은 색 도형(또는 짧은 선)이 이보다 많으면(점 그림·외곽선 글자) 그 종류로는 범례를 찾지 않는다 (오래 걸리지 않게)
 
 CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s*\d+", re.I)
 FIGURE_CAPTION_RE = re.compile(r"^\s*(그림|Figure|Fig\.|차트|그래프)\s*\d+", re.I)
@@ -96,6 +106,9 @@ class Figure:
     inner_text: list[str] = field(default_factory=list)  # 그림 영역 안의 글자 (축, 범례, 숫자)
     caption: str = ""
     kind: str = "image"   # image | vector
+    # 잘라 낸 원본 이미지의 지문(get_image_info 의 digest, 16진수). 같은 사진 위에 화살표·강조 상자를 더해
+    # 잘라 낸 그림이 달라져도 이 값은 같다. 도형으로 그린 그림은 빈 글자.
+    source_digest: str = ""
 
 
 @dataclass
@@ -718,6 +731,179 @@ def _nearest(lines: list[float], v: float) -> int:
     return min(range(len(lines)), key=lambda i: abs(lines[i] - v))
 
 
+class _LegendItem(NamedTuple):
+    swatch: pymupdf.Rect   # 색 칸 (꺾은선 범례는 짧은 선)
+    area: pymupdf.Rect     # 색 칸 + 그 옆 글자
+    color: tuple
+
+
+def _color(c) -> tuple | None:
+    return tuple(round(v, 2) for v in c) if c else None
+
+
+def _under_words(r, words) -> bool:
+    """가로선 r 이 글자 밑줄·취소선인지: 선 높이가 낱말 안이나 바로 아래(3pt)이고, 그 낱말들이 선 길이의 절반 넘게 덮는다."""
+    cy = (r.y0 + r.y1) / 2
+    covered = sum(max(0.0, min(r.x1, w[2]) - max(r.x0, w[0])) for w in words if w[1] <= cy <= w[3] + 3)
+    return covered > 0.5 * r.width
+
+
+def _swatches(drawings, words, skip) -> list[tuple[pymupdf.Rect, tuple]]:
+    """범례 색 칸 후보 → [(영역, 색)]
+      - 막대·원그래프 범례: 칠한 작은 도형 (LEGEND_SWATCH 이하)
+      - 꺾은선그래프 범례: 선만 그은 짧은 가로선 (LEGEND_LINE 이하). 선 색을 칸 색으로 본다.
+        본문 글자의 밑줄·취소선은 빼고(색 밑줄 친 낱말이 범례가 되어 본문이 그림에 들어오지 않게),
+        선 위에 찍은 점(같은 색이든 속이 흰 점이든)은 선에 붙여 한 칸으로 본다.
+    그래프·표·이미지(skip) 안의 작은 도형(막대 조각, 점)은 보지 않는다.
+    칠한 도형이나 선이 LEGEND_MAX_SWATCHES 개보다 많으면(점 그림·외곽선 글자) 그 종류는 범례로 보지 않는다. (오래 걸리지 않게)"""
+    fills, lines = [], []
+    for d in drawings:
+        r = pymupdf.Rect(d["rect"])
+        if d.get("fill") is not None and 3 <= r.width <= LEGEND_SWATCH and 3 <= r.height <= LEGEND_SWATCH:
+            if not any(r.intersects(s) for s in skip):
+                fills.append((r, _color(d["fill"])))
+        elif (d.get("fill") is None and d.get("color") and d["items"] and all(it[0] == "l" for it in d["items"])
+              and 8 <= r.width <= LEGEND_LINE and r.height <= 4):
+            cy, half = (r.y0 + r.y1) / 2, max((d.get("width") or 1) / 2, 1)   # 가로선은 높이가 0이라 선 두께만큼 준다
+            r = pymupdf.Rect(r.x0, cy - half, r.x1, cy + half)
+            if not any(r.intersects(s) for s in skip):
+                lines.append((r, _color(d["color"])))
+    if len(fills) > LEGEND_MAX_SWATCHES:
+        fills = []
+    if len(lines) > LEGEND_MAX_SWATCHES:
+        lines = []
+    lines = [(r, c) for r, c in lines if not _under_words(r, words)]
+    used, out = set(), []
+    for r, color in lines:
+        for i, (f, _) in enumerate(fills):   # 선 위의 점: 선과 겹치고 선 길이 안에 든다
+            if i not in used and f.intersects(r) and r.x0 - 2 <= f.x0 and f.x1 <= r.x1 + 2:
+                r = r | f
+                used.add(i)
+        out.append((r, color))
+    return [f for i, f in enumerate(fills) if i not in used] + out
+
+
+def _label(r, words, row, side: int) -> tuple[pymupdf.Rect, float] | None:
+    """색 칸 r 의 한쪽(side 1=오른쪽, -1=왼쪽)에 붙은 같은 높이의 글자. → (색 칸 + 글자 영역, 첫 글자까지의 틈)
+    띄어 쓴 낱말을 이어 붙이되, 같은 줄(row)의 다른 색 칸을 넘지 않는다. (가로로 늘어놓은 범례)"""
+    cy = (r.y0 + r.y1) / 2
+    tol = max(r.height / 2, 4) + 3
+    if side > 0:
+        stop = min((b.x0 for b in row if b.x0 > r.x1), default=float("inf"))
+        line = sorted((w for w in words if abs((w[1] + w[3]) / 2 - cy) <= tol and r.x1 - 1 <= w[0] < stop),
+                      key=lambda w: w[0])
+    else:
+        stop = max((b.x1 for b in row if b.x1 < r.x0), default=float("-inf"))
+        line = sorted((w for w in words if abs((w[1] + w[3]) / 2 - cy) <= tol and stop < w[2] <= r.x0 + 1),
+                      key=lambda w: -w[2])
+    area, edge, first = pymupdf.Rect(r), (r.x1 if side > 0 else r.x0), None
+    for w in line:
+        gap = w[0] - edge if side > 0 else edge - w[2]
+        if gap > max(r.height, w[3] - w[1]):
+            break
+        first = gap if first is None else first
+        area |= pymupdf.Rect(w[:4])
+        edge = w[2] if side > 0 else w[0]
+    return None if first is None else (area, first)
+
+
+def _legend_items(drawings, words, skip) -> list[_LegendItem]:
+    """범례 칸 후보: 작은 색 칸(또는 짧은 선) 바로 옆에 같은 높이의 글자가 붙어 있는 것.
+    글자는 오른쪽('■ 전공')이 보통이지만 왼쪽('전공 ■')일 수도 있다. 양쪽에 다 있으면 더 붙어 있는 쪽을 쓴다.
+    ('전공 ■ 취업 ■' 에서 첫 칸이 다음 항목 글자 '취업'을 가져가지 않게: 자기 글자가 더 가깝다)"""
+    boxes = _swatches(drawings, words, skip)
+    out = []
+    for r, color in boxes:
+        cy = (r.y0 + r.y1) / 2
+        row = [b for b, _ in boxes if b is not r and abs((b.y0 + b.y1) / 2 - cy) <= max(r.height / 2, 4)]
+        sides = [s for s in (_label(r, words, row, 1), _label(r, words, row, -1)) if s]
+        if sides:
+            out.append(_LegendItem(r, min(sides, key=lambda s: s[1])[0], color))
+    return out
+
+
+def _legend_groups(items: list[_LegendItem]) -> list[list[_LegendItem]]:
+    """한 범례에 드는 칸끼리 묶는다: 색 칸이 세로로 한 줄(왼쪽 끝이 같음)이거나 가로로 한 줄(높이가 같음)이고 가깝다."""
+    def same_legend(a, b):
+        size = max(a.swatch.height, b.swatch.height)
+        # 세로 범례는 칸 사이가 글자 높이만큼 벌어지기도 한다 (색 칸이 글자보다 작은 성긴 범례)
+        line = max(size, a.area.height, b.area.height)
+        column = abs(a.swatch.x0 - b.swatch.x0) <= 2 and _gap(a.area, b.area) <= 1.5 * line
+        row = (abs((a.swatch.y0 + a.swatch.y1) / 2 - (b.swatch.y0 + b.swatch.y1) / 2) <= 2
+               and _gap(a.area, b.area) <= LEGEND_ITEM_GAP)
+        return column or row
+    groups, left = [], list(range(len(items)))
+    while left:
+        todo, group = [left.pop()], []
+        while todo:
+            i = todo.pop()
+            group.append(items[i])
+            near = [j for j in left if same_legend(items[i], items[j])]
+            left = [j for j in left if j not in near]
+            todo += near
+        groups.append(group)
+    return groups
+
+
+def _gap(a, b) -> float:
+    """두 영역 사이의 거리 (겹치면 0)."""
+    dx = max(b.x0 - a.x1, a.x0 - b.x1, 0)
+    dy = max(b.y0 - a.y1, a.y0 - b.y1, 0)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _chart_colors(drawings, rect) -> set:
+    return {c for d in _inside(drawings, rect) for c in (_color(d.get("fill")), _color(d.get("color"))) if c}
+
+
+def _with_legends(page, charts: list[pymupdf.Rect], others: list[pymupdf.Rect], drawings) -> list[pymupdf.Rect]:
+    """도형 그래프(charts) 옆의 범례(작은 색 칸 + 글자)를 그래프 영역에 합친다. → 넓힌 그래프 영역 (charts 와 같은 순서)
+
+    범례 색 칸은 작아서 그래프 묶음과 따로 잡히고 MIN_SIZE 에 걸려 버려진다. 그러면 잘라 낸 그림과 그림 속 글자에
+    항목 이름이 빠져서 어느 조각이 무엇인지 알 수 없다. (경제학원론_01 2쪽, 통계학_01 2쪽의 원그래프)
+    서로 다른 그래프의 것이나 본문 글을 합치지 않도록 아래를 모두 만족할 때만 합친다.
+      - 칸마다 주인 그래프를 정한다: 칸의 색이 그 그래프 안에 쓰였고, 색이 맞는 다른 그래프보다 확실히(절반 이하 거리) 가깝다.
+        한 범례에 주인을 정하지 못한 칸이 하나라도 있으면 그 범례는 합치지 않는다. (어느 그래프 것인지 분명하지 않음)
+        (붙어 있는 두 그래프의 범례가 한 줄로 이어져 보여도, 색이 다르면 칸마다 제 그래프로 간다)
+      - 한 그래프로 가는 칸이 2개 이상이고 칸마다 색이 다르다 (같은 색 네모 글머리표 목록은 범례가 아니다)
+      - 그 칸들 중 가장 가까운 것이 그래프에서 LEGEND_GAP 안에 있다 (넓은 가로 범례는 끝 칸이 더 멀 수 있다)
+      - 합친 영역이 다른 그래프·표·이미지 그림을 새로 덮지 않는다 (붙어 있는 그래프끼리 한 그림이 되지 않게)
+      - 합친 영역에 범례도 그래프도 아닌 글자(본문 문장)가 새로 들어오지 않는다
+        (들어오면 잘라 낸 그림에서 문장이 잘리고, 그 문장이 '그림 속 글자'로 AI에게 가며 숫자 대조의 근거도 된다)
+    """
+    words = page.get_text("words")
+    items = _legend_items(drawings, words, charts + others)
+    out = list(charts)
+    if not items:
+        return out
+    colors = [_chart_colors(drawings, c) for c in charts]
+    centers = [pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in words]
+    for group in _legend_groups(items):
+        owner = []
+        for it in group:
+            near = sorted((_gap(it.area, c), k) for k, c in enumerate(charts) if it.color in colors[k])
+            owner.append(None if not near or (len(near) > 1 and near[1][0] <= 2 * near[0][0] + 1) else near[0][1])
+        if None in owner:
+            continue
+        for k in set(owner):
+            mine = [it for it, o in zip(group, owner) if o == k]
+            if len(mine) < 2 or len({it.color for it in mine}) < len(mine):
+                continue
+            if min(_gap(it.area, charts[k]) for it in mine) > LEGEND_GAP:
+                continue   # 그래프에서 멀다
+            merged = pymupdf.Rect(out[k])
+            for it in mine:
+                merged |= it.area
+            if any(merged.intersects(o) and not out[k].intersects(o)
+                   for o in [o for j, o in enumerate(out) if j != k] + others):
+                continue   # 합치면 다른 그림·표를 새로 덮게 된다
+            if any(merged.contains(c) and not out[k].contains(c) and not any(it.area.contains(c) for it in mine)
+                   for c in centers):
+                continue   # 합치면 본문 글이 그림 안으로 들어온다
+            out[k] = merged
+    return out
+
+
 def _iou(a, b) -> float:
     """두 영역이 얼마나 같은 자리인지 (겹친 넓이 / 합친 넓이)."""
     inter = (a & b).get_area()
@@ -795,7 +981,7 @@ def extract(pdf_path: str) -> list[Page]:
             if info["digest"] in repeated and _decoration_spot(rect, page.rect):   # 배경·로고
                 filtered[REPEATED].add(key)
                 continue
-            fig_rects.append((rect, "image"))
+            fig_rects.append((rect, "image", key))
 
         # ---- 그림 (벡터로 그린 차트) ----
         try:
@@ -814,28 +1000,40 @@ def extract(pdf_path: str) -> list[Page]:
                         continue
                 except Exception:   # 판단하다 실패하면 예전처럼 그림으로 남긴다
                     pass
-                fig_rects.append((rect, "vector"))
+                fig_rects.append((rect, "vector", ""))
         except Exception:
             p.errors.append("도형으로 그린 그림을 찾는 중에 오류가 나서 이 쪽의 도형 그림을 찾지 못했습니다. " + CHECK_ORIGINAL)
         # 차트로 판단해 표에서 뺀 영역은 그림 후보로 넣는다. (도형 묶음이 따로 잡히지 않아도 빠지지 않게)
-        fig_rects += [(rect, "vector") for rect in chart_rects]
+        fig_rects += [(rect, "vector", "") for rect in chart_rects]
 
         # 많이 겹치는 것은 하나만 남긴다. 이미지를 벡터보다 먼저 보고(사진 위에 그린 말풍선이 사진을 밀어내지 않게),
         # 같은 종류끼리는 큰 것부터 본다(그림자 + 사진처럼 큰 것이 작은 것을 감싸므로 잘라 낸 그림에 둘 다 들어간다).
         kept = []
-        for rect, kind in sorted(fig_rects, key=lambda k: (k[1] != "image", -k[0].get_area())):
+        for rect, kind, digest in sorted(fig_rects, key=lambda k: (k[1] != "image", -k[0].get_area())):
             if any(_overlaps(rect, k[0]) for k in kept):
                 continue
-            kept.append((rect, kind))
+            kept.append((rect, kind, digest))
+
+        # 도형 그래프 옆의 범례(작은 색 칸 + 글자)를 그래프 영역에 합친다. (겹치는 것을 하나로 줄인 뒤에: 같은 그래프가
+        # 표 후보와 도형 묶음으로 두 번 잡혀 있으면 어느 쪽 범례인지 가를 수 없으므로)
+        charts = [k for k in kept if k[1] == "vector"]
+        if charts and drawings:
+            try:
+                widened = _with_legends(page, [k[0] for k in charts],
+                                        [k[0] for k in kept if k[1] != "vector"] + table_rects, drawings)
+                kept = [k for k in kept if k[1] != "vector"] + [(r, "vector", "") for r in widened]
+            except Exception:   # 범례를 못 찾아도 그래프는 그대로 남긴다
+                p.errors.append("그래프 옆 범례를 찾는 중에 오류가 나서, 그래프 설명에 범례의 항목 이름이 빠졌을 수 있습니다. "
+                                + CHECK_ORIGINAL)
         render_failed = 0
-        for rect, kind in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
+        for rect, kind, digest in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
             pad = rect + (-6, -6, 6, 6)
             try:
                 png = _render(page, pad)
             except Exception:
                 render_failed += 1
                 continue
-            p.figures.append(Figure(png=png, bbox=tuple(rect), kind=kind,
+            p.figures.append(Figure(png=png, bbox=tuple(rect), kind=kind, source_digest=digest,
                                     inner_text=_inner_text(page, pad),
                                     caption=_caption_near(page, rect)))
 

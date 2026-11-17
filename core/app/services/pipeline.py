@@ -6,6 +6,10 @@
   - AI가 장식으로 판단한 그림은 버리지 않고 page["decorations"] 에 한 줄 설명으로
 같은 그림이 다시 나오면 AI를 다시 부르지 않고 앞 설명을 다시 쓰며, figure["same_as"] 로 처음 나온 곳을 알린다.
   (숫자 대조는 쪽마다 다시 한다. AI 설명이 실패한 결과는 다시 쓰지 않고, 실패는 그 쪽의 오류 알림으로 남긴다)
+같은 원본 이미지 위에 표시(화살표, 강조 상자)만 더해 잘라 낸 그림이 달라졌으면, 처음 그림의 설명을 AI에게 함께 주고
+  달라진 점(figure["changes"])을 먼저 말하게 하며, figure["based_on"] 으로 처음 그림을 알린다.
+  (학생은 앞 설명을 기억하며 듣는다. 처음부터 다시 설명하면 같은 말이 되풀이되어 헷갈린다)
+  달라진 점의 숫자도 그 쪽의 원본과 대조한다. AI 키가 없어도 based_on 은 남기고 changes 는 비운다.
 수식의 뜻이 갈리는 기호는 그 쪽의 글을 보고 후보 중에서 고른다(math_context.py). 고르지 못하면 기본 읽기 그대로 두고
   수식 자리에 '확인 필요'와 이유를 남기며, AI 호출이 실패했으면 그 쪽의 오류 알림으로도 올린다.
 """
@@ -35,19 +39,22 @@ def _png_url(png: bytes) -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
-def _ask_figure(f, pages, i, lecture) -> dict:
-    """AI(또는 기본 안내)의 설명 그대로. 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다."""
-    d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption)
+def _ask_figure(f, pages, i, lecture, previous: dict | None = None) -> dict:
+    """AI(또는 기본 안내)의 설명 그대로. 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
+    previous: 같은 원본 이미지에서 잘라 낸 처음 그림의 설명 {"summary", "detail"}"""
+    d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption, previous)
     # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
     d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
                           d.get("summary", ""), flags=re.I) or "설명 없음"
+    d["changes"] = str(d.get("changes") or "") if previous else ""
     return d
 
 
 def _check_figure(raw: dict, f, p) -> dict:
-    """설명을 그 쪽의 원본(쪽 글 + 그림 속 글자)과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남."""
+    """설명을 그 쪽의 원본(쪽 글 + 그림 속 글자)과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남.
+    달라진 점(changes)도 설명으로 보고 숫자를 대조한다."""
     d = dict(raw)
-    said = f"{d.get('summary', '')} {d.get('detail', '')}"
+    said = f"{d.get('summary', '')} {d.get('detail', '')} {d.get('changes', '')}"
     sources = (p.text, " ".join(f.inner_text))
     d["warn"] = unsupported_numbers(said, *sources)
     d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *sources)
@@ -63,6 +70,9 @@ def run(pdf_path: str, lecture: str) -> dict:
     # 그림 지문 → {"raw": AI 설명(대조 전), "fig": 그림으로 처음 나온 곳, "deco": 장식으로 처음 나온 곳}
     # AI 설명이 실패한 결과는 넣지 않는다 (같은 그림이 다시 나오면 다시 시도)
     seen: dict[str, dict] = {}
+    # 원본 이미지 지문 → 그 원본으로 처음 설명한 (장식이 아닌) 그림 {"key": 잘라 낸 그림 지문, "page", "no", "summary", "detail"}
+    # AI 설명이 실패한 그림은 넣지 않는다 (실패한 설명을 앞 설명으로 주지 않게)
+    origins: dict[str, dict] = {}
     # 수식 뜻 고르기에서 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나면 이유가 담긴다. 담긴 뒤로는 남은 쪽을 부르지 않는다
     math_gave_up: list[str] = []
     for i, p in enumerate(pages):
@@ -79,7 +89,11 @@ def run(pdf_path: str, lecture: str) -> dict:
         for f in p.figures:
             key = hashlib.sha256(f.png).hexdigest()
             entry = seen.get(key)
-            raw = entry["raw"] if entry else _ask_figure(f, pages, i, lecture)
+            origin = origins.get(f.source_digest) if f.source_digest else None
+            if origin is not None and origin["key"] == key:
+                origin = None   # 처음 그림과 똑같은 그림: same_as 로 알린다
+            previous = {k: origin[k] for k in ("summary", "detail")} if origin else None
+            raw = entry["raw"] if entry else _ask_figure(f, pages, i, lecture, previous)
             failed = raw.get("failed_reason")
             d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p)
             if entry is None and not failed:
@@ -100,8 +114,12 @@ def run(pdf_path: str, lecture: str) -> dict:
                 entry["fig"] = {"page": p.number, "no": n_fig}
             if failed:
                 ai_failed.append((n_fig, failed))
+            elif f.source_digest and f.source_digest not in origins:
+                origins[f.source_digest] = {"key": key, "page": p.number, "no": n_fig,
+                                            "summary": d.get("summary", ""), "detail": d.get("detail", "")}
+            based_on = {"page": origin["page"], "no": origin["no"]} if origin else None
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
-                            "img": _png_url(f.png), **d, "same_as": first})
+                            "img": _png_url(f.png), **d, "same_as": first, "based_on": based_on})
 
         # 뜻이 갈리는 기호(|A|, ≡ …)는 이 쪽의 글을 보고 후보 중에서 고른다. 쪽마다 AI를 한 번만 부른다.
         described, math_failed = describe_formulas([m.latex for m in p.formulas], p.text, lecture, math_gave_up)

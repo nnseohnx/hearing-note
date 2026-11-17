@@ -5,6 +5,8 @@
   2) 차트가 표로 잡히는 문제: 캡션·선 모양·빈칸 비율로 표와 차트를 가른다
   3) 아래첨자: x_{i}, log_{2} n 처럼 _{ } 로 감싼다
 """
+import math
+
 import pymupdf
 import pytest
 from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, extract
@@ -751,3 +753,335 @@ def test_korean_subscript_in_formula_blocks_rebuild(tmp_path):
     tw.write_text(page)
     p = extract(_save(doc, tmp_path))[0]
     assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+# ---------------------------------------------------------------- 4) 그래프 옆 범례, 원본 이미지 지문
+
+PIE_COLORS = [(0.16, 0.42, 0.75), (0.9, 0.49, 0.13), (0.3, 0.65, 0.35), (0.78, 0.25, 0.3)]
+
+
+def _pie(page, center=(330, 290), r=150, shares=(52, 27, 15, 6), colors=PIE_COLORS):
+    """조각마다 색을 칠한 원그래프. 조각 안에 % 글자. (통계학_01 2쪽과 같은 짜임)"""
+    c = pymupdf.Point(center)
+    start = 0.0
+    for share, color in zip(shares, colors):
+        sweep = 360 * share / 100
+        point = c + (r * math.cos(math.radians(start)), r * math.sin(math.radians(start)))
+        page.draw_sector(c, point, sweep, color=None, fill=color)
+        mid = math.radians(start + sweep / 2)
+        page.insert_text((c.x + 0.6 * r * math.cos(mid) - 10, c.y + 0.6 * r * math.sin(mid)), f"{share}%", fontsize=12)
+        start += sweep
+
+
+def _legend(page, x, y, labels, colors=PIE_COLORS, across=False, size=16, step=28):
+    """범례: 작은 색 칸 + 오른쪽 글자. across=True 면 가로로 늘어놓는다."""
+    for k, (label, color) in enumerate(zip(labels, colors)):
+        x0, y0 = (x + k * 110, y) if across else (x, y + k * step)
+        page.draw_rect(pymupdf.Rect(x0, y0, x0 + size, y0 + size), color=None, fill=color)
+        page.insert_text((x0 + size + 8, y0 + size - 3), label, fontsize=14, fontname=KOREAN)
+
+
+def test_pie_chart_legend_is_part_of_the_figure(tmp_path):
+    """원그래프 옆의 작은 범례 칸과 글자는 그래프 영역에 들어간다. (따로 버리면 어느 조각이 무엇인지 알 수 없다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    _legend(page, 530, 234, ["전공 필수 52%", "취업 준비 27%", "흥미 15%", "기타 6%"])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    assert figs[0].bbox[2] >= 640   # 범례 글자 끝까지
+    joined = " ".join(figs[0].inner_text)
+    for label in ("전공", "취업", "흥미", "기타"):
+        assert label in joined
+
+
+def test_bar_chart_legend_above_is_part_of_the_figure(tmp_path):
+    """막대그래프 위에 가로로 늘어놓은 범례도 그래프 영역에 들어간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page, 140, 160, 800, 440)
+    page.draw_rect(pymupdf.Rect(150, 300, 180, 440), color=None, fill=PIE_COLORS[1])   # 두 번째 계열 막대
+    _legend(page, 300, 120, ["2025년", "2026년"], colors=[(0.2, 0.4, 0.75), PIE_COLORS[1]], across=True)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[1] <= 125
+    assert "2025년" in " ".join(figs[0].inner_text) and "2026년" in " ".join(figs[0].inner_text)
+
+
+def _small_bar_chart(page, x0, y0, w, h, colors):
+    """작은 막대그래프: 축 + 색이 다른 막대 두 계열."""
+    page.draw_line((x0, y0 + h), (x0, y0), color=(0, 0, 0))
+    page.draw_line((x0, y0 + h), (x0 + w, y0 + h), color=(0, 0, 0))
+    for i in range(4):
+        for s, color in enumerate(colors):
+            bx = x0 + 10 + i * (w - 20) / 4 + s * 18
+            page.draw_rect(pymupdf.Rect(bx, y0 + h - 20 - 15 * ((i + s) % 4), bx + 16, y0 + h), color=None, fill=color)
+
+
+def test_touching_charts_are_not_merged_and_keep_their_own_legend(tmp_path):
+    """4pt 떨어져 붙어 있는 그래프들(곤충생태학 72쪽처럼)은 범례를 합쳐도 서로 한 그림이 되지 않는다.
+    범례는 색이 맞는 자기 그래프에만 들어간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    left, right = PIE_COLORS[:2], PIE_COLORS[2:]
+    _small_bar_chart(page, 42, 300, 206, 126, left)
+    _small_bar_chart(page, 252, 300, 206, 126, right)
+    _legend(page, 60, 262, ["사망률", "출생률"], colors=left, across=True)
+    _legend(page, 270, 262, ["이입", "이출"], colors=right, across=True)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    a, b = (" ".join(f.inner_text) for f in figs)
+    assert "사망률" in a and "출생률" in a and "이입" not in a
+    assert "이입" in b and "이출" in b and "사망률" not in b
+    assert figs[0].bbox[2] < figs[1].bbox[0]   # 영역이 서로 겹치지 않는다
+
+
+def test_four_touching_small_graphs_stay_four(tmp_path):
+    """범례 없이 붙어 있는 작은 그래프 4개는 4개 그대로. (곤충생태학 72쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for x in (42, 252, 512, 722):
+        _small_bar_chart(page, x, 345, 206, 126, PIE_COLORS[:2])
+    assert len(extract(_save(doc, tmp_path))[0].figures) == 4
+
+
+def test_legend_between_two_charts_is_not_merged(tmp_path):
+    """같은 색을 쓰는 두 그래프 한가운데에 놓인 범례는 어느 그래프 것인지 알 수 없으므로 합치지 않는다.
+    (잘못 합치면 다른 그래프의 항목 이름으로 설명하게 된다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(200, 290), r=120)   # 오른쪽 끝 320
+    _pie(page, center=(570, 290), r=120)   # 왼쪽 끝 450. 범례(360~412)에서 두 그래프까지 거리가 비슷하다
+    _legend(page, 360, 240, ["전공", "취업", "흥미", "기타"])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    assert all("전공" not in " ".join(f.inner_text) for f in figs)
+
+
+def test_same_color_bullet_squares_are_not_a_legend(tmp_path):
+    """그래프 옆의 같은 색 네모 글머리표 목록은 범례가 아니다. (본문 글이 그림 글자로 섞이지 않게)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    blue = PIE_COLORS[0]
+    _legend(page, 530, 234, ["표본은 무작위로 뽑았다", "응답률은 높았다", "중복 응답은 뺐다"], colors=[blue, blue, blue])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[2] < 500
+
+
+def test_figure_remembers_its_source_image(tmp_path):
+    """같은 원본 이미지 위에 표시(강조 상자)를 더한 그림은 잘라 낸 그림은 달라도 원본 지문이 같다.
+    도형으로 그린 그림은 원본 이미지가 없으므로 빈 글자."""
+    photo = _image(400, 280, seed=3)
+    doc = pymupdf.open()
+    for i in range(2):
+        page = doc.new_page(width=960, height=540)
+        page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=photo)
+    doc[1].draw_rect(pymupdf.Rect(300, 200, 420, 300), color=(1, 0, 0), width=3)   # 강조 상자
+    _bar_chart(doc.new_page(width=960, height=540))
+    pages = extract(_save(doc, tmp_path))
+    first, marked = pages[0].figures[0], pages[1].figures[0]
+    assert first.source_digest and first.source_digest == marked.source_digest
+    assert first.png != marked.png
+    vector = [f for f in pages[2].figures if f.kind == "vector"]
+    assert vector and vector[0].source_digest == ""
+
+
+def test_legend_is_not_merged_when_it_would_pull_in_body_text(tmp_path):
+    """범례를 합치면 본문 문장이 그림 안으로 들어오는 경우는 합치지 않는다.
+    (문장이 잘라 낸 그림에서 잘리고, '그림 속 글자'로 AI에게 가고, 숫자 대조의 근거가 되므로)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(250, 290), r=150)
+    page.insert_text((420, 160), "본문 문장 2024년 조사", fontsize=14, fontname=KOREAN)
+    _legend(page, 420, 380, ["전공", "취업", "흥미", "기타"], step=22)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "본문" not in " ".join(figs[0].inner_text)
+
+
+def test_sparse_vertical_legend_is_merged(tmp_path):
+    """색 칸이 작고 칸 사이가 글자 높이만큼 벌어진 세로 범례도 한 범례로 보고 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    _legend(page, 530, 200, ["전공 필수", "취업 준비", "흥미", "기타"], size=10, step=36)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "취업 준비" in " ".join(figs[0].inner_text)
+
+
+def test_wide_legend_below_small_pie_is_merged(tmp_path):
+    """작은 원그래프 아래의 넓은 가로 범례: 끝 칸이 그래프에서 멀어도, 가장 가까운 칸이 가까우면 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(330, 250), r=80)   # 250~410
+    for k, (label, color) in enumerate(zip(["전공", "취업", "흥미", "기타"], PIE_COLORS)):
+        x = 40 + k * 100   # 왼쪽 끝 칸은 그래프에서 150pt 넘게 떨어져 있다
+        page.draw_rect(pymupdf.Rect(x, 350, x + 16, 366), color=None, fill=color)
+        page.insert_text((x + 24, 363), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    assert all(label in " ".join(figs[0].inner_text) for label in ("전공", "취업", "흥미", "기타"))
+
+
+def _two_line_chart(page, x0=140, y0=140, x1=560, y1=420, colors=PIE_COLORS[:2]):
+    """축 + 색이 다른 꺾은선 두 개 + 점."""
+    page.draw_line((x0, y1), (x0, y0), color=(0, 0, 0))
+    page.draw_line((x0, y1), (x1, y1), color=(0, 0, 0))
+    for s, color in enumerate(colors):
+        pts = [pymupdf.Point(x0 + 20 + i * (x1 - x0 - 40) / 5, y1 - 40 - 30 * ((i + 2 * s) % 5) - 20 * s) for i in range(6)]
+        page.draw_polyline(pts, color=color, width=2.5)
+        for p in pts:
+            page.draw_circle(p, 3, color=color, fill=color)
+
+
+def _line_legend(page, x, y, labels, colors=PIE_COLORS[:2], step=28, marker=True):
+    """꺾은선그래프 범례: 짧은 선(가운데 점) + 오른쪽 글자."""
+    for k, (label, color) in enumerate(zip(labels, colors)):
+        cy = y + k * step
+        page.draw_line((x, cy), (x + 24, cy), color=color, width=2.5)
+        if marker:
+            page.draw_circle((x + 12, cy), 3, color=color, fill=color)
+        page.insert_text((x + 32, cy + 5), label, fontsize=14, fontname=KOREAN)
+
+
+@pytest.mark.parametrize("marker", [True, False], ids=["점 있음", "선만"])
+def test_line_chart_legend_is_part_of_the_figure(tmp_path, marker):
+    """꺾은선그래프의 범례(색 칸 대신 짧은 선)도 그래프 영역에 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    _line_legend(page, 600, 240, ["출생률", "사망률"], marker=marker)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    assert "출생률" in joined and "사망률" in joined
+
+
+def test_same_color_short_lines_next_to_line_chart_are_not_a_legend(tmp_path):
+    """꺾은선그래프 옆의 같은 색 짧은 선 + 글자 목록은 범례가 아니다. (칸마다 색이 달라야 범례)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    blue = PIE_COLORS[0]
+    _line_legend(page, 600, 240, ["밑줄 친 본문 하나", "밑줄 친 본문 둘"], colors=[blue, blue], marker=False)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[2] < 590
+
+
+def _left_legend(page, x, y, labels, colors=PIE_COLORS, across=False, size=16, step=28, item_w=110):
+    """글자가 왼쪽에 있는 범례: '전공 ■'. x 는 색 칸의 왼쪽 끝 (가로면 첫 칸)."""
+    font = pymupdf.Font(KOREAN)
+    for k, (label, color) in enumerate(zip(labels, colors)):
+        sx, sy = (x + k * item_w, y) if across else (x, y + k * step)
+        page.draw_rect(pymupdf.Rect(sx, sy, sx + size, sy + size), color=None, fill=color)
+        # 띄어쓴 글자는 잰 폭보다 넓게 찍힌다. 1.2배로 잡아 글자가 색 칸에 겹치지 않게 (틈 약 8~14pt)
+        page.insert_text((sx - 8 - 1.2 * font.text_length(label, 14), sy + size - 3), label, fontsize=14, fontname=KOREAN)
+
+
+def test_legend_with_labels_on_the_left_is_merged(tmp_path):
+    """글자가 색 칸 왼쪽에 있는 세로 범례도 그래프 영역에 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(650, 290))   # 500~800
+    _left_legend(page, 470, 234, ["전공 필수", "취업 준비", "흥미", "기타"])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    assert all(label in joined for label in ("전공 필수", "취업 준비", "흥미", "기타"))
+
+
+def test_across_legend_with_labels_on_the_left_keeps_each_label(tmp_path):
+    """'전공 ■  취업 ■' 처럼 글자가 왼쪽에 있는 가로 범례: 첫 칸이 다음 항목 글자를 제 것으로 가져가지 않고,
+    맨 앞 글자까지 그림에 들어간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(330, 260), r=120)   # 140~380, 210~330
+    # 칸 사이를 좁게: 첫 칸 오른쪽 약 14.4pt 뒤에 다음 항목 글자('취업')가 있다. 자기 글자('전공')는 왼쪽 약 13.6pt
+    # 양쪽 모두 글자로 잇는 거리 안이다. 더 붙어 있는 자기 글자를 고르는지 본다
+    _left_legend(page, 260, 400, ["전공", "취업", "흥미", "기타"], across=True, item_w=72)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    assert all(label in joined for label in ("전공", "취업", "흥미", "기타"))
+
+
+def _underlined(page, x, y, parts, size=11):
+    """본문 한 줄. parts = [(낱말, 밑줄 색 또는 None)]. 밑줄은 글자 바닥선 1.5pt 아래 0.8pt 선."""
+    font = pymupdf.Font(KOREAN)
+    for word, color in parts:
+        width = font.text_length(word, size)
+        page.insert_text((x, y), word, fontsize=size, fontname=KOREAN)
+        if color:
+            page.draw_line((x, y + 1.5), (x + width, y + 1.5), color=color, width=0.8)
+        page.insert_text((x + width, y), " ", fontsize=size, fontname="helv")   # 낱말을 가르는 빈칸 글자
+        x += width + 3
+
+
+@pytest.mark.parametrize("layout", ["옆 세로", "아래 한 줄"])
+def test_colored_underlines_in_body_text_are_not_a_line_legend(tmp_path, layout):
+    """본문에서 계열 색으로 밑줄 친 낱말('출생률', '사망률')은 꺾은선 범례가 아니다. 본문 문장이 그림에 들어오면 안 된다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)   # 140~560, 140~420
+    blue, orange = PIE_COLORS[:2]
+    if layout == "옆 세로":
+        _underlined(page, 600, 250, [("출생률", blue), ("은", None), ("감소", None)])
+        _underlined(page, 600, 270, [("사망률", orange), ("은", None), ("감소", None)])
+    else:
+        _underlined(page, 150, 442, [("출생률", blue), ("은", None), ("감소", None),
+                                     ("사망률", orange), ("은", None), ("감소", None)])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "감소" not in " ".join(figs[0].inner_text)
+    assert figs[0].bbox[2] < 590 and figs[0].bbox[3] < 432
+
+
+def test_line_legend_with_hollow_marker_is_merged(tmp_path):
+    """가운데 점이 속이 흰 동그라미인 꺾은선 범례(엑셀·matplotlib에서 흔함)도 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    for k, (label, color) in enumerate(zip(["출생률", "사망률"], PIE_COLORS[:2])):
+        cy = 240 + k * 28
+        page.draw_line((600, cy), (624, cy), color=color, width=2.5)
+        page.draw_circle((612, cy), 3.5, color=color, fill=(1, 1, 1), width=1.5)
+        page.insert_text((632, cy + 5), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "사망률" in " ".join(figs[0].inner_text)
+
+
+def test_touching_line_charts_keep_their_own_line_legend(tmp_path):
+    """붙어 있는 꺾은선그래프 둘은 선 범례를 합쳐도 한 그림이 되지 않고, 범례는 제 그래프로 간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page, 40, 200, 460, 480, colors=PIE_COLORS[:2])
+    _two_line_chart(page, 464, 200, 884, 480, colors=PIE_COLORS[2:])
+    for x, labels, colors in ((80, ["출생률", "사망률"], PIE_COLORS[:2]), (504, ["이입", "이출"], PIE_COLORS[2:])):
+        for k, (label, color) in enumerate(zip(labels, colors)):
+            lx = x + k * 120
+            page.draw_line((lx, 170), (lx + 24, 170), color=color, width=2.5)
+            page.insert_text((lx + 32, 175), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    a, b = (" ".join(f.inner_text) for f in figs)
+    assert "출생률" in a and "사망률" in a and "이입" not in a
+    assert "이입" in b and "이출" in b and "출생률" not in b
+
+
+def test_many_small_shapes_next_to_chart_keep_legend_search_quick(tmp_path):
+    """그래프 옆에 작은 도형이 수천 개(외곽선 글자, 점무늬 배경) 있어도 범례 찾기는 금방 끝난다.
+    (이런 쪽은 PyMuPDF의 표 찾기·도형 묶기 자체가 수십 초 걸려서, extract() 전체가 아니라 범례 찾기만 잔다)"""
+    import time
+    from app.services.pdf_extract import _with_legends
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    shape = page.new_shape()   # 도형 하나씩 draw_rect 하면 느려서 한꺼번에 그린다 (그래도 도형은 3000개)
+    for i in range(3000):
+        x, y = 580 + (i % 60) * 6, 20 + (i // 60) * 10
+        shape.draw_rect(pymupdf.Rect(x, y, x + 4, y + 4))
+        shape.finish(color=None, fill=(0.5, 0.5, 0.5))
+    shape.commit()
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    drawings = page.get_drawings()
+    start = time.perf_counter()
+    _with_legends(page, [pymupdf.Rect(140, 140, 560, 420)], [], drawings)
+    assert time.perf_counter() - start < 1
