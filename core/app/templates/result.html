@@ -139,6 +139,9 @@
   {% endfor %}
 
   {% for m in p.formulas %}
+  {# 뜻이 갈리는 기호: 맥락으로 고른 것(picked)과 고르지 못한 것(unsure)을 따로 알린다 #}
+  {% set picked = m.choices|selectattr("chosen_by", "equalto", "context")|list %}
+  {% set unsure = m.choices|rejectattr("chosen_by", "equalto", "context")|list %}
   <article class="item" aria-labelledby="m{{ m.no }}">
     <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.reading|truncate(40) }}</h3>
     {% if m.unknown %}
@@ -147,9 +150,33 @@
     {% if not m.ok %}
     <p class="warn"><strong>자동 변환 실패:</strong> 이 수식은 규칙으로 읽지 못했습니다. 아래 원문을 확인해 주세요.</p>
     {% endif %}
+    {% for c in picked %}
+    {# 기호(≡ ∘ 등)는 스크린리더가 소리 내지 않을 수 있어서 기본 읽기를 말로 같이 적는다 #}
+    <p class="picked"><strong>맥락으로 고름:</strong> 기호 <code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”)은(는) 뜻이 여러 가지라서, 이 쪽의 글을 보고 AI가 “{{ c.candidates[c.chosen].meaning }}” 뜻으로 골랐습니다. 근거로 삼은 구절: “{{ c.evidence }}”. AI의 판단은 틀릴 수 있습니다.</p>
+    {% endfor %}
+    {% if unsure %}
+    <div class="warn">
+      <p><strong>확인 필요:</strong> 뜻이 여러 가지인 기호 {% for c in unsure %}<code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”){% if not loop.last %}, {% endif %}{% endfor %}이(가) 있는데, 뜻을 고르지 못해 기본 읽기로 읽었습니다. 다른 뜻으로 읽은 문장은 아래 “다른 읽기 후보”에 있습니다.</p>
+      <ul>{% for why in unsure|map(attribute="reason")|select|unique %}<li>{{ why }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
     <p class="say">{{ m.reading }}</p>
     <button type="button" class="speak" hidden data-target="m{{ m.no }}-say">이 설명 소리로 듣기</button>
     <div id="m{{ m.no }}-say" hidden>{{ m.reading }}</div>
+    {% if m.choices %}
+    <details>
+      <summary>수식 {{ m.no }} 다른 읽기 후보 ({{ m.choices|length }}곳)</summary>
+      {% for c in m.choices %}
+      <p>기호 <code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”)의 뜻 후보 {{ c.candidates|length }}개.
+        {% if c.chosen is none %}고르지 못해 이 자리는 기본 읽기로 읽었습니다.{% endif %}</p>
+      <ul>
+        {% for cand in c.candidates %}
+        <li>{{ cand.meaning }}: {{ cand.reading }}{% if loop.index0 == c.chosen %} (맥락으로 고른 읽기){% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    </details>
+    {% endif %}
     {% if m.mathml %}
     <details>
       <summary>수식 {{ m.no }} 구조로 탐색하기 (MathML)</summary>

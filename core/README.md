@@ -45,7 +45,8 @@ app/
   services/                   실제 일을 하는 곳
     pdf_extract.py              PDF에서 표·그림·글자 뽑기
     table_describe.py           표 요약·문장 만들기 (AI 없음)
-    math_describe.py            수식 → 한국어 읽기 + MathML (AI 없음)
+    math_describe.py            수식 → 한국어 읽기 + MathML, 뜻이 갈리는 자리의 후보 (AI 없음)
+    math_context.py             뜻이 갈리는 자리를 쪽 글을 보고 후보 중에서 고르기 (Claude API / 키가 없으면 기본 읽기)
     figure_describe.py          그래프 설명 (Claude API / 키가 없으면 기본 안내)
     verify.py                   원본에 없는 숫자 "확인 필요"
     pipeline.py                 전체 연결
@@ -74,7 +75,8 @@ py -3.11 -m poetry run python -m app.tools.make_samples
 ## 환경 변수
 
 전체 목록은 저장소 맨 위의 `ENV.template.md`에 있습니다. 키가 하나도 없어도 실행됩니다.
-(표·수식 설명은 키 없이 동작하고, 그림은 그림 속 글자만 보여 줍니다.)
+(표·수식 설명은 키 없이 동작하고, 그림은 그림 속 글자만 보여 줍니다.
+수식에서 뜻이 여러 가지인 기호는 키가 없으면 기본 읽기로 읽고 "확인 필요"를 붙입니다.)
 
 ## 고칠 때 주의할 점
 

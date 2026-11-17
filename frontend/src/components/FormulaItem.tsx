@@ -9,10 +9,19 @@ interface FormulaItemProps {
   pageNumber: number;
 }
 
-/** 결과 화면의 수식 하나: 읽는 문장을 먼저, 구조(MathML)와 원문은 접어 둔다 */
+/**
+ * 결과 화면의 수식 하나: 읽는 문장을 먼저, 구조(MathML)와 원문은 접어 둔다.
+ * 뜻이 여러 가지인 기호가 있으면 "맥락으로 고름"(AI가 쪽 글을 보고 후보 중에서 고름) 또는
+ * "확인 필요"(고르지 못해 기본 읽기)를 읽기 문장 앞에 알리고, 다른 후보는 접어 둔다.
+ */
 export function FormulaItem({ formula, lecture, pageNumber }: FormulaItemProps) {
   const headingId = `m${formula.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 수식 ${formula.no}`;
+  // 뜻이 갈리는 기호: 맥락으로 고른 것(picked)과 고르지 못한 것(unsure)을 따로 알린다
+  const choices = formula.choices ?? [];
+  const picked = choices.filter((c) => c.chosen_by === "context" && c.chosen !== null);
+  const unsure = choices.filter((c) => !picked.includes(c));
+  const reasons = [...new Set(unsure.map((c) => c.reason).filter(Boolean))];
 
   return (
     <article className="item" aria-labelledby={headingId}>
@@ -31,8 +40,62 @@ export function FormulaItem({ formula, lecture, pageNumber }: FormulaItemProps) 
           주세요.
         </p>
       )}
+      {picked.map((c, i) => (
+        <p className="picked" key={i}>
+          {/* 기호(≡ ∘ 등)는 스크린리더가 소리 내지 않을 수 있어서 기본 읽기를 말로 같이 적는다 */}
+          <strong>맥락으로 고름:</strong> 기호 <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”)은(는)
+          뜻이 여러 가지라서, 이 쪽의 글을 보고 AI가 “{c.candidates[c.chosen ?? 0]?.meaning}” 뜻으로
+          골랐습니다. 근거로 삼은 구절: “{c.evidence}”. AI의 판단은 틀릴 수 있습니다.
+        </p>
+      ))}
+      {unsure.length > 0 && (
+        <div className="warn">
+          <p>
+            <strong>확인 필요:</strong> 뜻이 여러 가지인 기호{" "}
+            {unsure.map((c, i) => (
+              <span key={i}>
+                {i > 0 && ", "}
+                <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”)
+              </span>
+            ))}
+            이(가) 있는데, 뜻을 고르지 못해 기본 읽기로 읽었습니다. 다른 뜻으로 읽은 문장은 아래
+            “다른 읽기 후보”에 있습니다.
+          </p>
+          {reasons.length > 0 && (
+            <ul>
+              {reasons.map((why) => (
+                <li key={why}>{why}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <p className="say">{formula.reading}</p>
       <SpeakButton text={formula.reading} />
+      {choices.length > 0 && (
+        <details>
+          <summary>
+            수식 {formula.no} 다른 읽기 후보 ({choices.length}곳)
+          </summary>
+          {choices.map((c, i) => (
+            <div key={i}>
+              <p>
+                기호 <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”)의 뜻 후보{" "}
+                {c.candidates.length}개.
+                {c.chosen === null && " 고르지 못해 이 자리는 기본 읽기로 읽었습니다."}
+              </p>
+              <ul>
+                {c.candidates.map((cand, j) => (
+                  <li key={j}>
+                    {cand.meaning}: {cand.reading}
+                    {j === c.chosen && " (맥락으로 고른 읽기)"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
+      )}
       {formula.mathml && (
         <details>
           <summary>수식 {formula.no} 구조로 탐색하기 (MathML)</summary>

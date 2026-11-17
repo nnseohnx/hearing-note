@@ -75,14 +75,35 @@ class FilterCount(BaseModel):
     pages: list[int] = []
 
 
+class FormulaCandidate(BaseModel):
+    """뜻이 갈리는 자리의 후보 하나. 문장은 규칙 사전이 만든다(AI가 쓰지 않는다)."""
+    meaning: Text = ""         # 뜻 이름 (예: "원소 개수")
+    part: Text = ""            # 그 자리의 읽기 (예: "A 의 원소 개수")
+    reading: Text = ""         # 이 후보로 읽은 수식 전체 (예: "A 의 원소 개수 이퀄 3")
+
+
+class FormulaChoice(BaseModel):
+    """수식에서 뜻이 갈리는 자리 하나와, 무엇을 누가 골랐는지."""
+    symbol: Text = ""          # 뜻이 갈리는 기호 (예: "|A|", "≡")
+    neutral: Text = ""         # 그 자리의 기본(중립) 읽기 (예: "절댓값 A")
+    candidates: list[FormulaCandidate] = []
+    chosen: int | None = None  # 고른 후보의 순서(0부터). 고르지 못했으면 null → reading 은 기본 읽기
+    chosen_by: Literal["context", "neutral"] = "neutral"   # context=쪽 글을 보고 AI가 고름, neutral=고르지 못함
+    evidence: Text = ""        # 고른 근거로 쪽 글에서 그대로 옮긴 구절 (쪽 글에 있는지 코드가 확인한 것만)
+    reason: Text = ""          # 고르지 못한 이유 → 화면에 "확인 필요"와 함께
+
+
 class FormulaItem(BaseModel):
     no: int
     source: Text = ""
     latex: Text = ""
-    reading: Text = ""
-    mathml: str = ""
+    reading: Text = ""         # 최종 읽기 (맥락으로 고른 후보가 있으면 반영된 것)
+    mathml: str = ""           # 구조만 담는다. alttext 는 최종 읽기
     unknown: list[Text] = []
     ok: bool = True
+    choices: list[FormulaChoice] = []   # 뜻이 갈리는 자리 (없으면 빈 목록)
+    # rule=뜻이 갈리는 자리가 없어 규칙만으로 읽음, context=모든 자리를 맥락으로 고름, neutral=고르지 못한 자리가 있음(확인 필요)
+    chosen_by: Literal["rule", "context", "neutral"] = "rule"
 
 
 class PageItem(BaseModel):
