@@ -13,6 +13,7 @@ r"""PDF에서 페이지별 글, 표, 그림(그래프), 수식을 뽑아낸다.
   - 글자를 두른 테두리·바탕 상자(글상자, 인용 상자)                   → _is_text_box()
   - 그림자처럼 다른 그림과 많이 겹치는 조각은 한 그림으로 합친다.     → _overlaps()
 도형 그래프 옆의 범례(작은 색 칸 + 글자)는 그래프 영역에 합친다. (색 칸이 작아서 따로 버려지면 항목 이름이 빠진다) → _with_legends()
+  꺾은선그래프의 짧은 선 범례, 글자가 색 칸 왼쪽에 있는 범례('전공 ■')도 본다.
   범례 색이 그 그래프에 쓰였고, 그 그래프가 확실히 가장 가까울 때만. 붙어 있는 다른 그래프끼리는 합치지 않는다.
 이미지 그림은 잘라 낸 원본 이미지의 지문(source_digest)을 함께 넘긴다. 같은 사진 위에 화살표·강조 상자를 더해
   잘라 낸 그림이 달라져도 같은 원본임을 알 수 있게. (pipeline.py 가 앞 설명을 함께 주고 달라진 점을 묻는다)
@@ -75,6 +76,7 @@ BAR_MAX_HEIGHT = 2.5   # 분수선으로 볼 가로 도형의 최대 두께 (pt)
 REL_CHARS = "=≠≈≤≥<>"  # 다시 묶은 분수 식에 있어야 하는 관계 기호
 CUT_START = "+-−×÷·/=≠≈≤≥<>:,;.)]}^_′"   # 이 글자로 시작하면 앞이 잘린 식
 LEGEND_SWATCH = 24     # 범례 색 칸으로 볼 작은 도형의 최대 가로·세로 (pt)
+LEGEND_LINE = 40       # 꺾은선그래프 범례로 볼 짧은 가로선의 최대 길이 (pt)
 LEGEND_GAP = 80        # 그래프와 범례 사이에 둘 수 있는 거리 (pt)
 LEGEND_ITEM_GAP = 60   # 한 범례 안에서 칸(색 칸 + 글자) 사이에 둘 수 있는 틈 (pt)
 LEGEND_MAX_SWATCHES = 200   # 작은 색 도형이 이보다 많으면(점 그림·열지도) 범례를 찾지 않는다 (오래 걸리지 않게)
@@ -730,8 +732,8 @@ def _nearest(lines: list[float], v: float) -> int:
 
 
 class _LegendItem(NamedTuple):
-    swatch: pymupdf.Rect   # 색 칸
-    area: pymupdf.Rect     # 색 칸 + 오른쪽 글자
+    swatch: pymupdf.Rect   # 색 칸 (꺾은선 범례는 짧은 선)
+    area: pymupdf.Rect     # 색 칸 + 그 옆 글자
     color: tuple
 
 
@@ -739,34 +741,74 @@ def _color(c) -> tuple | None:
     return tuple(round(v, 2) for v in c) if c else None
 
 
-def _legend_items(drawings, words, skip) -> list[_LegendItem]:
-    """범례 칸 후보: 작은 색 칸(LEGEND_SWATCH 이하) 바로 오른쪽에 같은 높이의 글자가 붙어 있는 것.
-    그래프·표·이미지(skip) 안의 작은 도형(막대 조각, 점)은 보지 않는다.
-    글자는 띄어 쓴 낱말을 이어 붙이되, 같은 줄의 다음 색 칸 앞에서 끊는다. (가로로 늘어놓은 범례)"""
+def _swatches(drawings, skip) -> list[tuple[pymupdf.Rect, tuple]]:
+    """범례 색 칸 후보 → [(영역, 색)]
+      - 막대·원그래프 범례: 칠한 작은 도형 (LEGEND_SWATCH 이하)
+      - 꺾은선그래프 범례: 선만 그은 짧은 가로선 (LEGEND_LINE 이하). 선 색을 칸 색으로 본다.
+        선 가운데에 같은 색 점을 찍은 것은 선과 점을 한 칸으로 합친다.
+    그래프·표·이미지(skip) 안의 작은 도형(막대 조각, 점)은 보지 않는다."""
     boxes = []
     for d in drawings:
         r = pymupdf.Rect(d["rect"])
-        if (d.get("fill") is None or not 3 <= r.width <= LEGEND_SWATCH or not 3 <= r.height <= LEGEND_SWATCH
-                or any(r.intersects(s) for s in skip)):
+        if d.get("fill") is not None and 3 <= r.width <= LEGEND_SWATCH and 3 <= r.height <= LEGEND_SWATCH:
+            color = _color(d["fill"])
+        elif (d.get("fill") is None and d.get("color") and d["items"] and all(it[0] == "l" for it in d["items"])
+              and 8 <= r.width <= LEGEND_LINE and r.height <= 4):
+            cy, half = (r.y0 + r.y1) / 2, max((d.get("width") or 1) / 2, 1)   # 가로선은 높이가 0이라 선 두께만큼 준다
+            r = pymupdf.Rect(r.x0, cy - half, r.x1, cy + half)
+            color = _color(d["color"])
+        else:
             continue
-        boxes.append((r, _color(d["fill"])))
+        if not any(r.intersects(s) for s in skip):
+            boxes.append([r, color])
+    joined = []
+    for r, color in boxes:   # 같은 색으로 겹친 것(선 + 가운데 점)은 한 칸
+        same = next((j for j in joined if j[1] == color and (j[0] + (-1, -1, 1, 1)).intersects(r)), None)
+        if same:
+            same[0] = same[0] | r
+        else:
+            joined.append([r, color])
+    return [(r, c) for r, c in joined]
+
+
+def _label(r, words, row, side: int) -> tuple[pymupdf.Rect, float] | None:
+    """색 칸 r 의 한쪽(side 1=오른쪽, -1=왼쪽)에 붙은 같은 높이의 글자. → (색 칸 + 글자 영역, 첫 글자까지의 틈)
+    띄어 쓴 낱말을 이어 붙이되, 같은 줄(row)의 다른 색 칸을 넘지 않는다. (가로로 늘어놓은 범례)"""
+    cy = (r.y0 + r.y1) / 2
+    tol = max(r.height / 2, 4) + 3
+    if side > 0:
+        stop = min((b.x0 for b in row if b.x0 > r.x1), default=float("inf"))
+        line = sorted((w for w in words if abs((w[1] + w[3]) / 2 - cy) <= tol and r.x1 - 1 <= w[0] < stop),
+                      key=lambda w: w[0])
+    else:
+        stop = max((b.x1 for b in row if b.x1 < r.x0), default=float("-inf"))
+        line = sorted((w for w in words if abs((w[1] + w[3]) / 2 - cy) <= tol and stop < w[2] <= r.x0 + 1),
+                      key=lambda w: -w[2])
+    area, edge, first = pymupdf.Rect(r), (r.x1 if side > 0 else r.x0), None
+    for w in line:
+        gap = w[0] - edge if side > 0 else edge - w[2]
+        if gap > max(r.height, w[3] - w[1]):
+            break
+        first = gap if first is None else first
+        area |= pymupdf.Rect(w[:4])
+        edge = w[2] if side > 0 else w[0]
+    return None if first is None else (area, first)
+
+
+def _legend_items(drawings, words, skip) -> list[_LegendItem]:
+    """범례 칸 후보: 작은 색 칸(또는 짧은 선) 바로 옆에 같은 높이의 글자가 붙어 있는 것.
+    글자는 오른쪽('■ 전공')이 보통이지만 왼쪽('전공 ■')일 수도 있다. 양쪽에 다 있으면 더 붙어 있는 쪽을 쓴다.
+    ('전공 ■ 취업 ■' 에서 첫 칸이 다음 항목 글자 '취업'을 가져가지 않게: 자기 글자가 더 가깝다)"""
+    boxes = _swatches(drawings, skip)
     if len(boxes) > LEGEND_MAX_SWATCHES:
         return []
     out = []
     for r, color in boxes:
         cy = (r.y0 + r.y1) / 2
-        stop = min((b.x0 for b, _ in boxes if b.x0 > r.x1 and abs((b.y0 + b.y1) / 2 - cy) <= r.height / 2),
-                   default=float("inf"))
-        line = sorted((w for w in words if r.y0 - 3 <= (w[1] + w[3]) / 2 <= r.y1 + 3 and w[0] >= r.x1 - 1),
-                      key=lambda w: w[0])
-        area, prev = pymupdf.Rect(r), r.x1
-        for w in line:
-            if w[0] >= stop or w[0] - prev > max(r.height, w[3] - w[1]):
-                break
-            area |= pymupdf.Rect(w[:4])
-            prev = w[2]
-        if area != r:
-            out.append(_LegendItem(r, area, color))
+        row = [b for b, _ in boxes if b is not r and abs((b.y0 + b.y1) / 2 - cy) <= max(r.height / 2, 4)]
+        sides = [s for s in (_label(r, words, row, 1), _label(r, words, row, -1)) if s]
+        if sides:
+            out.append(_LegendItem(r, min(sides, key=lambda s: s[1])[0], color))
     return out
 
 
