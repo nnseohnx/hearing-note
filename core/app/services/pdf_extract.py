@@ -79,7 +79,7 @@ LEGEND_SWATCH = 24     # 범례 색 칸으로 볼 작은 도형의 최대 가로
 LEGEND_LINE = 40       # 꺾은선그래프 범례로 볼 짧은 가로선의 최대 길이 (pt)
 LEGEND_GAP = 80        # 그래프와 범례 사이에 둘 수 있는 거리 (pt)
 LEGEND_ITEM_GAP = 60   # 한 범례 안에서 칸(색 칸 + 글자) 사이에 둘 수 있는 틈 (pt)
-LEGEND_MAX_SWATCHES = 200   # 작은 색 도형이 이보다 많으면(점 그림·열지도) 범례를 찾지 않는다 (오래 걸리지 않게)
+LEGEND_MAX_SWATCHES = 200   # 작은 색 도형(또는 짧은 선)이 이보다 많으면(점 그림·외곽선 글자) 그 종류로는 범례를 찾지 않는다 (오래 걸리지 않게)
 
 CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s*\d+", re.I)
 FIGURE_CAPTION_RE = re.compile(r"^\s*(그림|Figure|Fig\.|차트|그래프)\s*\d+", re.I)
@@ -741,34 +741,46 @@ def _color(c) -> tuple | None:
     return tuple(round(v, 2) for v in c) if c else None
 
 
-def _swatches(drawings, skip) -> list[tuple[pymupdf.Rect, tuple]]:
+def _under_words(r, words) -> bool:
+    """가로선 r 이 글자 밑줄·취소선인지: 선 높이가 낱말 안이나 바로 아래(3pt)이고, 그 낱말들이 선 길이의 절반 넘게 덮는다."""
+    cy = (r.y0 + r.y1) / 2
+    covered = sum(max(0.0, min(r.x1, w[2]) - max(r.x0, w[0])) for w in words if w[1] <= cy <= w[3] + 3)
+    return covered > 0.5 * r.width
+
+
+def _swatches(drawings, words, skip) -> list[tuple[pymupdf.Rect, tuple]]:
     """범례 색 칸 후보 → [(영역, 색)]
       - 막대·원그래프 범례: 칠한 작은 도형 (LEGEND_SWATCH 이하)
       - 꺾은선그래프 범례: 선만 그은 짧은 가로선 (LEGEND_LINE 이하). 선 색을 칸 색으로 본다.
-        선 가운데에 같은 색 점을 찍은 것은 선과 점을 한 칸으로 합친다.
-    그래프·표·이미지(skip) 안의 작은 도형(막대 조각, 점)은 보지 않는다."""
-    boxes = []
+        본문 글자의 밑줄·취소선은 빼고(색 밑줄 친 낱말이 범례가 되어 본문이 그림에 들어오지 않게),
+        선 위에 찍은 점(같은 색이든 속이 흰 점이든)은 선에 붙여 한 칸으로 본다.
+    그래프·표·이미지(skip) 안의 작은 도형(막대 조각, 점)은 보지 않는다.
+    칠한 도형이나 선이 LEGEND_MAX_SWATCHES 개보다 많으면(점 그림·외곽선 글자) 그 종류는 범례로 보지 않는다. (오래 걸리지 않게)"""
+    fills, lines = [], []
     for d in drawings:
         r = pymupdf.Rect(d["rect"])
         if d.get("fill") is not None and 3 <= r.width <= LEGEND_SWATCH and 3 <= r.height <= LEGEND_SWATCH:
-            color = _color(d["fill"])
+            if not any(r.intersects(s) for s in skip):
+                fills.append((r, _color(d["fill"])))
         elif (d.get("fill") is None and d.get("color") and d["items"] and all(it[0] == "l" for it in d["items"])
               and 8 <= r.width <= LEGEND_LINE and r.height <= 4):
             cy, half = (r.y0 + r.y1) / 2, max((d.get("width") or 1) / 2, 1)   # 가로선은 높이가 0이라 선 두께만큼 준다
             r = pymupdf.Rect(r.x0, cy - half, r.x1, cy + half)
-            color = _color(d["color"])
-        else:
-            continue
-        if not any(r.intersects(s) for s in skip):
-            boxes.append([r, color])
-    joined = []
-    for r, color in boxes:   # 같은 색으로 겹친 것(선 + 가운데 점)은 한 칸
-        same = next((j for j in joined if j[1] == color and (j[0] + (-1, -1, 1, 1)).intersects(r)), None)
-        if same:
-            same[0] = same[0] | r
-        else:
-            joined.append([r, color])
-    return [(r, c) for r, c in joined]
+            if not any(r.intersects(s) for s in skip):
+                lines.append((r, _color(d["color"])))
+    if len(fills) > LEGEND_MAX_SWATCHES:
+        fills = []
+    if len(lines) > LEGEND_MAX_SWATCHES:
+        lines = []
+    lines = [(r, c) for r, c in lines if not _under_words(r, words)]
+    used, out = set(), []
+    for r, color in lines:
+        for i, (f, _) in enumerate(fills):   # 선 위의 점: 선과 겹치고 선 길이 안에 든다
+            if i not in used and f.intersects(r) and r.x0 - 2 <= f.x0 and f.x1 <= r.x1 + 2:
+                r = r | f
+                used.add(i)
+        out.append((r, color))
+    return [f for i, f in enumerate(fills) if i not in used] + out
 
 
 def _label(r, words, row, side: int) -> tuple[pymupdf.Rect, float] | None:
@@ -799,9 +811,7 @@ def _legend_items(drawings, words, skip) -> list[_LegendItem]:
     """범례 칸 후보: 작은 색 칸(또는 짧은 선) 바로 옆에 같은 높이의 글자가 붙어 있는 것.
     글자는 오른쪽('■ 전공')이 보통이지만 왼쪽('전공 ■')일 수도 있다. 양쪽에 다 있으면 더 붙어 있는 쪽을 쓴다.
     ('전공 ■ 취업 ■' 에서 첫 칸이 다음 항목 글자 '취업'을 가져가지 않게: 자기 글자가 더 가깝다)"""
-    boxes = _swatches(drawings, skip)
-    if len(boxes) > LEGEND_MAX_SWATCHES:
-        return []
+    boxes = _swatches(drawings, words, skip)
     out = []
     for r, color in boxes:
         cy = (r.y0 + r.y1) / 2

@@ -956,8 +956,8 @@ def test_line_chart_legend_is_part_of_the_figure(tmp_path, marker):
     assert "출생률" in joined and "사망률" in joined
 
 
-def test_same_color_underlines_next_to_line_chart_are_not_a_legend(tmp_path):
-    """꺾은선그래프 옆 본문의 같은 색 밑줄은 범례가 아니다."""
+def test_same_color_short_lines_next_to_line_chart_are_not_a_legend(tmp_path):
+    """꺾은선그래프 옆의 같은 색 짧은 선 + 글자 목록은 범례가 아니다. (칸마다 색이 달라야 범례)"""
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     _two_line_chart(page)
@@ -1002,3 +1002,86 @@ def test_across_legend_with_labels_on_the_left_keeps_each_label(tmp_path):
     assert len(figs) == 1
     joined = " ".join(figs[0].inner_text)
     assert all(label in joined for label in ("전공", "취업", "흥미", "기타"))
+
+
+def _underlined(page, x, y, parts, size=11):
+    """본문 한 줄. parts = [(낱말, 밑줄 색 또는 None)]. 밑줄은 글자 바닥선 1.5pt 아래 0.8pt 선."""
+    font = pymupdf.Font(KOREAN)
+    for word, color in parts:
+        width = font.text_length(word, size)
+        page.insert_text((x, y), word, fontsize=size, fontname=KOREAN)
+        if color:
+            page.draw_line((x, y + 1.5), (x + width, y + 1.5), color=color, width=0.8)
+        page.insert_text((x + width, y), " ", fontsize=size, fontname="helv")   # 낱말을 가르는 빈칸 글자
+        x += width + 3
+
+
+@pytest.mark.parametrize("layout", ["옆 세로", "아래 한 줄"])
+def test_colored_underlines_in_body_text_are_not_a_line_legend(tmp_path, layout):
+    """본문에서 계열 색으로 밑줄 친 낱말('출생률', '사망률')은 꺾은선 범례가 아니다. 본문 문장이 그림에 들어오면 안 된다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)   # 140~560, 140~420
+    blue, orange = PIE_COLORS[:2]
+    if layout == "옆 세로":
+        _underlined(page, 600, 250, [("출생률", blue), ("은", None), ("감소", None)])
+        _underlined(page, 600, 270, [("사망률", orange), ("은", None), ("감소", None)])
+    else:
+        _underlined(page, 150, 442, [("출생률", blue), ("은", None), ("감소", None),
+                                     ("사망률", orange), ("은", None), ("감소", None)])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "감소" not in " ".join(figs[0].inner_text)
+    assert figs[0].bbox[2] < 590 and figs[0].bbox[3] < 432
+
+
+def test_line_legend_with_hollow_marker_is_merged(tmp_path):
+    """가운데 점이 속이 흰 동그라미인 꺾은선 범례(엑셀·matplotlib에서 흔함)도 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    for k, (label, color) in enumerate(zip(["출생률", "사망률"], PIE_COLORS[:2])):
+        cy = 240 + k * 28
+        page.draw_line((600, cy), (624, cy), color=color, width=2.5)
+        page.draw_circle((612, cy), 3.5, color=color, fill=(1, 1, 1), width=1.5)
+        page.insert_text((632, cy + 5), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "사망률" in " ".join(figs[0].inner_text)
+
+
+def test_touching_line_charts_keep_their_own_line_legend(tmp_path):
+    """붙어 있는 꺾은선그래프 둘은 선 범례를 합쳐도 한 그림이 되지 않고, 범례는 제 그래프로 간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page, 40, 200, 460, 480, colors=PIE_COLORS[:2])
+    _two_line_chart(page, 464, 200, 884, 480, colors=PIE_COLORS[2:])
+    for x, labels, colors in ((80, ["출생률", "사망률"], PIE_COLORS[:2]), (504, ["이입", "이출"], PIE_COLORS[2:])):
+        for k, (label, color) in enumerate(zip(labels, colors)):
+            lx = x + k * 120
+            page.draw_line((lx, 170), (lx + 24, 170), color=color, width=2.5)
+            page.insert_text((lx + 32, 175), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    a, b = (" ".join(f.inner_text) for f in figs)
+    assert "출생률" in a and "사망률" in a and "이입" not in a
+    assert "이입" in b and "이출" in b and "출생률" not in b
+
+
+def test_many_small_shapes_next_to_chart_keep_legend_search_quick(tmp_path):
+    """그래프 옆에 작은 도형이 수천 개(외곽선 글자, 점무늬 배경) 있어도 범례 찾기는 금방 끝난다.
+    (이런 쪽은 PyMuPDF의 표 찾기·도형 묶기 자체가 수십 초 걸려서, extract() 전체가 아니라 범례 찾기만 잔다)"""
+    import time
+    from app.services.pdf_extract import _with_legends
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _two_line_chart(page)
+    shape = page.new_shape()   # 도형 하나씩 draw_rect 하면 느려서 한꺼번에 그린다 (그래도 도형은 3000개)
+    for i in range(3000):
+        x, y = 580 + (i % 60) * 6, 20 + (i // 60) * 10
+        shape.draw_rect(pymupdf.Rect(x, y, x + 4, y + 4))
+        shape.finish(color=None, fill=(0.5, 0.5, 0.5))
+    shape.commit()
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    drawings = page.get_drawings()
+    start = time.perf_counter()
+    _with_legends(page, [pymupdf.Rect(140, 140, 560, 420)], [], drawings)
+    assert time.perf_counter() - start < 1
