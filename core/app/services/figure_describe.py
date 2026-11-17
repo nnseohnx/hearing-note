@@ -40,7 +40,9 @@ SYSTEM = """당신은 시각장애 대학생을 위해 강의자료 속 그림�
    학생은 앞 설명을 이미 들었습니다. changes 에 앞 그림과 달라진 점을 1~2문장으로 먼저 쓰세요.
    - 달라진 점은 이 그림에서 실제로 보이는 것만 쓰세요. 앞 설명에 있는 숫자라도 이 그림에서 보이지 않으면 쓰지 마세요.
    - 달라진 점이 보이지 않으면 "앞 그림과 달라진 점을 찾지 못했습니다."라고 쓰세요.
-   - summary 와 detail 은 앞 설명을 되풀이하지 말고, 달라진 부분과 그것이 강조하는 점을 중심으로 짧게 쓰세요."""
+   - 쪽 번호나 그림 번호는 쓰지 마세요. (화면이 따로 알려 줍니다)
+   - summary 와 detail 은 앞 설명을 되풀이하지 말고, 달라진 부분과 그것이 강조하는 점을 중심으로 짧게 쓰세요.
+     다만 새로 더해진 내용이 많으면(같은 배경 위에 다른 도식을 그린 것 등) 처음 보는 그림처럼 자세히 설명하세요."""
 
 PROMPT = """[강의 제목] {lecture}
 [그림 캡션] {caption}
@@ -52,7 +54,8 @@ PROMPT = """[강의 제목] {lecture}
 위 그림을 규칙에 따라 설명하세요."""
 
 # 같은 원본 이미지에서 잘라 낸 앞 그림이 있을 때 PROMPT 앞에 붙인다 (규칙 9)
-PREVIOUS = """[앞 그림 설명] {page}쪽 그림 {no}
+# 쪽·그림 번호는 넣지 않는다: AI가 따라 쓰면 그 숫자가 이 쪽 원본에 없어 '확인 필요'로 잘못 걸린다
+PREVIOUS = """[앞 그림 설명]
 요약: {summary}
 자세히: {detail}
 
@@ -79,10 +82,10 @@ FIGURE_SCHEMA = {
 }
 # 앞 그림 설명을 함께 줄 때의 모양: seen 다음에 changes(앞 그림과 달라진 점)를 먼저 적게 한다.
 # 처음 나온 그림은 FIGURE_SCHEMA 그대로 묻는다. (답 모양과 요금이 지금과 같게)
-_props = list(FIGURE_SCHEMA["properties"].items())
 FIGURE_SCHEMA_WITH_CHANGES = {
     **FIGURE_SCHEMA,
-    "properties": dict(_props[:1] + [("changes", _TEXT)] + _props[1:]),
+    "properties": {"seen": FIGURE_SCHEMA["properties"]["seen"], "changes": _TEXT,
+                   **{k: v for k, v in FIGURE_SCHEMA["properties"].items() if k != "seen"}},
     "required": ["seen", "changes"] + FIGURE_SCHEMA["required"][1:],
 }
 
@@ -169,7 +172,7 @@ def fallback(inner_text: list[str], caption: str) -> dict:
 
 
 def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str, previous: dict | None = None) -> dict:
-    """previous: 같은 원본 이미지에서 잘라 낸 앞 그림 {"page", "no", "summary", "detail"}.
+    """previous: 같은 원본 이미지에서 잘라 낸 앞 그림의 설명 {"summary", "detail"}.
     있으면 앞 설명을 함께 주고 달라진 점(changes)을 먼저 적게 한다. (규칙 9) AI 없이 만드는 기본 안내에는 쓰지 않는다."""
     if _provider() is None:
         return fallback(inner_text, caption)

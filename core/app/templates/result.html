@@ -105,7 +105,7 @@
     {% endif %}
     {% if f.note %}<p class="note">{{ f.note }}</p>{% endif %}
     <button type="button" class="speak" hidden data-target="f{{ f.no }}-say">이 설명 소리로 듣기</button>
-    <div id="f{{ f.no }}-say" hidden>{{ f.summary }}. {% if f.changes %}달라진 점: {{ f.changes }} {% endif %}{{ f.detail }}</div>
+    <div id="f{{ f.no }}-say" hidden>{{ f.summary }}. {% if f.based_on and f.changes %}달라진 점: {{ f.changes }} {% endif %}{{ f.detail }}</div>
     <details class="detail-box">
       <summary>그림 {{ f.no }} 상세 설명 보기</summary>
       <p class="say">{{ f.detail }}</p>

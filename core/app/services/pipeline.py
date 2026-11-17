@@ -41,7 +41,7 @@ def _png_url(png: bytes) -> str:
 
 def _ask_figure(f, pages, i, lecture, previous: dict | None = None) -> dict:
     """AI(또는 기본 안내)의 설명 그대로. 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
-    previous: 같은 원본 이미지에서 잘라 낸 처음 그림 {"page", "no", "summary", "detail"}"""
+    previous: 같은 원본 이미지에서 잘라 낸 처음 그림의 설명 {"summary", "detail"}"""
     d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption, previous)
     # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
     d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
@@ -92,7 +92,7 @@ def run(pdf_path: str, lecture: str) -> dict:
             origin = origins.get(f.source_digest) if f.source_digest else None
             if origin is not None and origin["key"] == key:
                 origin = None   # 처음 그림과 똑같은 그림: same_as 로 알린다
-            previous = {k: origin[k] for k in ("page", "no", "summary", "detail")} if origin else None
+            previous = {k: origin[k] for k in ("summary", "detail")} if origin else None
             raw = entry["raw"] if entry else _ask_figure(f, pages, i, lecture, previous)
             failed = raw.get("failed_reason")
             d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p)

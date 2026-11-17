@@ -774,7 +774,9 @@ def _legend_groups(items: list[_LegendItem]) -> list[list[_LegendItem]]:
     """한 범례에 드는 칸끼리 묶는다: 색 칸이 세로로 한 줄(왼쪽 끝이 같음)이거나 가로로 한 줄(높이가 같음)이고 가깝다."""
     def same_legend(a, b):
         size = max(a.swatch.height, b.swatch.height)
-        column = abs(a.swatch.x0 - b.swatch.x0) <= 2 and _gap(a.area, b.area) <= 1.5 * size
+        # 세로 범례는 칸 사이가 글자 높이만큼 벌어지기도 한다 (색 칸이 글자보다 작은 성긴 범례)
+        line = max(size, a.area.height, b.area.height)
+        column = abs(a.swatch.x0 - b.swatch.x0) <= 2 and _gap(a.area, b.area) <= 1.5 * line
         row = (abs((a.swatch.y0 + a.swatch.y1) / 2 - (b.swatch.y0 + b.swatch.y1) / 2) <= 2
                and _gap(a.area, b.area) <= LEGEND_ITEM_GAP)
         return column or row
@@ -807,22 +809,27 @@ def _with_legends(page, charts: list[pymupdf.Rect], others: list[pymupdf.Rect], 
 
     범례 색 칸은 작아서 그래프 묶음과 따로 잡히고 MIN_SIZE 에 걸려 버려진다. 그러면 잘라 낸 그림과 그림 속 글자에
     항목 이름이 빠져서 어느 조각이 무엇인지 알 수 없다. (경제학원론_01 2쪽, 통계학_01 2쪽의 원그래프)
-    서로 다른 그래프의 것을 합치지 않도록 아래를 모두 만족할 때만 합친다.
-      - 칸마다 주인 그래프를 정한다: 칸의 색이 그 그래프 안에 쓰였고, LEGEND_GAP 안에 있으며,
-        색이 맞는 다른 그래프보다 확실히(절반 이하 거리) 가깝다.
+    서로 다른 그래프의 것이나 본문 글을 합치지 않도록 아래를 모두 만족할 때만 합친다.
+      - 칸마다 주인 그래프를 정한다: 칸의 색이 그 그래프 안에 쓰였고, 색이 맞는 다른 그래프보다 확실히(절반 이하 거리) 가깝다.
         한 범례에 주인을 정하지 못한 칸이 하나라도 있으면 그 범례는 합치지 않는다. (어느 그래프 것인지 분명하지 않음)
         (붙어 있는 두 그래프의 범례가 한 줄로 이어져 보여도, 색이 다르면 칸마다 제 그래프로 간다)
       - 한 그래프로 가는 칸이 2개 이상이고 칸마다 색이 다르다 (같은 색 네모 글머리표 목록은 범례가 아니다)
+      - 그 칸들 중 가장 가까운 것이 그래프에서 LEGEND_GAP 안에 있다 (넓은 가로 범례는 끝 칸이 더 멀 수 있다)
       - 합친 영역이 다른 그래프·표·이미지 그림을 새로 덮지 않는다 (붙어 있는 그래프끼리 한 그림이 되지 않게)
+      - 합친 영역에 범례도 그래프도 아닌 글자(본문 문장)가 새로 들어오지 않는다
+        (들어오면 잘라 낸 그림에서 문장이 잘리고, 그 문장이 '그림 속 글자'로 AI에게 가며 숫자 대조의 근거도 된다)
     """
-    items = _legend_items(drawings, page.get_text("words"), charts + others)
+    words = page.get_text("words")
+    items = _legend_items(drawings, words, charts + others)
     out = list(charts)
+    if not items:
+        return out
     colors = [_chart_colors(drawings, c) for c in charts]
+    centers = [pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in words]
     for group in _legend_groups(items):
         owner = []
         for it in group:
-            near = sorted((_gap(it.area, c), k) for k, c in enumerate(charts)
-                          if it.color in colors[k] and _gap(it.area, c) <= LEGEND_GAP)
+            near = sorted((_gap(it.area, c), k) for k, c in enumerate(charts) if it.color in colors[k])
             owner.append(None if not near or (len(near) > 1 and near[1][0] <= 2 * near[0][0] + 1) else near[0][1])
         if None in owner:
             continue
@@ -830,12 +837,17 @@ def _with_legends(page, charts: list[pymupdf.Rect], others: list[pymupdf.Rect], 
             mine = [it for it, o in zip(group, owner) if o == k]
             if len(mine) < 2 or len({it.color for it in mine}) < len(mine):
                 continue
+            if min(_gap(it.area, charts[k]) for it in mine) > LEGEND_GAP:
+                continue   # 그래프에서 멀다
             merged = pymupdf.Rect(out[k])
             for it in mine:
                 merged |= it.area
             if any(merged.intersects(o) and not out[k].intersects(o)
                    for o in [o for j, o in enumerate(out) if j != k] + others):
                 continue   # 합치면 다른 그림·표를 새로 덮게 된다
+            if any(merged.contains(c) and not out[k].contains(c) and not any(it.area.contains(c) for it in mine)
+                   for c in centers):
+                continue   # 합치면 본문 글이 그림 안으로 들어온다
             out[k] = merged
     return out
 

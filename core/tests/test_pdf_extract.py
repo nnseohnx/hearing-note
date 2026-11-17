@@ -884,3 +884,39 @@ def test_figure_remembers_its_source_image(tmp_path):
     assert first.png != marked.png
     vector = [f for f in pages[2].figures if f.kind == "vector"]
     assert vector and vector[0].source_digest == ""
+
+
+def test_legend_is_not_merged_when_it_would_pull_in_body_text(tmp_path):
+    """범례를 합치면 본문 문장이 그림 안으로 들어오는 경우는 합치지 않는다.
+    (문장이 잘라 낸 그림에서 잘리고, '그림 속 글자'로 AI에게 가고, 숫자 대조의 근거가 되므로)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(250, 290), r=150)
+    page.insert_text((420, 160), "본문 문장 2024년 조사", fontsize=14, fontname=KOREAN)
+    _legend(page, 420, 380, ["전공", "취업", "흥미", "기타"], step=22)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "본문" not in " ".join(figs[0].inner_text)
+
+
+def test_sparse_vertical_legend_is_merged(tmp_path):
+    """색 칸이 작고 칸 사이가 글자 높이만큼 벌어진 세로 범례도 한 범례로 보고 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    _legend(page, 530, 200, ["전공 필수", "취업 준비", "흥미", "기타"], size=10, step=36)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and "취업 준비" in " ".join(figs[0].inner_text)
+
+
+def test_wide_legend_below_small_pie_is_merged(tmp_path):
+    """작은 원그래프 아래의 넓은 가로 범례: 끝 칸이 그래프에서 멀어도, 가장 가까운 칸이 가까우면 합친다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(330, 250), r=80)   # 250~410
+    for k, (label, color) in enumerate(zip(["전공", "취업", "흥미", "기타"], PIE_COLORS)):
+        x = 40 + k * 100   # 왼쪽 끝 칸은 그래프에서 150pt 넘게 떨어져 있다
+        page.draw_rect(pymupdf.Rect(x, 350, x + 16, 366), color=None, fill=color)
+        page.insert_text((x + 24, 363), label, fontsize=14, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    assert all(label in " ".join(figs[0].inner_text) for label in ("전공", "취업", "흥미", "기타"))

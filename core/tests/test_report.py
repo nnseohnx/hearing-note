@@ -369,7 +369,9 @@ def test_marked_figure_is_based_on_first_description(tmp_path, monkeypatch):
     first_prompt, first_schema = calls[0]
     assert first_schema is None and "앞 그림" not in first_prompt   # 처음 그림은 지금처럼 묻는다
     prompt, schema = calls[1]
-    assert "1쪽 그림 1" in prompt and "설명 1" in prompt and "자세한 설명 1." in prompt   # 앞 설명을 함께 준다
+    assert "설명 1" in prompt and "자세한 설명 1." in prompt   # 앞 설명을 함께 준다
+    # 쪽·그림 번호는 주지 않는다 (AI가 따라 쓰면 이 쪽 원본에 없는 숫자라 '확인 필요'로 잘못 걸린다)
+    assert "1쪽 그림 1" not in prompt and "그림 1" not in prompt
     assert list(schema["properties"])[:2] == ["seen", "changes"]   # 보이는 것 → 달라진 점 순서로 먼저 적게 한다
     assert "changes" in schema["required"] and schema["additionalProperties"] is False
     assert figs[0]["based_on"] is None and figs[0]["changes"] == ""
@@ -434,3 +436,28 @@ def test_download_html_shows_based_on():
     assert "달라진 점" in after and "빨간 접선 두 개가 더해졌습니다." in after
     assert after.index("달라진 점") < after.index("상세 설명 보기")   # 달라진 점을 먼저
     assert "빨간 접선 두 개가 더해졌습니다." in after.split('id="f2-say"')[1].split("</div>")[0]   # 소리로 듣기에도
+
+
+
+def test_first_decorative_figure_is_not_a_base(tmp_path, monkeypatch):
+    """원본으로 처음 나온 그림이 장식이면 기준으로 삼지 않는다. 다음 그림을 처음처럼 설명하고 그것을 기준으로 한다."""
+    import app.services.figure_describe as fd
+    calls = []
+
+    def answer(png, prompt, schema=None):
+        calls.append((prompt, schema))
+        n = len(calls)
+        d = {"seen": [], "decorative": n == 1, "kind": "사진", "summary": f"설명 {n}", "detail": f"자세히 {n}.",
+             "data": [], "data_source": "none", "evidence": []}
+        if schema is not None:
+            d["changes"] = "강조 상자가 옮겨졌습니다."
+        return json.dumps(d, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)], 4: [(300, 300, 400, 400)]})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert r["n_decorations"] == 1 and len(calls) == 3
+    assert calls[1][1] is None                                   # 장식 그림의 설명을 앞 설명으로 주지 않는다
+    assert calls[2][1] is not None and "자세히 2." in calls[2][0]   # 두 번째(장식 아닌 처음) 그림이 기준
+    assert [f["based_on"] for f in figs] == [None, {"page": 3, "no": 1}]

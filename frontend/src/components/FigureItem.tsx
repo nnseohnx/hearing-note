@@ -78,7 +78,9 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
       )}
       {figure.note && <p className="note">{figure.note}</p>}
       <SpeakButton
-        text={`${figure.summary}. ${figure.changes ? `달라진 점: ${figure.changes} ` : ""}${figure.detail}`}
+        text={`${figure.summary}. ${
+          figure.based_on && figure.changes ? `달라진 점: ${figure.changes} ` : ""
+        }${figure.detail}`}
       />
       {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
       <details className="detail-box">
