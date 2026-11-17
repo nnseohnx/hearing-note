@@ -5,6 +5,8 @@
   2) 차트가 표로 잡히는 문제: 캡션·선 모양·빈칸 비율로 표와 차트를 가른다
   3) 아래첨자: x_{i}, log_{2} n 처럼 _{ } 로 감싼다
 """
+import math
+
 import pymupdf
 import pytest
 from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, extract
@@ -751,3 +753,134 @@ def test_korean_subscript_in_formula_blocks_rebuild(tmp_path):
     tw.write_text(page)
     p = extract(_save(doc, tmp_path))[0]
     assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+# ---------------------------------------------------------------- 4) 그래프 옆 범례, 원본 이미지 지문
+
+PIE_COLORS = [(0.16, 0.42, 0.75), (0.9, 0.49, 0.13), (0.3, 0.65, 0.35), (0.78, 0.25, 0.3)]
+
+
+def _pie(page, center=(330, 290), r=150, shares=(52, 27, 15, 6), colors=PIE_COLORS):
+    """조각마다 색을 칠한 원그래프. 조각 안에 % 글자. (통계학_01 2쪽과 같은 짜임)"""
+    c = pymupdf.Point(center)
+    start = 0.0
+    for share, color in zip(shares, colors):
+        sweep = 360 * share / 100
+        point = c + (r * math.cos(math.radians(start)), r * math.sin(math.radians(start)))
+        page.draw_sector(c, point, sweep, color=None, fill=color)
+        mid = math.radians(start + sweep / 2)
+        page.insert_text((c.x + 0.6 * r * math.cos(mid) - 10, c.y + 0.6 * r * math.sin(mid)), f"{share}%", fontsize=12)
+        start += sweep
+
+
+def _legend(page, x, y, labels, colors=PIE_COLORS, across=False, size=16, step=28):
+    """범례: 작은 색 칸 + 오른쪽 글자. across=True 면 가로로 늘어놓는다."""
+    for k, (label, color) in enumerate(zip(labels, colors)):
+        x0, y0 = (x + k * 110, y) if across else (x, y + k * step)
+        page.draw_rect(pymupdf.Rect(x0, y0, x0 + size, y0 + size), color=None, fill=color)
+        page.insert_text((x0 + size + 8, y0 + size - 3), label, fontsize=14, fontname=KOREAN)
+
+
+def test_pie_chart_legend_is_part_of_the_figure(tmp_path):
+    """원그래프 옆의 작은 범례 칸과 글자는 그래프 영역에 들어간다. (따로 버리면 어느 조각이 무엇인지 알 수 없다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    _legend(page, 530, 234, ["전공 필수 52%", "취업 준비 27%", "흥미 15%", "기타 6%"])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    assert figs[0].bbox[2] >= 640   # 범례 글자 끝까지
+    joined = " ".join(figs[0].inner_text)
+    for label in ("전공", "취업", "흥미", "기타"):
+        assert label in joined
+
+
+def test_bar_chart_legend_above_is_part_of_the_figure(tmp_path):
+    """막대그래프 위에 가로로 늘어놓은 범례도 그래프 영역에 들어간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page, 140, 160, 800, 440)
+    page.draw_rect(pymupdf.Rect(150, 300, 180, 440), color=None, fill=PIE_COLORS[1])   # 두 번째 계열 막대
+    _legend(page, 300, 120, ["2025년", "2026년"], colors=[(0.2, 0.4, 0.75), PIE_COLORS[1]], across=True)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[1] <= 125
+    assert "2025년" in " ".join(figs[0].inner_text) and "2026년" in " ".join(figs[0].inner_text)
+
+
+def _small_bar_chart(page, x0, y0, w, h, colors):
+    """작은 막대그래프: 축 + 색이 다른 막대 두 계열."""
+    page.draw_line((x0, y0 + h), (x0, y0), color=(0, 0, 0))
+    page.draw_line((x0, y0 + h), (x0 + w, y0 + h), color=(0, 0, 0))
+    for i in range(4):
+        for s, color in enumerate(colors):
+            bx = x0 + 10 + i * (w - 20) / 4 + s * 18
+            page.draw_rect(pymupdf.Rect(bx, y0 + h - 20 - 15 * ((i + s) % 4), bx + 16, y0 + h), color=None, fill=color)
+
+
+def test_touching_charts_are_not_merged_and_keep_their_own_legend(tmp_path):
+    """4pt 떨어져 붙어 있는 그래프들(곤충생태학 72쪽처럼)은 범례를 합쳐도 서로 한 그림이 되지 않는다.
+    범례는 색이 맞는 자기 그래프에만 들어간다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    left, right = PIE_COLORS[:2], PIE_COLORS[2:]
+    _small_bar_chart(page, 42, 300, 206, 126, left)
+    _small_bar_chart(page, 252, 300, 206, 126, right)
+    _legend(page, 60, 262, ["사망률", "출생률"], colors=left, across=True)
+    _legend(page, 270, 262, ["이입", "이출"], colors=right, across=True)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    a, b = (" ".join(f.inner_text) for f in figs)
+    assert "사망률" in a and "출생률" in a and "이입" not in a
+    assert "이입" in b and "이출" in b and "사망률" not in b
+    assert figs[0].bbox[2] < figs[1].bbox[0]   # 영역이 서로 겹치지 않는다
+
+
+def test_four_touching_small_graphs_stay_four(tmp_path):
+    """범례 없이 붙어 있는 작은 그래프 4개는 4개 그대로. (곤충생태학 72쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for x in (42, 252, 512, 722):
+        _small_bar_chart(page, x, 345, 206, 126, PIE_COLORS[:2])
+    assert len(extract(_save(doc, tmp_path))[0].figures) == 4
+
+
+def test_legend_between_two_charts_is_not_merged(tmp_path):
+    """같은 색을 쓰는 두 그래프 한가운데에 놓인 범례는 어느 그래프 것인지 알 수 없으므로 합치지 않는다.
+    (잘못 합치면 다른 그래프의 항목 이름으로 설명하게 된다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page, center=(200, 290), r=120)   # 오른쪽 끝 320
+    _pie(page, center=(570, 290), r=120)   # 왼쪽 끝 450. 범례(360~412)에서 두 그래프까지 거리가 비슷하다
+    _legend(page, 360, 240, ["전공", "취업", "흥미", "기타"])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 2
+    assert all("전공" not in " ".join(f.inner_text) for f in figs)
+
+
+def test_same_color_bullet_squares_are_not_a_legend(tmp_path):
+    """그래프 옆의 같은 색 네모 글머리표 목록은 범례가 아니다. (본문 글이 그림 글자로 섞이지 않게)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _pie(page)
+    blue = PIE_COLORS[0]
+    _legend(page, 530, 234, ["표본은 무작위로 뽑았다", "응답률은 높았다", "중복 응답은 뺐다"], colors=[blue, blue, blue])
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[2] < 500
+
+
+def test_figure_remembers_its_source_image(tmp_path):
+    """같은 원본 이미지 위에 표시(강조 상자)를 더한 그림은 잘라 낸 그림은 달라도 원본 지문이 같다.
+    도형으로 그린 그림은 원본 이미지가 없으므로 빈 글자."""
+    photo = _image(400, 280, seed=3)
+    doc = pymupdf.open()
+    for i in range(2):
+        page = doc.new_page(width=960, height=540)
+        page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=photo)
+    doc[1].draw_rect(pymupdf.Rect(300, 200, 420, 300), color=(1, 0, 0), width=3)   # 강조 상자
+    _bar_chart(doc.new_page(width=960, height=540))
+    pages = extract(_save(doc, tmp_path))
+    first, marked = pages[0].figures[0], pages[1].figures[0]
+    assert first.source_digest and first.source_digest == marked.source_digest
+    assert first.png != marked.png
+    vector = [f for f in pages[2].figures if f.kind == "vector"]
+    assert vector and vector[0].source_digest == ""

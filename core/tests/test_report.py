@@ -324,3 +324,113 @@ def test_download_html_review_cases():
     html = export_html.render(ConvertResult.model_validate(base).model_dump(), "AI 없음")
     repeat = html.split('id="f2"')[1]
     assert "<details" in repeat.split("<table")[0].split("상세 설명 보기")[1]   # 같은 그림의 값 표는 접어 둔다 (더 짧게)
+
+
+# ---------------------------------------------------------------- E) 같은 원본 이미지 위에 표시를 더한 그림
+
+def _marked_deck(tmp_path, marks: dict, pages=6) -> str:
+    """모든 표시 쪽에 같은 사진. marks = {쪽 번호(0부터): 강조 상자 목록 또는 None(사진만)}"""
+    photo = _image(400, 280, seed=3)
+    doc = pymupdf.open()
+    for i in range(pages):
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((60, 60), f"{i + 1}쪽 개체군 성장", fontsize=24, fontname=KOREAN)
+        if i in marks:
+            page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=photo)
+            for box in marks[i] or []:
+                page.draw_rect(pymupdf.Rect(box), color=(1, 0, 0), width=3)
+    return _save(doc, tmp_path)
+
+
+def _fake_claude_seeing_changes(monkeypatch, changes="오른쪽 위에 빨간 강조 상자가 더해졌습니다."):
+    """가짜 Claude. 앞 그림 설명을 받은 호출에는 changes 를 채워 답한다. (prompt, schema) 를 남긴다."""
+    import app.services.figure_describe as fd
+    calls = []
+
+    def answer(png, prompt, schema=None):
+        calls.append((prompt, schema))
+        d = {"seen": [], "decorative": False, "kind": "사진", "summary": f"설명 {len(calls)}",
+             "detail": f"자세한 설명 {len(calls)}.", "data": [], "data_source": "none", "evidence": []}
+        if schema is not None and "changes" in schema["properties"]:
+            d["changes"] = changes
+        return json.dumps(d, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    return calls
+
+
+def test_marked_figure_is_based_on_first_description(tmp_path, monkeypatch):
+    """같은 사진에 강조 상자만 더한 그림: 앞 설명을 함께 주고 달라진 점을 먼저 말하게 하며, 처음 그림을 가리킨다."""
+    calls = _fake_claude_seeing_changes(monkeypatch)
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert len(calls) == 2 and [f["no"] for f in figs] == [1, 2]
+    first_prompt, first_schema = calls[0]
+    assert first_schema is None and "앞 그림" not in first_prompt   # 처음 그림은 지금처럼 묻는다
+    prompt, schema = calls[1]
+    assert "1쪽 그림 1" in prompt and "설명 1" in prompt and "자세한 설명 1." in prompt   # 앞 설명을 함께 준다
+    assert list(schema["properties"])[:2] == ["seen", "changes"]   # 보이는 것 → 달라진 점 순서로 먼저 적게 한다
+    assert "changes" in schema["required"] and schema["additionalProperties"] is False
+    assert figs[0]["based_on"] is None and figs[0]["changes"] == ""
+    assert figs[1]["based_on"] == {"page": 1, "no": 1} and figs[1]["same_as"] is None
+    assert figs[1]["changes"] == "오른쪽 위에 빨간 강조 상자가 더해졌습니다."
+    ConvertResult.model_validate(r)
+
+
+def test_marked_figures_all_point_to_the_first_and_repeats_stay_same_as(tmp_path, monkeypatch):
+    """표시를 더한 그림이 여러 번 나와도 모두 처음 그림을 가리킨다. 표시까지 똑같은 그림은 지금처럼 same_as (AI 다시 안 부름)."""
+    calls = _fake_claude_seeing_changes(monkeypatch)
+    box = [(560, 170, 660, 260)]
+    pdf = _marked_deck(tmp_path, {0: None, 1: box, 2: [(300, 300, 400, 400)], 3: box, 4: None})
+    figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
+    assert len(calls) == 3
+    assert [f["based_on"] for f in figs] == [None, {"page": 1, "no": 1}, {"page": 1, "no": 1},
+                                             {"page": 1, "no": 1}, None]
+    assert [f["same_as"] for f in figs] == [None, None, None, {"page": 2, "no": 2}, {"page": 1, "no": 1}]
+    assert figs[3]["changes"] == figs[1]["changes"]
+
+
+def test_changes_numbers_are_checked_against_the_page(tmp_path, monkeypatch):
+    """달라진 점에도 원본에 없는 숫자는 '확인 필요'. (숫자를 지어내지 않게 하는 규칙을 그대로)"""
+    _fake_claude_seeing_changes(monkeypatch, changes="2020년 막대에 강조 상자가 더해졌습니다.")
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
+    assert "2020" in figs[1]["warn"] and "2020" not in figs[0]["warn"]
+
+
+def test_marked_figure_without_key_still_points_to_first(tmp_path, monkeypatch):
+    """AI 키가 없어도 같은 원본 이미지라는 것은 알 수 있으므로 처음 그림을 가리킨다. 달라진 점은 비운다."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
+    assert figs[1]["based_on"] == {"page": 1, "no": 1} and figs[1]["changes"] == ""
+
+
+def test_marked_figure_after_failed_first_is_described_fresh(tmp_path, monkeypatch):
+    """처음 그림의 AI 설명이 실패했으면 그 설명을 앞 설명으로 주지 않는다. (다음 그림을 처음처럼 설명하고 그것을 기준으로)"""
+    import anthropic
+    import httpx2
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+                              if n == 1 else {"summary": f"설명 {n}"})
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
+    assert len(calls) == 2 and "앞 그림" not in calls[1]
+    assert figs[1]["based_on"] is None
+
+
+def test_download_html_shows_based_on():
+    r = {"lecture": "강의", "n_pages": 2, "n_tables": 0, "n_figures": 2, "n_formulas": 0, "n_decorations": 0,
+         "pages": [
+             {"number": 1, "title": "가", "figures": [{"no": 1, "kind": "사진", "summary": "히드라", "detail": "자세히",
+                                                      "img": "data:,"}]},
+             {"number": 3, "title": "나", "figures": [{"no": 2, "kind": "사진", "summary": "접선 강조", "detail": "d",
+                                                      "img": "data:,", "based_on": {"page": 1, "no": 1},
+                                                      "changes": "빨간 접선 두 개가 더해졌습니다."}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "AI 없음")
+    after = html.split('id="f2"')[1]
+    assert "1쪽 그림 1에 표시를 더한 그림입니다" in after and 'href="#f1"' in after
+    assert "달라진 점" in after and "빨간 접선 두 개가 더해졌습니다." in after
+    assert after.index("달라진 점") < after.index("상세 설명 보기")   # 달라진 점을 먼저
+    assert "빨간 접선 두 개가 더해졌습니다." in after.split('id="f2-say"')[1].split("</div>")[0]   # 소리로 듣기에도

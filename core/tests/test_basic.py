@@ -205,6 +205,14 @@ def test_ask_claude_request_shape(monkeypatch):
     assert schema["additionalProperties"] is False
     assert list(schema["properties"])[0] == "seen"   # 보이는 글자를 먼저 적게 한다
     assert sent["output_config"]["effort"] == "high"
+    assert "changes" not in schema["properties"]   # 처음 나온 그림은 지금 모양 그대로 묻는다
+
+    # 같은 원본 이미지의 앞 그림이 있을 때: seen → changes 순서로 먼저 적게 하고, 나머지 규칙은 같다
+    assert fd._ask_claude(b"png-bytes", "설명해 줘", schema=fd.FIGURE_SCHEMA_WITH_CHANGES) == '{"summary": "ok"}'
+    schema = sent["output_config"]["format"]["schema"]
+    assert list(schema["properties"])[:2] == ["seen", "changes"] and schema["additionalProperties"] is False
+    assert set(schema["required"]) == set(fd.FIGURE_SCHEMA["required"]) | {"changes"}
+    assert sent["system"] == fd.SYSTEM and "앞 그림 설명" in sent["system"]
 
     monkeypatch.setattr(anthropic, "Anthropic", fake_client("refusal"))
     with pytest.raises(ValueError, match="거절"):

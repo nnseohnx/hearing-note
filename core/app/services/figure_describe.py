@@ -3,6 +3,7 @@
 - .env 에 ANTHROPIC_API_KEY 가 있으면 Claude가 그림을 보고 설명한다.
 - 키가 없으면 '그림 안에 적힌 글자(축 이름, 숫자, 범례)'만으로 기본 안내를 만든다.
 Claude에게는 그림과 함께 '같은 쪽의 글, 앞뒤 쪽의 글, 캡션'을 맥락으로 준다. (맥락 기반 설명)
+같은 원본 이미지에서 잘라 낸 앞 그림이 있으면 그 설명도 주고, 달라진 점(changes)을 먼저 적게 한다. (SYSTEM 규칙 9)
 """
 import base64, json, os, re
 
@@ -33,7 +34,13 @@ SYSTEM = """당신은 시각장애 대학생을 위해 강의자료 속 그림�
    - "label": data 의 숫자가 모두 그림 안에 숫자로 적혀 있어서 그대로 옮겼다
    - "estimate": 하나라도 막대 높이나 눈금을 보고 어림했다
    - "none": data 가 빈 배열이다
-8. evidence 에는 설명의 근거로 쓴 문장을 함께 받은 글에서 그대로 옮기세요. 없으면 빈 배열."""
+8. evidence 에는 설명의 근거로 쓴 문장을 함께 받은 글에서 그대로 옮기세요. 없으면 빈 배열.
+9. [앞 그림 설명]을 함께 받으면, 이 그림은 앞 그림과 같은 원본 이미지에서 잘라 낸 것입니다.
+   (같은 사진이나 그래프 위에 화살표, 강조 상자, 선, 글자를 더했거나 크기·자리만 바뀐 것)
+   학생은 앞 설명을 이미 들었습니다. changes 에 앞 그림과 달라진 점을 1~2문장으로 먼저 쓰세요.
+   - 달라진 점은 이 그림에서 실제로 보이는 것만 쓰세요. 앞 설명에 있는 숫자라도 이 그림에서 보이지 않으면 쓰지 마세요.
+   - 달라진 점이 보이지 않으면 "앞 그림과 달라진 점을 찾지 못했습니다."라고 쓰세요.
+   - summary 와 detail 은 앞 설명을 되풀이하지 말고, 달라진 부분과 그것이 강조하는 점을 중심으로 짧게 쓰세요."""
 
 PROMPT = """[강의 제목] {lecture}
 [그림 캡션] {caption}
@@ -43,6 +50,13 @@ PROMPT = """[강의 제목] {lecture}
 [뒤 쪽의 글] {next}
 
 위 그림을 규칙에 따라 설명하세요."""
+
+# 같은 원본 이미지에서 잘라 낸 앞 그림이 있을 때 PROMPT 앞에 붙인다 (규칙 9)
+PREVIOUS = """[앞 그림 설명] {page}쪽 그림 {no}
+요약: {summary}
+자세히: {detail}
+
+"""
 
 # Claude가 반드시 이 모양의 JSON으로 답하게 한다. (구조화 출력)
 # 그래서 답에 설명 글이 섞이거나 JSON이 깨져서 읽지 못하는 일이 없다.
@@ -63,6 +77,14 @@ FIGURE_SCHEMA = {
     "required": ["seen", "decorative", "kind", "summary", "detail", "data", "data_source", "evidence"],
     "additionalProperties": False,
 }
+# 앞 그림 설명을 함께 줄 때의 모양: seen 다음에 changes(앞 그림과 달라진 점)를 먼저 적게 한다.
+# 처음 나온 그림은 FIGURE_SCHEMA 그대로 묻는다. (답 모양과 요금이 지금과 같게)
+_props = list(FIGURE_SCHEMA["properties"].items())
+FIGURE_SCHEMA_WITH_CHANGES = {
+    **FIGURE_SCHEMA,
+    "properties": dict(_props[:1] + [("changes", _TEXT)] + _props[1:]),
+    "required": ["seen", "changes"] + FIGURE_SCHEMA["required"][1:],
+}
 
 
 def _provider():
@@ -82,7 +104,7 @@ def _first_text_block(content_blocks: list) -> str:
     raise ValueError("Claude 응답에 text 블록이 없습니다.")
 
 
-def _ask_claude(png: bytes, prompt: str) -> str:
+def _ask_claude(png: bytes, prompt: str, schema: dict = FIGURE_SCHEMA) -> str:
     # 키는 환경변수 ANTHROPIC_API_KEY 에서 자동으로 읽는다. (코드에 키를 쓰지 않는다)
     # 일시적인 오류(429, 5xx, 연결 끊김)는 SDK가 알아서 두 번까지 다시 시도한다.
     client = anthropic.Anthropic(timeout=120.0)
@@ -95,7 +117,7 @@ def _ask_claude(png: bytes, prompt: str) -> str:
                                          "data": base64.standard_b64encode(png).decode("utf-8")}},
             {"type": "text", "text": prompt}]}],
         # effort "high": 그래프 값을 읽을 때 더 꼼꼼히 생각하게 한다. (Haiku 5.5는 기본값이 medium)
-        output_config={"format": {"type": "json_schema", "schema": FIGURE_SCHEMA}, "effort": "high"},
+        output_config={"format": {"type": "json_schema", "schema": schema}, "effort": "high"},
     )
     if response.stop_reason == "refusal":
         raise ValueError("Claude가 이 그림의 설명을 거절했습니다.")
@@ -146,12 +168,17 @@ def fallback(inner_text: list[str], caption: str) -> dict:
                     "AI 키가 설정되지 않아 그림 속 글자만 보여 드립니다. 그래프의 모양은 설명되지 않았습니다."}
 
 
-def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str) -> dict:
+def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str, previous: dict | None = None) -> dict:
+    """previous: 같은 원본 이미지에서 잘라 낸 앞 그림 {"page", "no", "summary", "detail"}.
+    있으면 앞 설명을 함께 주고 달라진 점(changes)을 먼저 적게 한다. (규칙 9) AI 없이 만드는 기본 안내에는 쓰지 않는다."""
     if _provider() is None:
         return fallback(inner_text, caption)
     prompt = PROMPT.format(caption=caption or "(없음)", inner=" / ".join(inner_text) or "(없음)", **ctx)
     try:
-        d = _parse_json(_ask_claude(png, prompt))
+        if previous:
+            d = _parse_json(_ask_claude(png, PREVIOUS.format(**previous) + prompt, schema=FIGURE_SCHEMA_WITH_CHANGES))
+        else:
+            d = _parse_json(_ask_claude(png, prompt))
     except Exception as e:  # 어떤 오류든 변환 전체를 멈추지 않고 기본 안내로 대신한다
         d = fallback(inner_text, caption)
         d["note"] = f"AI 설명을 만들지 못해 기본 안내로 대신합니다. ({_why_failed(e)})"

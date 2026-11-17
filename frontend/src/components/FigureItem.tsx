@@ -43,6 +43,20 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
           </a>
         </p>
       )}
+      {/* 같은 원본 그림에 표시만 더한 그림: 처음 설명을 기억하며 들을 수 있게 달라진 점을 먼저 */}
+      {figure.based_on && (
+        <p className="same">
+          {figure.based_on.page}쪽 그림 {figure.based_on.no}에 표시를 더한 그림입니다.{" "}
+          <a href={`#f${figure.based_on.no}`}>
+            {figure.based_on.page}쪽 그림 {figure.based_on.no} 처음 설명으로 가기
+          </a>
+        </p>
+      )}
+      {figure.based_on && figure.changes && (
+        <p className="say">
+          <strong>달라진 점:</strong> {figure.changes}
+        </p>
+      )}
       {/* 원본 글에서 찾지 못한 숫자는 숨기지 않고 "확인 필요"로 알려 준다 */}
       {figure.warn.length > 0 && (
         <p className="warn">
@@ -63,7 +77,9 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
         </div>
       )}
       {figure.note && <p className="note">{figure.note}</p>}
-      <SpeakButton text={`${figure.summary}. ${figure.detail}`} />
+      <SpeakButton
+        text={`${figure.summary}. ${figure.changes ? `달라진 점: ${figure.changes} ` : ""}${figure.detail}`}
+      />
       {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
       <details className="detail-box">
         <summary>그림 {figure.no} 상세 설명 보기</summary>
