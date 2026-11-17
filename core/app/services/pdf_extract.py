@@ -36,6 +36,10 @@ find_tables()는 눈금선이 있는 차트도 표로 잡는다. 그래서 표 �
 수식편집기로 만든 분수는 분자·분모·나머지가 서로 다른 줄로 조각나 뽑힌다. _editor_fractions()가 분수선(얇은 가로 도형)
   위아래 글자를 글자 단위 위치로 다시 묶어 \frac{분자}{분모}로 만든다. 단, 틀리게 묶을 수 있는 식은 묶지 않고 지금처럼 알린다.
   (괄호 같은 글자가 도형으로 그려져 글자로 뽑히지 않는 식, 첨자가 섞인 식, 묶지 못한 글자가 근처에 남는 식)
+  묶지 않은 식(관계 기호가 있는 것)은 '분자/분모' 원문 전체를 fragments 에 남기고, 그 식을 이루던 줄은 따로 읽지 않는다.
+  (V_최대 = a/b 가 소리 없이 빠지던 것, 분자만 f(x_i) 로 읽히던 것)
+글자마다 줄이 갈려 뽑히는 수식(수치해석 6장)은 _glyph_rows()가 짧은 줄의 글자를 위치로 다시 한 줄로 모은다.
+  도형이 걸치거나, 위아래에 분수선이 있거나, 앞뒤가 잘렸거나, 첨자가 겹친 줄은 수식으로 읽지 않고 fragments 에 남긴다.
 MathType처럼 아래첨자를 밑글자보다 먼저 써 넣은 줄은 조각 순서가 위치와 어긋난다. 그런 줄은 위치 순서로 다시 세우고,
   첨자는 PyMuPDF의 위첨자 표시 대신 글자 크기와 높이로 다시 판단한다. (x_i 가 i^{x} 로 뽑히던 것)
 
@@ -52,6 +56,7 @@ x2 가 아니라 x^{2}, xi 가 아니라 x_{i} 로 읽히게 한다.
 from collections import defaultdict
 from dataclasses import dataclass, field
 import bisect
+import itertools
 import re
 from typing import NamedTuple
 import pymupdf
@@ -75,6 +80,10 @@ BULLET_ALIGN = 2.0     # 같은 기호로 시작하는 줄들이 같은 목록�
 BAR_MAX_HEIGHT = 2.5   # 분수선으로 볼 가로 도형의 최대 두께 (pt)
 REL_CHARS = "=≠≈≤≥<>"  # 다시 묶은 분수 식에 있어야 하는 관계 기호
 CUT_START = "+-−×÷·/=≠≈≤≥<>:,;.)]}^_′"   # 이 글자로 시작하면 앞이 잘린 식
+GLYPH_ROW_MIN = 3      # 글자가 하나씩 따로 줄로 뽑힌 것을 한 줄로 다시 모을 때, 이만큼 이상 모여야 한 줄로 본다
+GLYPH_ROW_WORD = 12    #   모을 짧은 줄: 빈칸 없이 이 글자 수 이하 (낱글자, '57938708' 같은 숫자 덩어리)
+GLYPH_ROW_SPACED = 4   #   또는 빈칸이 있어도 빈칸 아닌 글자가 이 수 이하 ('′ x', '2 =', '= ah')
+OPEN_END = "+-−×÷·/=≠≈≅≃∝≤≥<>→⇒,(["   # 이 글자로 끝나면 뒤가 잘린 식
 LEGEND_SWATCH = 24     # 범례 색 칸으로 볼 작은 도형의 최대 가로·세로 (pt)
 LEGEND_LINE = 40       # 꺾은선그래프 범례로 볼 짧은 가로선의 최대 길이 (pt)
 LEGEND_GAP = 80        # 그래프와 범례 사이에 둘 수 있는 거리 (pt)
@@ -389,13 +398,28 @@ def _one_row(chars: list[_Char]) -> bool:
             and min(sizes) >= 0.9 * max(sizes))
 
 
-def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect]]:
-    """수식편집기 분수를 다시 묶는다. → [(\\frac 가 든 수식 한 줄, 그 식이 차지한 영역)]
+def _raw_fraction_text(items, size) -> str:
+    """묶지 못한 분수 식을 '확인 필요'로 알릴 원문. 분수는 '분자/분모'로 쓰고 왼쪽부터 잇는다. ('V최대= a/b')
+    items: (왼쪽 x, 오른쪽 x, 글자)"""
+    out, prev = "", None
+    for x0, x1, s in sorted(items, key=lambda t: t[0]):
+        if prev is not None and x0 - prev > 0.25 * size:
+            out += " "
+        out += s
+        prev = x1
+    return out
+
+
+def _editor_fractions(page, drawings, parens=()) -> tuple[list[tuple[str, pymupdf.Rect]], list[tuple[str, pymupdf.Rect]]]:
+    """수식편집기 분수를 다시 묶는다.
+    → ([(\\frac 가 든 수식 한 줄, 그 식이 차지한 영역)], [(묶지 못한 분수 식의 원문, 그 근처 영역)])
+    묶지 못한 것은 조용히 버리지 않도록 _formulas()가 '확인 필요' 조각으로 알린다.
 
     1) 분수선: 두께 BAR_MAX_HEIGHT 이하의 가로 도형. 바로 위 글자 한 줄이 분자, 바로 아래 글자 한 줄이 분모.
        분자·분모에 한글이 있으면 '말로 된 분수'(표 머리 등)라서 묶지 않는다.
     2) 본 줄: 분수선 높이(수식 축)에 가운데가 오는 글자들. 분수선에서 좌우로 글자 크기만큼 안 떨어진 것까지 잇는다.
     3) 묶지 않고 지금처럼 알리는 경우 (틀리게 묶을 수 있으므로)
+       - 분자·분모에 첨자가 섞이거나 두 줄 이상이다
        - 식 영역 안에 분수선이 아닌 도형이 있다: 근호·절댓값 막대 같은 글자가 도형으로 그려져 글자로 뽑히지 않은 것
          (도형으로 그린 괄호(parens, _drawn_parens)는 ( ) 글자로 되살려 넣으므로 괜찮다)
        - 식 영역 근처에 묶지 못한 글자가 남는다: 첨자, 겹친 분수 등
@@ -405,7 +429,7 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
             if d["rect"].height <= BAR_MAX_HEIGHT and 4 <= d["rect"].width <= 150
             and d["items"] and all(it[0] in ("l", "re") for it in d["items"])]
     if not bars:
-        return []
+        return [], []
     chars = [c for c in _page_chars(page) if c.c.strip()]
     paren_rects = []
     for left, right, drect in parens:   # 도형 괄호 → 괄호 글자 (크기는 괄호 안 첫 글자를 따른다)
@@ -414,7 +438,7 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
         if inner:
             chars += [_Char(left, "(", inner[0].size), _Char(right, ")", inner[0].size)]
             paren_rects.append(drect)
-    fracs = []   # (분수선 영역, 분자 글자, 분모 글자, 크기)
+    fracs = []   # (분수선 영역, 분자 글자, 분모 글자, 크기, 첨자가 섞이거나 두 줄 이상인지)
     for d in bars:
         r = d["rect"]
         axis = (r.y0 + r.y1) / 2
@@ -422,8 +446,13 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
         # 글자 가운데가 분수선에서 글자 크기의 0.4~1.3배 위·아래 (실제 수식편집기 분수는 0.7~0.8배, 본 줄 글자는 0.25배 안)
         num = [c for c in inside if 0.4 * c.size <= axis - c.cy <= 1.3 * c.size]
         den = [c for c in inside if 0.4 * c.size <= c.cy - axis <= 1.3 * c.size]
-        if not num or not den or not _one_row(num) or not _one_row(den):
+        if not num or not den:
             continue
+        # 분자·분모의 작은 첨자(f(x_i)의 i)는 큰 글자 기준 1.3배 안까지 넣는다. (빠뜨리면 분모 첨자가 '남은 글자'가 된다)
+        big = max(c.size for c in num + den)
+        num = [c for c in inside if 0.4 * c.size <= axis - c.cy <= 1.3 * big]
+        den = [c for c in inside if 0.4 * c.size <= c.cy - axis <= 1.3 * big]
+        scripted = not _one_row(num) or not _one_row(den)   # 묶지 않고 '확인 필요'로 알린다
         if any(_hangul(c) for c in num + den):
             continue
         # 수식편집기 분수는 분자·분모가 분수선 가운데에 놓이고 분수선보다 넓지 않다.
@@ -433,10 +462,10 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
                or max(c.rect.x1 for c in part) - min(c.rect.x0 for c in part) > r.width + 0.5 * size
                for part in (num, den)):
             continue
-        fracs.append((r, num, den, max(c.size for c in num + den)))
-    used = {id(c) for _, num, den, _ in fracs for c in num + den}
-    out, done = [], set()
-    for k, (r, _, _, _) in enumerate(fracs):
+        fracs.append((r, num, den, max(c.size for c in num + den), scripted))
+    used = {id(c) for _, num, den, *_ in fracs for c in num + den}
+    out, missed, done = [], [], set()
+    for k, (r, *_) in enumerate(fracs):
         if k in done:
             continue
         axis = (r.y0 + r.y1) / 2
@@ -465,17 +494,40 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
             area |= fracs[i][0]
         for c in run_chars:
             area |= c.rect
-        if run_chars and min(c.size for c in run_chars) < 0.85 * max(c.size for c in run_chars):
-            continue   # 본 줄에 첨자가 섞임
-        bar_rects = [fracs[i][0] for i in run_fracs]
-        if any(d["rect"].intersects(area) and not d["rect"].contains(area)
-               and not any(d["rect"] == b for b in bar_rects + paren_rects) for d in drawings):
-            continue   # 괄호·근호·절댓값 막대 같은 글자가 도형으로 그려져 있음 (식 전체를 감싼 바탕 상자만 괜찮다)
         near = area + (-size, -0.5 * size, size, 0.5 * size)
         mine = {id(c) for c in run_chars} | {id(c) for i in run_fracs for c in fracs[i][1] + fracs[i][2]}
         def prose(c):   # 식을 둘러싼 한글 문장 글자: 본 줄 높이에 본 줄 크기. (작거나 위아래로 붙은 한글은 V_최대 같은 첨자)
             return _hangul(c) and c.size >= 0.85 * size and abs(c.cy - axis) <= 0.25 * c.size
-        if any(near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine and not prose(c) for c in chars):
+        left = [c for c in chars if near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine and not prose(c)]
+
+        def miss():   # 묶지 않은 식의 원문: 분수와, 분수 위아래 높이 안에서 좌우로 이어진 글자(한글 문장 글자에서 끊음)
+            items = [(fracs[i][0].x0, fracs[i][0].x1, _join(fracs[i][1]) + "/" + _join(fracs[i][2])) for i in run_fracs]
+            x0, x1 = min(t[0] for t in items), max(t[1] for t in items)
+            pool = sorted((c for c in chars if id(c) not in used and area.y0 <= c.cy <= area.y1 and not prose(c)),
+                          key=lambda c: c.rect.x0)
+            picked, grew = set(), True
+            while grew:   # 'V최대 = a/b': '최대' 자리 틈 때문에 본 줄 잇기에서 빠진 V 까지 모은다
+                grew = False
+                for c in pool:
+                    if id(c) not in picked and x0 - size <= c.rect.x1 and c.rect.x0 <= x1 + size:
+                        picked.add(id(c))
+                        items.append((c.rect.x0, c.rect.x1, c.c))
+                        x0, x1, grew = min(x0, c.rect.x0), max(x1, c.rect.x1), True
+            missed.append((_raw_fraction_text(items, size), pymupdf.Rect(x0, near.y0, x1, near.y1) | near))
+
+        if any(fracs[i][4] for i in run_fracs):
+            miss()
+            continue   # 분자·분모에 첨자가 섞이거나 두 줄 이상 (한 줄로 이으면 x₁−x₀ 가 x1−x0 이 된다)
+        if run_chars and min(c.size for c in run_chars) < 0.85 * max(c.size for c in run_chars):
+            miss()
+            continue   # 본 줄에 첨자가 섞임
+        bar_rects = [fracs[i][0] for i in run_fracs]
+        if any(d["rect"].intersects(area) and not d["rect"].contains(area)
+               and not any(d["rect"] == b for b in bar_rects + paren_rects) for d in drawings):
+            miss()
+            continue   # 괄호·근호·절댓값 막대 같은 글자가 도형으로 그려져 있음 (식 전체를 감싼 바탕 상자만 괜찮다)
+        if left:
+            miss()
             continue   # 묶지 못한 글자가 근처에 남음 (첨자, 겹친 분수 등. 식을 둘러싼 한글 문장은 괜찮다)
         latex, prev = "", None
         for x0, x1, (kind, v) in run:   # 사이가 글자 크기의 0.15배보다 벌어진 곳만 띄운다
@@ -484,18 +536,141 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
             latex += ("\\frac{" + _join(fracs[v][1]) + "}{" + _join(fracs[v][2]) + "}") if kind == "frac" else v.c
             prev = x1
         out.append((latex, area))
+    return out, missed
+
+
+class _GlyphRow(NamedTuple):
+    line: Line
+    sure: bool          # False 면 수식으로 읽지 않고 '확인 필요' 조각으로 알린다
+    members: set        # 이 줄로 모은 원래 줄들의 영역 (tuple). 줄 단위 찾기에서 건너뛴다
+
+
+def _crosses(d_rect, rect) -> bool:
+    """도형이 영역에 걸치는지. (두께 0 인 가로선도 본다) 영역 전체를 감싼 바탕 상자는 걸친 것으로 보지 않는다."""
+    if d_rect.contains(rect):
+        return False
+    return (d_rect.x0 <= rect.x1 and rect.x0 <= d_rect.x1 and d_rect.y0 <= rect.y1 and rect.y0 <= d_rect.y1)
+
+
+def _glyph_rows(page, avoid, drawings=()) -> list[_GlyphRow]:
+    """글자가 하나씩(또는 숫자 덩어리로) 따로 줄로 뽑힌 식을 위치로 다시 한 줄로 모은다. (수치해석 6장 대부분의 쪽)
+    수식 그림을 글자 종류별로(괄호 전부, '1' 전부 …) 오른쪽부터 써 넣은 PDF는 PyMuPDF가 글자마다 줄을 새로 열어서,
+    줄 단위로는 수식을 찾지 못하고 식이 아무 말 없이 빠진다.
+
+    1) 모을 글자: 빈칸 없이 GLYPH_ROW_WORD 글자 이하이거나(낱글자, '57938708' 같은 숫자 덩어리), 빈칸이 있어도
+       글자가 GLYPH_ROW_SPACED 개 이하인('′ x', '2 =') 짧은 줄의 글자. 한글이 든 줄은 넣지 않는다.
+    2) 잇기: 좌우 틈이 글자 크기 이하이고, 높이가 맞는 것끼리. 같은 크기면 가운데 높이 차이가 크기의 0.25배 이하,
+       크기가 다르면(첨자) 큰 글자의 0.6배 이하. (분자·분모처럼 0.65배쯤 떨어진 줄은 본 줄에 섞지 않는다)
+    3) 원래 줄 둘 이상을 이었고 글자가 GLYPH_ROW_MIN 개 이상인 것만 한 줄로 본다. 첨자는 _lines_with_scripts 처럼
+       크기와 높이로 가른다(큰 글자의 0.85배보다 작으면 첨자, 가운데가 큰 글자들보다 아래면 아래첨자).
+    4) avoid(분수 모양 영역)에 한 글자라도 들어간 줄은 버린다. 분수 쪽에서 묶거나 '확인 필요'로 알린다.
+    5) 수식으로 읽지 않고 '확인 필요'로 알리는 줄 (틀리게 읽을 수 있으므로)
+       - 도형이 걸친다: 근호·절댓값 막대가 도형으로 그려져 그 글자가 빠졌다
+       - 바로 위아래(큰 글자 크기의 0.6배 안)에 얇은 가로 도형이 있다: 분수로 알아보지 못한 분수
+         (분수선이 아주 긴 것)의 분자·분모다 (수치해석 22·23쪽)
+       - 끝이 연산·관계 기호이거나(OPEN_END) 시작이 잘린 모양이다(CUT_START, 첨자로 시작): 앞이나 뒤가 잘렸다
+       - 위첨자와 아래첨자가 겹쳐 쌓였다: 이어 쓰면 어느 것이 어디에 붙는지 알 수 없다
+    6) 같은 높이에 한글 글자가 바로 붙어 있으면 낱말마다 줄이 갈린 문장의 일부다. 수식으로 보이지 않으면
+       다시 모으지 않고 원래 줄 그대로 둔다. ('면적: 3 m × 3 m' 의 기호 조각을 '확인 필요'로 알리지 않게)
+    """
+    chars = []   # (글자, 원래 줄 영역)
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            if abs(line["dir"][0] - 1) > 1e-3 or abs(line["dir"][1]) > 1e-3:
+                continue
+            got = [_Char(pymupdf.Rect(ch["bbox"]), ch["c"], sp["size"]) for sp in line["spans"] for ch in sp["chars"]]
+            text = "".join(c.c for c in got).strip()
+            glyphs = sum(1 for ch in text if not ch.isspace())
+            short = glyphs <= GLYPH_ROW_SPACED or (glyphs <= GLYPH_ROW_WORD and not any(ch.isspace() for ch in text))
+            if not text or not short or any(_hangul(c) for c in got):
+                continue
+            key = tuple(pymupdf.Rect(line["bbox"]))
+            chars += [(c, key) for c in got if c.c.strip()]
+    if len(chars) < GLYPH_ROW_MIN:
+        return []
+    hangul = [c for c in _page_chars(page) if _hangul(c)]
+    chars.sort(key=lambda t: t[0].rect.x0)
+    biggest = max(c.size for c, _ in chars)
+    group = list(range(len(chars)))
+
+    def root(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    def same_row(a, b):
+        big, small = max(a.size, b.size), min(a.size, b.size)
+        limit = 0.25 * big if small >= 0.85 * big else 0.6 * big
+        return abs(a.cy - b.cy) <= limit and b.rect.x0 - a.rect.x1 <= big and a.rect.x0 - b.rect.x1 <= big
+
+    for i, (a, _) in enumerate(chars):
+        for j in range(i + 1, len(chars)):
+            b = chars[j][0]
+            if b.rect.x0 > a.rect.x1 + biggest:
+                break   # x0 순으로 늘어놓았으므로 뒤는 더 멀다
+            if same_row(a, b):
+                group[root(j)] = root(i)
+    rows = defaultdict(list)
+    for i, t in enumerate(chars):
+        rows[root(i)].append(t)
+    out = []
+    for row in rows.values():
+        members = {key for _, key in row}
+        glyphs = sorted((c for c, _ in row), key=lambda c: c.rect.x0)
+        if len(members) < 2 or len(glyphs) < GLYPH_ROW_MIN:
+            continue
+        if any(a.contains(pymupdf.Point(c.cx, c.cy)) for c in glyphs for a in avoid):
+            continue
+        big = max(c.size for c in glyphs)
+        base = sorted(c.cy for c in glyphs if c.size >= 0.85 * big)
+        base_cy = base[len(base) // 2]
+        kinds = [None if c.size >= 0.85 * big else ("_" if c.cy > base_cy else "^") for c in glyphs]
+        text, open_kind, prev = "", None, None
+        for c, kind in zip(glyphs, kinds):
+            gap = prev is not None and c.rect.x0 - prev.rect.x1 > 0.25 * c.size
+            if kind != open_kind:
+                text += "}" if open_kind else ""
+                text += " " if gap else ""
+                text += (kind + "{") if kind else ""
+                open_kind = kind
+            elif gap:
+                text += " "
+            text += c.c
+            prev = c
+        text += "}" if open_kind else ""
+        rect = pymupdf.Rect()
+        for c in glyphs:
+            rect |= c.rect
+        # 같은 높이에 한글 글자가 바로 붙어 있으면 낱말마다 줄이 갈린 문장의 일부다 (곤충생태학 10쪽 '면적: 3 m × 3 m')
+        in_prose = any(abs(h.cy - base_cy) <= 0.5 * big and rect.x0 - big <= h.rect.x1 and h.rect.x0 <= rect.x1 + big
+                       for h in hangul)
+        if in_prose and not find_formulas(text):
+            continue   # 수식이 아니면 다시 모으지 않는다 (원래 줄 그대로 줄 단위로 찾는다)
+        scripts = [(c, k) for c, k in zip(glyphs, kinds) if k]
+        stacked = any(ka != kb and a.rect.x0 < b.rect.x1 - 0.5 and b.rect.x0 < a.rect.x1 - 0.5
+                      for (a, ka), (b, kb) in itertools.combinations(scripts, 2))
+        reach = rect + (0, -0.6 * big, 0, 0.6 * big)   # 바로 위아래의 분수선(길어서 분수로 못 알아본 것)까지 본다
+        sure = (not stacked and text.rstrip()[-1] not in OPEN_END and text.lstrip()[0] not in CUT_START
+                and not any(_crosses(d["rect"], rect)
+                            or (d["rect"].height <= BAR_MAX_HEIGHT and _crosses(d["rect"], reach)) for d in drawings))
+        out.append(_GlyphRow(Line(text, rect), sure, members))
     return out
 
 
 def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], list[str]]:
     """표·그림 영역 밖의 줄에서 수식을 찾는다. 수식처럼 보이지만 잘린 조각과,
     줄 앞 '-'·'√'를 기호로 읽었지만 글머리표일 수도 있는 줄은 따로 모은다.
-    수식편집기 분수를 다시 묶은 식은 그 식을 이루던 줄들 대신 넣는다."""
+    수식편집기 분수를 다시 묶은 식은 그 식을 이루던 줄들 대신 넣는다.
+    분수 모양인데 묶지 못한 식(관계 기호가 있는 것)은 그 식을 이루던 줄들을 따로 읽지 않고, 식 전체 원문을 조각으로 알린다.
+    (작은 한글 첨자가 붙은 'V_최대 = a/b'가 아무 말 없이 빠지던 것, 분자만 'f(x_i)'로 읽히던 것)
+    글자가 하나씩 따로 줄로 뽑힌 식은 _glyph_rows()로 다시 한 줄로 모아 찾는다."""
     found, seen, fragments, unsure = [], set(), [], []
     parens = _drawn_parens(drawings)
     lines = _lines_with_scripts(page, parens)
     rebuilt = []
-    for latex, area in _editor_fractions(page, drawings, parens):
+    fraction_shapes, missed = _editor_fractions(page, drawings, parens)
+    for latex, area in fraction_shapes:
         if any(_overlaps(area, r, 0.3) for r in skip_rects):
             continue
         latex = latex.lstrip("•●◦▪■▶►").lstrip()   # 동그라미·네모 글머리표는 수식 기호가 아니다 (곤충생태학 31쪽 '• ΔN/Δt')
@@ -507,6 +682,13 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
         # 긴 식의 가운데만 묶인 것('+ f″(ξ)/2! E')은 쓰지 않는다: 관계 기호가 있고 앞이 잘리지 않은 식만
         if any(c in latex for c in REL_CHARS) and latex[0] not in CUT_START:
             rebuilt.append((latex, area))
+    # 글자가 하나씩 따로 줄로 뽑힌 식은 다시 한 줄로 모은다 (글자 두 개 이하짜리 줄은 줄 단위로는 찾지 못한다)
+    glyph_rows = _glyph_rows(page, [area for _, area in fraction_shapes] + [area for _, area in missed], drawings)
+    merged = set().union(*(g.members for g in glyph_rows))
+    # 묶지 못한 분수 식 중 알릴 것: 표·그림 밖이고 관계 기호가 있는 것. (관계 기호가 없으면 다시 묶을 때도 쓰지 않는
+    # 긴 식의 가운데 조각이거나, 밑줄 위아래 낱말 같은 수식이 아닌 글이다)
+    missed = [(raw, area) for raw, area in missed
+              if any(c in REL_CHARS for c in raw) and not any(_overlaps(area, r, 0.3) for r in skip_rects)]
     emitted = set()
 
     def add(latex, source, rect):
@@ -514,17 +696,24 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
             seen.add(latex)
             found.append(Formula(latex=latex, source=source, bbox=tuple(rect)))
 
+    def mostly_in(rect, area):
+        return (rect & area).get_area() >= 0.5 * rect.get_area()
+
     for line in lines:
         text, rect = line.text, line.rect
         if any(_overlaps(rect, r, 0.3) for r in skip_rects):
             continue
-        part_of = [k for k, (_, area) in enumerate(rebuilt) if (rect & area).get_area() >= 0.5 * rect.get_area()]
+        part_of = [k for k, (_, area) in enumerate(rebuilt) if mostly_in(rect, area)]
         if part_of:   # 다시 묶은 분수 식의 조각인 줄: 처음 만난 자리에 묶은 식을 넣는다
             for k in part_of:
                 if k not in emitted:
                     emitted.add(k)
                     add(rebuilt[k][0], rebuilt[k][0], rebuilt[k][1])
             continue
+        if any(mostly_in(rect, area) for _, area in missed):
+            continue   # 묶지 못한 분수 식의 조각인 줄: 따로 읽지 않는다 (분자만 'f(x_i)'로 읽으면 틀린 읽기). 식 전체를 아래에서 알린다
+        if tuple(rect) in merged:
+            continue   # 다시 모은 줄에 들어간 짧은 줄('x_{i}', '57938708'): 모은 줄 쪽에서 찾는다
         kind = _bullet_kind(line, lines)
         body = text[1:].lstrip() if kind == "bullet" else text   # 글머리표는 떼고 찾는다 (원문 source 는 그대로)
         latexes = find_formulas(body)
@@ -537,9 +726,21 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
             unsure.append(text)
         if not latexes and formula_fragment(body) and body not in fragments:
             fragments.append(body)
+    for line, sure, _ in glyph_rows:
+        if any(_overlaps(line.rect, r, 0.3) for r in skip_rects):
+            continue
+        latexes = find_formulas(line.text)
+        if sure:
+            for latex in latexes:
+                add(latex, line.text, line.rect)
+        if ((latexes and not sure) or (not latexes and formula_fragment(line.text))) and line.text not in fragments:
+            fragments.append(line.text)   # 도형이 걸치거나 잘렸거나 첨자가 겹친 식, 잘린 조각: '확인 필요'
     for k, (latex, area) in enumerate(rebuilt):
         if k not in emitted:
             add(latex, latex, area)
+    for raw, _ in missed:   # 묶지 못한 분수 식: 원문 전체를 조각으로 알린다
+        if raw not in fragments:
+            fragments.append(raw)
     return found, fragments, unsure
 
 
