@@ -43,10 +43,11 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
           </a>
         </p>
       )}
-      {/* 같은 원본 그림에 표시만 더한 그림: 처음 설명을 기억하며 들을 수 있게 달라진 점을 먼저 */}
+      {/* 같은 원본 그림을 쓴 그림(표시를 더했거나 크기·자리만 바뀜): 처음 설명을 기억하며 들을 수 있게 달라진 점을 먼저 */}
       {figure.based_on && (
         <p className="same">
-          {figure.based_on.page}쪽 그림 {figure.based_on.no}에 표시를 더한 그림입니다.{" "}
+          {figure.based_on.page}쪽 그림 {figure.based_on.no}
+          {gwa(figure.based_on.no)} 같은 원본 그림을 쓴 그림입니다.{" "}
           <a href={`#f${figure.based_on.no}`}>
             {figure.based_on.page}쪽 그림 {figure.based_on.no} 처음 설명으로 가기
           </a>

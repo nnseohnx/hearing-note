@@ -432,7 +432,9 @@ def test_download_html_shows_based_on():
                                                       "changes": "빨간 접선 두 개가 더해졌습니다."}]}]}
     html = export_html.render(ConvertResult.model_validate(r).model_dump(), "AI 없음")
     after = html.split('id="f2"')[1]
-    assert "1쪽 그림 1에 표시를 더한 그림입니다" in after and 'href="#f1"' in after
+    # 크기·자리만 바뀐 그림도 있으므로 "표시를 더한"이라고 단정하지 않는다
+    assert "1쪽 그림 1과 같은 원본 그림을 쓴 그림입니다" in after and 'href="#f1"' in after
+    assert "표시를 더한" not in after
     assert "달라진 점" in after and "빨간 접선 두 개가 더해졌습니다." in after
     assert after.index("달라진 점") < after.index("상세 설명 보기")   # 달라진 점을 먼저
     assert "빨간 접선 두 개가 더해졌습니다." in after.split('id="f2-say"')[1].split("</div>")[0]   # 소리로 듣기에도

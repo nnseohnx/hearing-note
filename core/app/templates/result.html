@@ -90,7 +90,7 @@
     설명도 같으며, 아래 상세 설명에 다시 적었습니다. <a href="#f{{ f.same_as.no }}">{{ f.same_as.page }}쪽 그림 {{ f.same_as.no }} 설명으로 가기</a></p>
     {% endif %}
     {% if f.based_on %}
-    <p class="same">{{ f.based_on.page }}쪽 그림 {{ f.based_on.no }}에 표시를 더한 그림입니다.
+    <p class="same">{{ f.based_on.page }}쪽 그림 {{ f.based_on.no }}{{ gwa(f.based_on.no) }} 같은 원본 그림을 쓴 그림입니다.
     <a href="#f{{ f.based_on.no }}">{{ f.based_on.page }}쪽 그림 {{ f.based_on.no }} 처음 설명으로 가기</a></p>
     {% if f.changes %}<p class="say"><strong>달라진 점:</strong> {{ f.changes }}</p>{% endif %}
     {% endif %}
