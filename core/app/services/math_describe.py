@@ -769,7 +769,7 @@ def _read_script(node, unknown: list) -> str:
         return f"밑이 {sub_r} 인 로그"
 
     text = _read(base, unknown)
-    shape = b[2][0] if b is not None and b[0] == "said" else b[0] if b is not None else None   # 고른 자리는 원래 모양으로 본다
+    shape = _original(b)[0] if b is not None else None   # 고른 자리는 원래 모양으로 본다
     if not _is_simple(base) and shape not in SELF_CLOSED:
         text = f"{text} 끝"  # 밑이 길면 어디까지인지 알려 준다
     if sub_r:
@@ -794,8 +794,17 @@ def _read_script(node, unknown: list) -> str:
     return text
 
 
+def _original(node):
+    """맥락으로 고른 자리("said")면 원래 노드. 읽기 말고 '모양'을 볼 때 쓴다.
+    (고른 뒤에도 "지수 시작 … 지수 끝" 같은 경계 표시가 고르기 전과 같게 붙도록)"""
+    while node is not None and node[0] == "said":
+        node = node[2]
+    return node
+
+
 def _has_script(node) -> bool:
     """묶음 안에 첨자가 또 들어 있는지."""
+    node = _original(node)
     if node is None:
         return False
     if node[0] == "script":
@@ -850,11 +859,25 @@ def _is_vector(node) -> bool:
     return b is not None and b[0] == "accent" and b[1] in VECTOR_ACCENTS
 
 
+# 식의 맨 앞에 올 수 있는 기호: 여는 괄호, 큰 연산자, 묶는 기호, 부호·부정·한정 기호
+_OPERAND_STARTS = (_OPENERS | BIG_OPS | set(PAIRS) | set(SAME_BARS)
+                   | {"-", "partial", "nabla", "neg", "lnot", "forall", "exists", "nexists", "angle"})
+
+
+def _starts_operand(node) -> bool:
+    """이 노드가 '식'의 시작일 수 있는지. (+ = , 닫는 괄호 같은 기호면 아니다)"""
+    b = node[1] if node[0] == "script" else node
+    if b[0] == "char":
+        return False
+    return b[0] != "sym" or SYMBOLS[b[1]][2] == "mi" or b[1] in _OPERAND_STARTS
+
+
 def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
     r"""두 식 사이에 놓인 기호(\circ \equiv \sim \cdot)가 '뜻이 갈리는 자리'인지. 아니면 None.
 
     뜻이 분명하면 자리로 보지 않는다(규칙이 정한 읽기 그대로):
       30 \circ, 1 \sim 5 (숫자 뒤), a \equiv b \pmod{n} (모드가 있으면 합동), 2 \cdot 3 (벡터 사이가 아니면 곱하기)
+      x \circ + y \circ = 180 \circ (오른쪽이 식이 아니라 + = 같은 기호: 두 식 사이가 아니다)
     """
     node = nodes[i]
     if node[0] != "sym" or node[1] not in BETWEEN_CHOICES or not 0 < i < len(nodes) - 1:
@@ -862,7 +885,7 @@ def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
     name, left = node[1], nodes[i - 1]
     left = left[1] if left[0] == "script" else left
     left_is_operator = left[0] == "sym" and SYMBOLS[left[1]][2] == "mo" and left[1] not in _CLOSERS
-    if left_is_operator or left[0] == "char":
+    if left_is_operator or left[0] == "char" or not _starts_operand(nodes[i + 1]):
         return None
     if name in ("circ", "sim") and left[0] == "num":
         return None
@@ -873,6 +896,12 @@ def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
     return _spot(name, SYMBOLS[name][1], SYMBOLS[name][0])
 
 
+def _valid_pick(k, spot: dict) -> int | None:
+    """고른 후보 번호가 그 자리의 후보 범위 안의 정수면 그 번호, 아니면 None(고르지 않은 것으로 본다)."""
+    ok = isinstance(k, int) and not isinstance(k, bool) and 0 <= k < len(spot["candidates"])
+    return k if ok else None
+
+
 def _resolve(node, picks: dict, spots: list, has_mod: bool):
     """나무를 돌며 뜻이 갈리는 자리를 차례로 spots 에 담고, 고른 자리를 바꾼 새 나무를 돌려준다.
 
@@ -880,11 +909,9 @@ def _resolve(node, picks: dict, spots: list, has_mod: bool):
     자리 번호는 나무를 도는 순서라서, 같은 수식이면 무엇을 골랐든 항상 같다.
     """
     def put(spot, original):
-        k = picks.get(len(spots))
+        k = _valid_pick(picks.get(len(spots)), spot)
         spots.append(spot)
-        if isinstance(k, int) and 0 <= k < len(spot["candidates"]):
-            return ("said", spot["candidates"][k][1], original)
-        return original
+        return original if k is None else ("said", spot["candidates"][k][1], original)
 
     def go(n):
         return _resolve(n, picks, spots, has_mod) if n is not None else None
@@ -1032,8 +1059,7 @@ def describe(src: str, picks: dict[int, int] | None = None) -> dict:
                   f'alttext="{_esc(reading)}">{_row(tree)}</math>')
         choices = []
         for i, spot in enumerate(spots):
-            k = picks.get(i)
-            chosen = k if isinstance(k, int) and 0 <= k < len(spot["candidates"]) else None
+            chosen = _valid_pick(picks.get(i), spot)
             choices.append({
                 "symbol": spot["symbol"], "neutral": spot["neutral"],
                 # 후보마다 '이 자리만 그 후보로 바꿔 읽은 수식 전체'를 같이 낸다 (화면에서 다른 후보를 들을 수 있게)

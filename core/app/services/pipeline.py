@@ -61,6 +61,8 @@ def run(pdf_path: str, lecture: str) -> dict:
     # 그림 지문 → {"raw": AI 설명(대조 전), "fig": 그림으로 처음 나온 곳, "deco": 장식으로 처음 나온 곳}
     # AI 설명이 실패한 결과는 넣지 않는다 (같은 그림이 다시 나오면 다시 시도)
     seen: dict[str, dict] = {}
+    # 수식 뜻 고르기에서 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나면 이유가 담긴다. 담긴 뒤로는 남은 쪽을 부르지 않는다
+    math_gave_up: list[str] = []
     for i, p in enumerate(pages):
         for reason, keys in p.filtered.items():
             filtered[reason] |= keys
@@ -100,7 +102,7 @@ def run(pdf_path: str, lecture: str) -> dict:
                             "img": _png_url(f.png), **d, "same_as": first})
 
         # 뜻이 갈리는 기호(|A|, ≡ …)는 이 쪽의 글을 보고 후보 중에서 고른다. 쪽마다 AI를 한 번만 부른다.
-        described, math_failed = describe_formulas([m.latex for m in p.formulas], p.text, lecture)
+        described, math_failed = describe_formulas([m.latex for m in p.formulas], p.text, lecture, math_gave_up)
         formulas = []
         for m, d in zip(p.formulas, described):
             n_math += 1

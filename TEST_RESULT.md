@@ -14,7 +14,7 @@
 | FE lint | `npm run lint` | PASS | 오류 0건 (접근성 규칙 `jsx-a11y` 포함). 2026-11-14에 lint 규칙을 고친 뒤 build · lint를 다시 돌려 통과(이때는 Node.js v24.21.0. v22로는 다시 돌리지 않음) |
 | BE build | `./gradlew clean build` | PASS | 테스트 42개 통과, 실패 0 |
 | Core install | `poetry install` | PASS | Poetry 2가 "`[tool.poetry]` 표기는 옛 방식"이라는 경고를 보여 줌(동작에는 문제 없음) |
-| Core test | `poetry run pytest` | PASS | 테스트 733개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 빠진 것 알리기 시험 25개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함). 같은 날 수식의 뜻 고르기(`math_context.py`)를 넣은 뒤 Windows 11 · Python 3.11에서 다시 돌려 983개 통과. 수식 뜻 고르기 시험 242건 포함(Claude는 가짜 응답으로 대신함, 실제 호출 없음). 이때 작업 폴더에 다른 브랜치(`fix/table-bullet-formula`)의 PDF 파싱 변경이 함께 있어서, 그 시험 8건도 이 숫자에 들어 있음 |
+| Core test | `poetry run pytest` | PASS | 테스트 733개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 빠진 것 알리기 시험 25개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함). 같은 날 수식의 뜻 고르기(`math_context.py`)를 넣고 코드 리뷰 지적을 고친 뒤, 2026-11-17에 이 브랜치만 따로 꺼내 Windows 11 · Python 3.11에서 다시 돌려 993개 통과. 수식 뜻 고르기 시험 260건 포함(Claude는 가짜 응답으로 대신함, 실제 호출 없음) |
 | 훅 시험 | `py -3.11 .claude/hooks/test_guard.py` | PASS | 15개 통과 (2026-11-14. Claude Code 훅의 판정 도구 시험) |
 | API check | API_SPEC 확인 | PASS | 서버 3개를 켜고 아래 "이어서 돌려 본 것"대로 확인 |
 

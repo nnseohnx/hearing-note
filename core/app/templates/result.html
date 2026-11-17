@@ -140,8 +140,8 @@
 
   {% for m in p.formulas %}
   {# 뜻이 갈리는 기호: 맥락으로 고른 것(picked)과 고르지 못한 것(unsure)을 따로 알린다 #}
-  {% set picked = m.choices|selectattr("chosen_by", "equalto", "context")|list %}
-  {% set unsure = m.choices|rejectattr("chosen_by", "equalto", "context")|list %}
+  {% set picked = m.choices|selectattr("chosen_by", "equalto", "context")|rejectattr("chosen", "none")|list %}
+  {% set unsure = m.choices|reject("in", picked)|list %}
   <article class="item" aria-labelledby="m{{ m.no }}">
     <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.reading|truncate(40) }}</h3>
     {% if m.unknown %}
