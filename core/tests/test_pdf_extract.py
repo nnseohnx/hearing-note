@@ -736,3 +736,18 @@ def test_tall_drawn_parentheses_are_not_put_into_lines(tmp_path):
     parens = _drawn_parens(page.get_drawings())
     assert len(parens) == 1                       # 괄호로는 알아본다 (분수 다시 묶기에서 쓴다)
     assert sorted(l.text for l in _lines_with_scripts(page, parens)) == ["a", "b"]
+
+
+def test_korean_subscript_in_formula_blocks_rebuild(tmp_path):
+    """식 안의 작은 한글 첨자(V_최대)는 문장 글자가 아니다. 빼고 묶으면 'a/b = V' 라는 틀린 식이 되므로 묶지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    page.draw_rect(pymupdf.Rect(300, 299.4, 326, 300.6), color=None, fill=(0, 0, 0))
+    _centered(tw, 300, 26, 292, "a", 18)
+    _centered(tw, 300, 26, 317, "b", 18)
+    x = _write(tw, 332, 305.5, "= V", 18)
+    tw.append((x, 310), "최대", font=pymupdf.Font("korea"), fontsize=11)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)

@@ -1097,7 +1097,9 @@ _FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and
                | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
 
 
-_LIST_LABEL = re.compile(r"^(?:Step\s*)?(?:\d{1,2}|[A-Za-z]|[가-힣]|[ivxIVX]{1,4})\)\s*")   # 줄 앞 번호표: 1) a) 가) iv) Step 1)
+# 줄 앞 번호표: 1) a) 가) iv) Step 1). 뒤에 빈칸이 오고 그다음이 관계 기호가 아니어야 한다
+# ('N(' 과 갈라진 조각 't) = N(0)' 은 번호표가 아니다)
+_LIST_LABEL = re.compile(r"^(?:Step\s*)?(?:\d{1,2}|[A-Za-z]|[가-힣]|[ivxIVX]{1,4})\)\s+(?![=≠≈≤≥<>])")
 
 
 def _mathy(s: str) -> bool:

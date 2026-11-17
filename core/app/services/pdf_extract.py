@@ -460,7 +460,9 @@ def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect
             continue   # 괄호·근호·절댓값 막대 같은 글자가 도형으로 그려져 있음 (식 전체를 감싼 바탕 상자만 괜찮다)
         near = area + (-size, -0.5 * size, size, 0.5 * size)
         mine = {id(c) for c in run_chars} | {id(c) for i in run_fracs for c in fracs[i][1] + fracs[i][2]}
-        if any(near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine and not _hangul(c) for c in chars):
+        def prose(c):   # 식을 둘러싼 한글 문장 글자: 본 줄 높이에 본 줄 크기. (작거나 위아래로 붙은 한글은 V_최대 같은 첨자)
+            return _hangul(c) and c.size >= 0.85 * size and abs(c.cy - axis) <= 0.25 * c.size
+        if any(near.contains(pymupdf.Point(c.cx, c.cy)) and id(c) not in mine and not prose(c) for c in chars):
             continue   # 묶지 못한 글자가 근처에 남음 (첨자, 겹친 분수 등. 식을 둘러싼 한글 문장은 괜찮다)
         latex, prev = "", None
         for x0, x1, (kind, v) in run:   # 사이가 글자 크기의 0.15배보다 벌어진 곳만 띄운다
