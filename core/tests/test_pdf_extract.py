@@ -727,6 +727,17 @@ def test_check_mark_list_of_words_is_not_formulas(tmp_path):
     assert extract(_save(doc, tmp_path))[0].formulas == []
 
 
+def test_check_mark_list_of_hyphen_or_slash_words_is_not_formulas(tmp_path):
+    """'√ Wi-Fi', '√ TCP/IP' 처럼 낱말 속에 '-'·'/'가 있어도 체크 표시 목록의 낱말이다. 수식으로 남기지 않는다.
+    같은 목록의 진짜 식('√ A + B')은 그대로 수식으로 남는다."""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540),
+                [("√", "Wi-Fi", "tiro"), ("√", "TCP/IP", "tiro"), ("√", "A + B", "tiro")])
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["A + B"]
+    assert p.fragments == [] and p.unsure_bullet == []
+
+
 def test_tall_drawn_parentheses_are_not_put_into_lines(tmp_path):
     """분수처럼 두 줄 높이를 감싸는 큰 괄호 도형은 줄마다 넣지 않는다. (줄마다 넣으면 'a)' '(b' 처럼 원문이 깨진다)"""
     doc = pymupdf.open()
@@ -753,6 +764,104 @@ def test_korean_subscript_in_formula_blocks_rebuild(tmp_path):
     tw.write_text(page)
     p = extract(_save(doc, tmp_path))[0]
     assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+def _korean_subscript_fraction(page, frac_first: bool):
+    """'V_최대 = a/b'(frac_first=False) 또는 'a/b = V_최대'(True): 분수선 위아래 a·b, 본 줄 V와 작은 한글 첨자 '최대'."""
+    tw = pymupdf.TextWriter(page.rect)
+    kfont = pymupdf.Font("korea")
+    x = 300.0
+    if not frac_first:
+        x = _write(tw, x, 305.5, "V", 18)
+        tw.append((x, 310), "최대", font=kfont, fontsize=11)
+        x = _write(tw, x + kfont.text_length("최대", fontsize=11) + 3, 305.5, "=", 18) + 5
+    page.draw_rect(pymupdf.Rect(x, 299.4, x + 26, 300.6), color=None, fill=(0, 0, 0))
+    _centered(tw, x, 26, 292, "a", 18)
+    _centered(tw, x, 26, 317, "b", 18)
+    if frac_first:
+        x = _write(tw, x + 32, 305.5, "= V", 18)
+        tw.append((x, 310), "최대", font=kfont, fontsize=11)
+    tw.write_text(page)
+
+
+@pytest.mark.parametrize("frac_first", [False, True], ids=["V최대=a/b", "a/b=V최대"])
+def test_unrebuilt_fraction_is_reported_not_dropped(tmp_path, monkeypatch, frac_first):
+    """작은 한글 첨자 때문에 다시 묶지 않은 분수(V_최대 = a/b)는 아무 말 없이 빠지지 않고 '확인 필요' 조각으로 알린다.
+    (틀린 식으로 묶지 않는 것은 test_korean_subscript_in_formula_blocks_rebuild 가 지킨다)"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    doc = pymupdf.open()
+    _korean_subscript_fraction(doc.new_page(width=960, height=540), frac_first)
+    path = _save(doc, tmp_path)
+    p = extract(path)[0]
+    assert p.formulas == []
+    assert len(p.fragments) == 1
+    frag = p.fragments[0]
+    assert "a/b" in frag and "최대" in frag and "V" in frag and "=" in frag
+    from app.services.pipeline import FRAGMENT_MESSAGE, run
+    notices = run(path, "t")["pages"][0]["notices"]
+    assert [n["items"] for n in notices if n["message"] == FRAGMENT_MESSAGE] == [[frag]]
+
+
+def _scattered(page, pieces, x=100.0, base=300.0, size=20.0):
+    """글자를 한 글자씩 오른쪽부터 거꾸로 써서, PyMuPDF가 글자마다 줄을 새로 열게 한다. (수치해석 14쪽 수식과 같은 짜임)
+    pieces: (글자들, 'base'|'sub') 목록을 x 부터 왼쪽에서 오른쪽으로 늘어놓는다. 첨자는 0.6배 크기로 바닥선보다 0.3배 아래.
+    ' '는 글자 크기 0.4배 틈. 끝난 x 를 돌려준다."""
+    font = pymupdf.Font("tiro")
+    glyphs = []
+    for text, kind in pieces:
+        s, y = (size, base) if kind == "base" else (0.6 * size, base + 0.3 * size)
+        for ch in text:
+            if ch == " ":
+                x += 0.4 * size
+                continue
+            glyphs.append((x, y, ch, s))
+            x += font.text_length(ch, fontsize=s)
+    tw = pymupdf.TextWriter(page.rect)
+    for gx, gy, ch, s in sorted(glyphs, key=lambda g: -g[0]):
+        tw.append((gx, gy), ch, font=font, fontsize=s)
+    tw.write_text(page)
+    return x
+
+
+def test_formula_written_one_glyph_at_a_time_is_found(tmp_path):
+    """글자가 하나씩 따로 한 줄로 뽑히는 식('0 = f(x_i) + g(x_i)')도 위치로 다시 한 줄로 모아 수식으로 읽는다.
+    (수치해석 14쪽: 글자마다 줄이 갈려 식이 아무 말 없이 빠지던 것)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _scattered(page, [("0 = f(x", "base"), ("i", "sub"), (") + g(x", "base"), ("i", "sub"), (")", "base")])
+    path = _save(doc, tmp_path)
+    assert len(_lines_with_scripts(pymupdf.open(path)[0])) > 5     # 정말로 글자마다 줄이 갈렸는지
+    p = extract(path)[0]
+    assert [f.latex for f in p.formulas] == ["0 = f(x_{i}) + g(x_{i})"]
+    assert p.fragments == []
+
+
+def test_fraction_with_subscripts_written_one_glyph_at_a_time_is_reported(tmp_path):
+    """분자·분모에 첨자가 있는 분수('x_{i+1} = x_i - f(x_i)/g(x_i)')는 묶지 않지만, 아무 말 없이 빠지지 않고
+    '확인 필요' 조각 하나로 알린다. 분수 앞 본 줄('x_{i+1} = x_i -')을 따로 수식으로 읽지 않는다. (수치해석 14쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    size, base = 20.0, 300.0
+    axis = base - 0.3 * size
+    x = _scattered(page, [("x", "base"), ("i+1", "sub"), (" = x", "base"), ("i", "sub"), (" - ", "base")], base=base)
+    end = max(_scattered(page, [("f(x", "base"), ("i", "sub"), (")", "base")], x + 2, axis - 0.35 * size),
+              _scattered(page, [("g(x", "base"), ("i", "sub"), (")", "base")], x + 2, axis + 0.95 * size))
+    page.draw_rect(pymupdf.Rect(x, axis - 0.6, end + 2, axis + 0.6), color=None, fill=(0, 0, 0))
+    p = extract(_save(doc, tmp_path))[0]
+    assert p.formulas == []
+    assert p.fragments == ["xi+1 = xi - f(xi)/g(xi)"]
+
+
+def test_glyph_row_above_long_fraction_bar_is_reported_not_read(tmp_path):
+    """다시 모은 줄 바로 아래에 분수로 알아보지 못한 긴 분수선이 있으면 그 줄은 분자다. 혼자 수식으로 읽지 않고 '확인 필요'로 알린다.
+    (수치해석 23쪽: 분자 '10^{-6}(50)(-4.579)'가 따로 수식으로 읽히던 것)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    end = _scattered(page, [("y = 3 + 2", "base")])
+    page.draw_rect(pymupdf.Rect(90, 308, max(end + 10, 270), 309), color=None, fill=(0, 0, 0))   # 길이 180pt 넘는 선
+    p = extract(_save(doc, tmp_path))[0]
+    assert p.formulas == []
+    assert p.fragments == ["y = 3 + 2"]
 
 
 # ---------------------------------------------------------------- 4) 그래프 옆 범례, 원본 이미지 지문
@@ -1085,3 +1194,134 @@ def test_many_small_shapes_next_to_chart_keep_legend_search_quick(tmp_path):
     start = time.perf_counter()
     _with_legends(page, [pymupdf.Rect(140, 140, 560, 420)], [], drawings)
     assert time.perf_counter() - start < 1
+
+
+# ---------------------------------------------------------------- 8) 코드 리뷰에서 찾은 것 (글자마다 갈린 줄, 밑줄)
+
+def test_check_mark_on_its_own_line_is_still_a_bullet(tmp_path):
+    """체크 표시가 낱말과 따로 한 줄로 뽑혀도('√' 줄 + 'IoT' 줄) 다시 모은 줄에 글머리표 규칙을 똑같이 쓴다.
+    '√ IoT', '√ Wi-Fi'는 수식이 아니고, '√ A + B'는 기호를 뗀 'A + B'만 수식이다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    kfont = pymupdf.Font("korea")
+    for i, rest in enumerate(["IoT", "Wi-Fi", "A + B"]):
+        y = 175 + 36 * i
+        for x, text, font in ((44 + kfont.text_length("√", fontsize=20) + 6, rest, pymupdf.Font("tiro")), (44, "√", kfont)):
+            tw = pymupdf.TextWriter(page.rect)   # 낱말을 먼저, 기호를 나중에 써서 기호가 따로 한 줄이 되게
+            tw.append((x, y), text, font=font, fontsize=20)
+            tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["A + B"]
+    assert p.fragments == []
+
+
+@pytest.mark.parametrize("word", ["Force", "F"])
+def test_underlined_word_in_formula_line_keeps_formula(tmp_path, word):
+    """식 줄의 낱말에 밑줄을 긋고 바로 아래에 설명 줄이 있으면, 밑줄은 분수선이 아니다.
+    (아래 줄이 밑줄 끝을 넘어 이어지므로 분모가 아니다) 식은 그대로 읽고 뒤섞인 조각을 만들지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    font = pymupdf.Font("tiro")
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((100, 200), word + " = m × a", font=font, fontsize=20)
+    tw.append((100, 224), "where m is mass and a is acceleration", font=font, fontsize=20)
+    tw.write_text(page)
+    page.draw_rect(pymupdf.Rect(99, 203, 101 + font.text_length(word, fontsize=20), 204), color=None, fill=(0, 0, 0))
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [word + " = m × a"]
+    assert p.fragments == []
+
+
+def test_glyph_row_continued_by_ordinary_text_is_not_read_alone(tmp_path):
+    """글자마다 갈린 'x = 4' 바로 뒤에 보통 줄 '+ 3y - 2z = 10'이 이어지면 'x = 4'는 식의 앞부분일 뿐이다.
+    따로 수식으로 읽지 않는다. ('확인 필요'로 알린다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    x = _scattered(page, [("x = 4", "base")])
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((x + 4, 300), "+ 3y - 2z = 10", font=pymupdf.Font("tiro"), fontsize=20)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert "x = 4" not in [f.latex for f in p.formulas]
+    assert "x = 4" in p.fragments
+
+
+def test_big_operator_does_not_turn_row_into_scripts(tmp_path):
+    """줄 맨 앞의 큰 ∑ 하나 때문에 뒤 보통 글자를 모두 첨자로 보지 않는다. ('∑_{xi = 5}'로 읽히던 것)
+    큰 연산자가 든 줄은 범위(첨자) 자리를 알 수 없으므로 수식으로 읽지 않고 '확인 필요'로 알린다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((100, 304), "∑", font=pymupdf.Font("tiro"), fontsize=32)
+    tw.write_text(page)
+    _scattered(page, [("x", "base"), ("i", "sub"), (" = 5", "base")], x=100 + pymupdf.Font("tiro").text_length("∑", fontsize=32) + 2)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(f.latex.startswith("∑_{") for f in p.formulas)
+    assert p.formulas == []
+    assert len(p.fragments) == 1 and "x_{i} = 5" in p.fragments[0]
+
+
+def test_many_single_glyph_lines_are_quick(tmp_path):
+    """한 글자짜리 줄이 아주 많아도(좁은 세로 칸에 4천 개) 오래 걸리지 않는다."""
+    import time
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=5400)
+    tw = pymupdf.TextWriter(page.rect)
+    font = pymupdf.Font("tiro")
+    for k in range(4000):
+        tw.append((100 + (k % 4) * 3, 20 + k * 1.3), "1", font=font, fontsize=6 if k % 400 else 40)
+    tw.write_text(page)
+    path = _save(doc, tmp_path)
+    start = time.time()
+    extract(path)
+    assert time.time() - start < 2.0
+
+
+def _stacked_scripts(page):
+    """'y = x' 뒤에 아래첨자 i 와 위첨자 2 를 같은 자리에 겹쳐 쓴다."""
+    font = pymupdf.Font("tiro")
+    end = _scattered(page, [("y = x", "base")])
+    _scattered(page, [("i", "sub")], x=end)
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((end, 291), "2", font=font, fontsize=12)
+    tw.write_text(page)
+
+
+def _crossed(page):
+    """'y = 4 + b' 위를 가로지르는 도형 (근호 윗줄처럼)"""
+    end = _scattered(page, [("y = 4 + b", "base")])
+    page.draw_line((140, 282), (end, 282))
+
+
+@pytest.mark.parametrize("build,expected", [
+    (lambda page: _scattered(page, [("y = 4 +", "base")]), "y = 4 +"),   # 끝이 연산 기호: 뒤가 잘렸다
+    (_crossed, "y = 4 + b"),                                              # 도형이 걸친다: 근호 같은 글자가 빠졌다
+    (_stacked_scripts, "y = x_{i}^{2}"),                                  # 첨자가 겹쳐 쌓였다
+], ids=["끝잘림", "도형걸침", "첨자겹침"])
+def test_unsure_glyph_row_is_reported_not_read(tmp_path, build, expected):
+    """다시 모은 줄이 틀리게 읽힐 수 있으면 수식으로 읽지 않고 '확인 필요' 조각으로 알린다."""
+    doc = pymupdf.open()
+    build(doc.new_page(width=960, height=540))
+    p = extract(_save(doc, tmp_path))[0]
+    assert p.formulas == []
+    assert p.fragments == [expected]
+
+
+def test_symbol_pieces_of_word_split_korean_sentence_are_not_reported(tmp_path):
+    """낱말마다 줄이 갈린 한글 문장('면적 : 3 m × 3 m 이다')의 기호 조각은 다시 모아 '확인 필요'로 알리지 않는다.
+    (곤충생태학 10쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    x, words = 100.0, []
+    for w in ["면적", ":", "3", "m", "×", "3", "m", "이다"]:
+        font = pymupdf.Font("korea") if "가" <= w[0] <= "힣" else pymupdf.Font("tiro")
+        words.append((x, w, font))
+        x += font.text_length(w, fontsize=20) + 5
+    tw = pymupdf.TextWriter(page.rect)
+    for x, w, font in reversed(words):   # 오른쪽부터 써서 낱말마다 줄이 갈리게
+        tw.append((x, 300), w, font=font, fontsize=20)
+    tw.write_text(page)
+    path = _save(doc, tmp_path)
+    assert len(_lines_with_scripts(pymupdf.open(path)[0])) >= 6   # 정말로 낱말마다 줄이 갈렸는지
+    p = extract(path)[0]
+    assert p.formulas == [] and p.fragments == []

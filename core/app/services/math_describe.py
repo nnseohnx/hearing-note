@@ -1106,9 +1106,15 @@ def _mathy(s: str) -> bool:
     return any(c in s for c in "\\^_=+-*/<>") or any(c in _MATH_ONLY for c in s)
 
 
+# 낱말을 잇는 '-'·'/': 양쪽 다 영어 글자가 두 개 이상 붙은 낱말 ('Wi-Fi', 'TCP/IP'). 'a/b', 'N-1', 'x-1' 은 해당 없음
+_WORD = r"[A-Za-z\d]*[A-Za-z]{2}[A-Za-z\d]*"
+_JOINED_WORD = re.compile(r"(?<![\w\\])" + _WORD + r"(?:[-‐‑/]" + _WORD + r")+(?!\w)")
+
+
 def has_math_signs(line: str) -> bool:
-    """연산·관계 기호나 수학 기호가 하나라도 있는지. (글머리표를 뗀 낱말 'IoT' 같은 것을 수식으로 남기지 않으려고)"""
-    return _mathy(line)
+    """연산·관계 기호나 수학 기호가 하나라도 있는지. (글머리표를 뗀 낱말 'IoT' 같은 것을 수식으로 남기지 않으려고)
+    낱말을 잇는 '-'·'/'('Wi-Fi', 'TCP/IP')는 세지 않는다. 단 미분 'dN/dt' 는 수식 기호로 센다."""
+    return _mathy(_JOINED_WORD.sub(lambda m: m.group() if _DERIV_TEXT.search(m.group()) else " ", line))
 
 
 def _classify_line(line: str) -> str | None:

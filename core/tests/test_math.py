@@ -8,7 +8,7 @@ import pathlib
 import xml.etree.ElementTree as ET
 import pymupdf
 import pytest
-from app.services.math_describe import describe, find_formulas, formula_fragment, normalize, to_korean
+from app.services.math_describe import describe, find_formulas, formula_fragment, has_math_signs, normalize, to_korean
 
 READING_CASES = [
     # 분수
@@ -443,6 +443,19 @@ def test_rule_doc_matches_code():
 def test_math_italic_letters_are_formulas(line):
     """수학용 기울임 글자(𝑁, 𝐵, 𝑡)도 보통 글자처럼 보고 수식인지 판단한다."""
     assert find_formulas(line) == [line]
+
+
+@pytest.mark.parametrize("line,expected", [
+    # 낱말을 잇는 '-'·'/' (양쪽 다 글자 두 개 이상이 붙은 낱말): 수식 기호가 아니다
+    ("Wi-Fi", False), ("TCP/IP", False), ("Wi-Fi 6", False), ("IoT", False),
+    # 수식 기호
+    ("A + B", True), ("a/b", True), ("N-1", True), ("x-1", True), ("B/N0", True),
+    ("dN/dt", True),            # 미분은 글자 두 개씩이어도 수식
+    ("Wi-Fi + 5G", True),       # 낱말 말고 다른 기호가 있으면 수식
+], ids=["WiFi", "TCPIP", "WiFi6", "IoT", "A+B", "a/b", "N-1", "x-1", "B/N0", "dN/dt", "WiFi+5G"])
+def test_word_joining_hyphen_or_slash_is_not_a_math_sign(line, expected):
+    """'Wi-Fi', 'TCP/IP' 처럼 낱말 속의 '-'·'/'는 수식 기호로 세지 않는다. (체크 표시 목록 '√ Wi-Fi'가 수식으로 남던 것)"""
+    assert has_math_signs(line) is expected
 
 
 @pytest.mark.parametrize("line", [
