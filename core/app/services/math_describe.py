@@ -1102,8 +1102,10 @@ def _mathy(s: str) -> bool:
 
 
 def _classify_line(line: str) -> str | None:
-    """줄 하나가 수식인지 본다. "formula"(수식), "fragment"(수식처럼 보이지만 잘린 조각), None(수식 아님)."""
-    s = line.strip()
+    """줄 하나가 수식인지 본다. "formula"(수식), "fragment"(수식처럼 보이지만 잘린 조각), None(수식 아님).
+    수식편집기의 수학용 기울임 글자(𝑁, 𝐵, 𝑡)는 보통 글자로 보고 판단한다. (𝑁0 + 𝐵−𝐷= 𝑁(1) 을 놓치지 않게)"""
+    s = "".join(unicodedata.normalize("NFKC", c) if "\U0001D400" <= c <= "\U0001D7FF" or c == "ℎ" else c
+                for c in line.strip())
     if not 3 <= len(s) <= 120:
         return None
     chars = [c for c in s if not c.isspace()]
@@ -1122,6 +1124,8 @@ def _classify_line(line: str) -> str | None:
     opened, closed = s.count("(") + s.count("["), s.count(")") + s.count("]")   # [0, 1) 같은 반열린구간 허용
     if not has_rel and (s[0] in _BAD_START or opened != closed):
         return "fragment"   # 앞이 잘린 조각("′ x", "+ ^{−}"), 괄호 짝이 안 맞는 조각("(Δt")
+    if has_rel and (s[0] in ")]},;:" or opened != closed):
+        return "fragment"   # 관계 기호가 있어도 앞·뒤가 잘린 식(") = B/N(0)", ", N(t)= N(0)", "1. r= 0 (b= d")
     if s[0] in _REL and not has_math and any(c.isalnum() for c in s):
         return "fragment"   # 왼쪽이 잘린 식("= 3x + 2"): 조용히 버리지 않고 조각으로 알린다
     words = [w for w in re.findall(r"[A-Za-z]{3,}", s) if w.lower() not in _FUNC_NAMES]

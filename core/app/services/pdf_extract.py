@@ -192,19 +192,96 @@ def _is_superscript(span, ref, horizontal: bool, reordered: bool) -> bool:
             and span["origin"][1] < ref["origin"][1] - 0.1 * span["size"])
 
 
-def _lines_with_scripts(page) -> list[Line]:
-    """페이지의 글을 줄 단위로 읽는다. 위첨자는 ^{ }, 아래첨자는 _{ } 로 감싼다. (x2 → x^{2}, xi → x_{i})"""
+def _subpaths(items) -> list[list]:
+    """도형의 선·곡선을 이어진 것끼리 나눈다. (앞 조각의 끝점과 다음 조각의 시작점이 다르면 새 윤곽)"""
+    out, last = [], None
+    for it in items:
+        if not out or last is None or abs(it[1].x - last.x) > 0.05 or abs(it[1].y - last.y) > 0.05:
+            out.append([])
+        out[-1].append(it)
+        last = it[-1]
+    return out
+
+
+def _points_rect(sub) -> pymupdf.Rect:
+    pts = [p for it in sub for p in it[1:]]
+    return pymupdf.Rect(min(p.x for p in pts), min(p.y for p in pts), max(p.x for p in pts), max(p.y for p in pts))
+
+
+def _drawn_parens(drawings) -> list[tuple[pymupdf.Rect, pymupdf.Rect, pymupdf.Rect]]:
+    """수식편집기가 글자 대신 도형으로 그린 괄호 한 쌍을 찾는다. → [(여는 괄호 영역, 닫는 괄호 영역, 도형 영역)]
+
+    곤충생태학 7강의 Cambria Math 식은 괄호 한 쌍을 채우기만 한 도형 하나로 그려서 글자로 뽑히지 않는다.
+    (N(t+1) 이 'Nt+ 1' 로 뽑힘) 아래를 모두 만족하는 것만 괄호로 본다.
+      - 선과 곡선만으로 된 닫힌 윤곽이 딱 둘, 둘 다 곡선이 4개 이상이고 조각이 14개 이하 (대괄호·절댓값은 직선뿐)
+      - 두 윤곽은 좌우로 떨어져 있고, 높이가 도형 높이와 같으며, 폭이 높이의 절반 이하
+      - 왼쪽 윤곽의 맨 위 끝이 오른쪽에(왼쪽으로 불룩한 '('), 오른쪽 윤곽의 맨 위 끝이 왼쪽에(')')
+    사이에 글자가 있는지는 괄호를 넣을 때 따로 본다.
+    """
     out = []
-    for block in page.get_text("dict")["blocks"]:
+    for d in drawings:
+        items = d["items"]
+        if d.get("fill") is None or not 8 <= len(items) <= 30 or any(it[0] not in ("c", "l") for it in items):
+            continue
+        subs = _subpaths(items)
+        if len(subs) != 2:
+            continue
+        glyphs = sorted(((_points_rect(s), s) for s in subs), key=lambda g: g[0].x0)
+        (left, lsub), (right, rsub) = glyphs
+        h = d["rect"].height
+        if h < 6 or left.x1 >= right.x0:
+            continue
+        if not all(sum(it[0] == "c" for it in s) >= 4 and len(s) <= 14
+                   and r.height >= 0.9 * h and r.width <= 0.5 * r.height for r, s in glyphs):
+            continue
+        top_l = min((p for it in lsub for p in it[1:]), key=lambda p: p.y)
+        top_r = min((p for it in rsub for p in it[1:]), key=lambda p: p.y)
+        if top_l.x > left.x0 + 0.4 * left.width and top_r.x < right.x1 - 0.4 * right.width:
+            out.append((left, right, pymupdf.Rect(d["rect"])))
+    return out
+
+
+def _paren_marks(chars: list[tuple[float, float, tuple, bool]], parens) -> tuple[dict, dict, set]:
+    """도형 괄호를 넣을 자리. chars: (가운데 x, 가운데 y, 열쇠, 빈칸인지) 목록.
+    → (열쇠 → 앞에 붙일 글자, 열쇠 → 뒤에 붙일 글자, 지울 빈칸 열쇠)
+    괄호 사이(가로)에 가운데가 오고, 괄호 높이 안에 가운데가 오는 글자가 있을 때만 넣는다.
+    괄호 도형 자리에 PyMuPDF가 끼워 넣은 빈칸은 지운다. ('N (t+1)' 이 아니라 'N(t+1)')"""
+    before, after, drop = defaultdict(str), defaultdict(str), set()
+    for left, right, _ in parens:
+        inner = sorted((c for c in chars if not c[3] and left.x1 - 1 <= c[0] <= right.x0 + 1
+                        and left.y0 <= c[1] <= left.y1), key=lambda c: c[0])
+        if inner:
+            before[inner[0][2]] = "(" + before[inner[0][2]]
+            after[inner[-1][2]] += ")"
+            drop |= {c[2] for c in chars if c[3] and left.y0 <= c[1] <= left.y1
+                     and (left.x0 <= c[0] <= left.x1 or right.x0 <= c[0] <= right.x1)}
+    return before, after, drop
+
+
+def _lines_with_scripts(page, parens=()) -> list[Line]:
+    """페이지의 글을 줄 단위로 읽는다. 위첨자는 ^{ }, 아래첨자는 _{ } 로 감싼다. (x2 → x^{2}, xi → x_{i})
+    parens(_drawn_parens 결과)가 있으면 도형으로 그린 괄호를 그 자리에 ( ) 로 되살린다."""
+    out = []
+    for block in page.get_text("rawdict")["blocks"]:
         for line in block.get("lines", []):
             spans = line["spans"]
             if not spans:
                 continue
+            for sp in spans:
+                sp["text"] = "".join(ch["c"] for ch in sp["chars"])
             horizontal = abs(line["dir"][0] - 1) < 1e-3 and abs(line["dir"][1]) < 1e-3
             # MathType은 아래첨자를 밑글자보다 먼저 써 넣는다: 조각 순서가 위치와 어긋나면 위치 순서로 다시 세운다
             reordered = horizontal and any(b["bbox"][0] < a["bbox"][0] - 1 for a, b in zip(spans, spans[1:]))
             if reordered:
                 spans = sorted(spans, key=lambda sp: sp["bbox"][0])
+            if parens and horizontal:
+                keyed = [((ch["bbox"][0] + ch["bbox"][2]) / 2, (ch["bbox"][1] + ch["bbox"][3]) / 2, (i, j),
+                          not ch["c"].strip())
+                         for i, sp in enumerate(spans) for j, ch in enumerate(sp["chars"])]
+                before, after, drop = _paren_marks(keyed, parens)
+                for i, sp in enumerate(spans):
+                    sp["text"] = "".join(before.get((i, j), "") + ("" if (i, j) in drop else ch["c"])
+                                         + after.get((i, j), "") for j, ch in enumerate(sp["chars"]))
             # 기준 글자: 글자 수가 가장 많은 조각(같으면 큰 것). 큰 ∑·∫·● 하나가 기준이 되어
             # 뒤의 보통 글자를 아래첨자로 잘못 보는 일을 막는다.
             ref = max(spans, key=lambda sp: (len(sp["text"].strip()), sp["size"]))
@@ -228,14 +305,15 @@ def _bullet_kind(line: Line, lines: list[Line]) -> str | None:
     글자만으로는 '-x = 3'(음수)과 '-N1 = 14'(글머리표 + 식), '√2 = 1.414'와 '√ N0 + B = N1'(체크 표시 글머리표)을
     가를 수 없어서 같은 쪽의 배치를 본다.
       - 목록: 같은 쪽에서 같은 기호로 시작하는 줄이 같은 자리(BULLET_ALIGN 안)에 둘 이상 있다
-      - 떨어진 조각: 기호가 뒤 글자와 다른 글꼴의 조각이거나('-' 굴림 + 수식 Cambria Math), 기호 뒤를 띄어 썼다
+      - 떨어진 조각: 기호가 뒤 글자와 다른 글꼴의 조각이거나('-' 굴림 + 수식 Cambria Math), 기호 뒤를 띄어 썼거나,
+        기호만 따로 한 줄로 뽑혔다
     둘 다면 글머리표, 둘 다 아니면 수식 기호, 하나만이면 판단하지 않는다.
     """
     mark = line.text[:1]
     if not mark or mark not in BULLET_MARKS:
         return None
     in_list = sum(1 for o in lines if o.text[:1] == mark and abs(o.rect.x0 - line.rect.x0) <= BULLET_ALIGN) >= 2
-    apart = line.split_mark or line.text[1:2].isspace()
+    apart = line.split_mark or line.text[1:2].isspace() or len(line.text) == 1   # 기호만 따로 한 줄로 뽑힌 것도 떨어진 조각
     if in_list and apart:
         return "bullet"
     return "unsure" if in_list or apart else "symbol"
@@ -285,14 +363,15 @@ def _one_row(chars: list[_Char]) -> bool:
             and min(sizes) >= 0.9 * max(sizes))
 
 
-def _editor_fractions(page, drawings) -> list[tuple[str, pymupdf.Rect]]:
+def _editor_fractions(page, drawings, parens=()) -> list[tuple[str, pymupdf.Rect]]:
     """수식편집기 분수를 다시 묶는다. → [(\\frac 가 든 수식 한 줄, 그 식이 차지한 영역)]
 
     1) 분수선: 두께 BAR_MAX_HEIGHT 이하의 가로 도형. 바로 위 글자 한 줄이 분자, 바로 아래 글자 한 줄이 분모.
        분자·분모에 한글이 있으면 '말로 된 분수'(표 머리 등)라서 묶지 않는다.
     2) 본 줄: 분수선 높이(수식 축)에 가운데가 오는 글자들. 분수선에서 좌우로 글자 크기만큼 안 떨어진 것까지 잇는다.
     3) 묶지 않고 지금처럼 알리는 경우 (틀리게 묶을 수 있으므로)
-       - 식 영역 안에 분수선이 아닌 도형이 있다: 괄호·근호 같은 글자가 도형으로 그려져 글자로 뽑히지 않은 것
+       - 식 영역 안에 분수선이 아닌 도형이 있다: 근호·절댓값 막대 같은 글자가 도형으로 그려져 글자로 뽑히지 않은 것
+         (도형으로 그린 괄호(parens, _drawn_parens)는 ( ) 글자로 되살려 넣으므로 괜찮다)
        - 식 영역 근처에 묶지 못한 글자가 남는다: 첨자, 겹친 분수 등
        - 본 줄에 작은 글자(첨자)가 섞여 있다
     """
@@ -302,6 +381,13 @@ def _editor_fractions(page, drawings) -> list[tuple[str, pymupdf.Rect]]:
     if not bars:
         return []
     chars = [c for c in _page_chars(page) if c.c.strip()]
+    paren_rects = []
+    for left, right, drect in parens:   # 도형 괄호 → 괄호 글자 (크기는 괄호 안 첫 글자를 따른다)
+        inner = sorted((c for c in chars if left.x1 - 1 <= c.cx <= right.x0 + 1 and left.y0 <= c.cy <= left.y1),
+                       key=lambda c: c.rect.x0)
+        if inner:
+            chars += [_Char(left, "(", inner[0].size), _Char(right, ")", inner[0].size)]
+            paren_rects.append(drect)
     fracs = []   # (분수선 영역, 분자 글자, 분모 글자, 크기)
     for d in bars:
         r = d["rect"]
@@ -348,7 +434,7 @@ def _editor_fractions(page, drawings) -> list[tuple[str, pymupdf.Rect]]:
             continue   # 본 줄에 첨자가 섞임
         bar_rects = [fracs[i][0] for i in run_fracs]
         if any(d["rect"].intersects(area) and not d["rect"].contains(area)
-               and not any(d["rect"] == b for b in bar_rects) for d in drawings):
+               and not any(d["rect"] == b for b in bar_rects + paren_rects) for d in drawings):
             continue   # 괄호·근호·절댓값 막대 같은 글자가 도형으로 그려져 있음 (식 전체를 감싼 바탕 상자만 괜찮다)
         near = area + (-size, -0.5 * size, size, 0.5 * size)
         mine = {id(c) for c in run_chars} | {id(c) for i in run_fracs for c in fracs[i][1] + fracs[i][2]}
@@ -360,9 +446,7 @@ def _editor_fractions(page, drawings) -> list[tuple[str, pymupdf.Rect]]:
                 latex += " "
             latex += ("\\frac{" + _join(fracs[v][1]) + "}{" + _join(fracs[v][2]) + "}") if kind == "frac" else v.c
             prev = x1
-        # 긴 식의 가운데만 묶인 것("+ \frac{f''(ξ)}{2!} E")은 쓰지 않는다: 관계 기호가 있고 앞이 잘리지 않은 식만
-        if any(c in latex for c in REL_CHARS) and latex[0] not in CUT_START:
-            out.append((latex, area))
+        out.append((latex, area))
     return out
 
 
@@ -371,8 +455,21 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
     줄 앞 '-'·'√'를 기호로 읽었지만 글머리표일 수도 있는 줄은 따로 모은다.
     수식편집기 분수를 다시 묶은 식은 그 식을 이루던 줄들 대신 넣는다."""
     found, seen, fragments, unsure = [], set(), [], []
-    rebuilt = [(latex, area) for latex, area in _editor_fractions(page, drawings)
-               if not any(_overlaps(area, r, 0.3) for r in skip_rects)]
+    parens = _drawn_parens(drawings)
+    lines = _lines_with_scripts(page, parens)
+    rebuilt = []
+    for latex, area in _editor_fractions(page, drawings, parens):
+        if any(_overlaps(area, r, 0.3) for r in skip_rects):
+            continue
+        latex = latex.lstrip("•●◦▪■▶►").lstrip()   # 동그라미·네모 글머리표는 수식 기호가 아니다 (곤충생태학 31쪽 '• ΔN/Δt')
+        if latex[:1] in BULLET_MARKS:   # 식 앞의 '-'·'√'가 그 자리 줄의 글머리표면 뗀다 (곤충생태학 33쪽 '- ΔN/Δt = …')
+            mark_line = next((l for l in lines if l.text[:1] == latex[0] and abs(l.rect.x0 - area.x0) <= BULLET_ALIGN
+                              and l.rect.y0 < area.y1 and area.y0 < l.rect.y1), None)
+            if mark_line is not None and _bullet_kind(mark_line, lines) == "bullet":
+                latex = latex[1:].lstrip()
+        # 긴 식의 가운데만 묶인 것('+ f″(ξ)/2! E')은 쓰지 않는다: 관계 기호가 있고 앞이 잘리지 않은 식만
+        if any(c in latex for c in REL_CHARS) and latex[0] not in CUT_START:
+            rebuilt.append((latex, area))
     emitted = set()
 
     def add(latex, source, rect):
@@ -380,7 +477,6 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
             seen.add(latex)
             found.append(Formula(latex=latex, source=source, bbox=tuple(rect)))
 
-    lines = _lines_with_scripts(page)
     for line in lines:
         text, rect = line.text, line.rect
         if any(_overlaps(rect, r, 0.3) for r in skip_rects):
