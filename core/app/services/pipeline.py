@@ -2,7 +2,7 @@
 
 빠진 것은 빠졌다고 알린다. (조용히 넘어가지 않는다)
   - 규칙으로 거른 그림은 이유별 개수를 result["filtered"] 에
-  - 오류가 나서 찾지 못한 것, 읽지 않은 수식 조각은 그 쪽의 page["notices"] 에
+  - 오류가 나서 찾지 못한 것, 읽지 않은 수식 조각, 글머리표인지 판단하지 못한 줄 앞 '-'·'√'는 그 쪽의 page["notices"] 에
   - AI가 장식으로 판단한 그림은 버리지 않고 page["decorations"] 에 한 줄 설명으로
 같은 그림이 다시 나오면 AI를 다시 부르지 않고 앞 설명을 다시 쓰며, figure["same_as"] 로 처음 나온 곳을 알린다.
   (숫자 대조는 쪽마다 다시 한다. AI 설명이 실패한 결과는 다시 쓰지 않고, 실패는 그 쪽의 오류 알림으로 남긴다)
@@ -22,6 +22,8 @@ from .verify import check_data_source, consistency_checks, unsupported_numbers
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
                     "수식편집기로 만든 수식이 조각나 뽑혔을 수 있으니 원본에서 확인해 주세요.")
+BULLET_MESSAGE = ("줄 앞의 '-'·'√'가 글머리표인지 수식 기호인지 판단하지 못해 마이너스·루트로 읽은 수식이 있습니다. "
+                  "글머리표라면 그 기호는 빼고 들어 주세요. 원본에서 확인해 주세요.")
 
 
 def _ctx(pages, i, lecture):
@@ -123,6 +125,8 @@ def run(pdf_path: str, lecture: str) -> dict:
                                        "원본 PDF의 그림을 직접 확인해 주세요."})
         if p.fragments:
             notices.append({"level": "check", "message": FRAGMENT_MESSAGE, "items": p.fragments})
+        if p.unsure_bullet:
+            notices.append({"level": "check", "message": BULLET_MESSAGE, "items": p.unsure_bullet})
 
         if tables or figures or formulas or decorations or notices:
             out_pages.append({"number": p.number, "title": p.title, "tables": tables,

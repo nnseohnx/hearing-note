@@ -7,7 +7,7 @@
 """
 import pymupdf
 import pytest
-from app.services.pdf_extract import _lines_with_scripts, extract
+from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, extract
 
 KOREAN = "korea"   # pymupdf 내장 한글 글꼴 이름
 
@@ -276,3 +276,478 @@ def test_text_after_big_bullet_is_not_subscript(tmp_path):
     tw.write_text(page)
     lines = _lines_with_scripts(pymupdf.open(_save(doc, tmp_path))[0])
     assert "_{" not in lines[0][0]
+
+
+# ---------------------------------------------------------------- 4) 선 없이 색칠한 칸으로 만든 표
+
+DX_ROWS = [["구분", "정의", "주요기업"], ["약탈자", "시장을 차지하는 기업", "아마존"],
+           ["트랜스포머", "새 가치를 만드는 기업", "네슬레"], ["공룡", "전통을 지키는 기업", "소매 기업"]]
+
+
+def _filled_table(page, rows=DX_ROWS, xs=(16, 116, 445, 528), ys=(283, 318, 376, 434, 492), white_lines=True):
+    """칸마다 바탕색 네모만 칠한 표. (디지털 트랜스포메이션(DX) 9쪽과 같은 짜임: 검은 테두리 없이 칸 사이에 흰 선)"""
+    fills = [(0.27, 0.45, 0.77), (0.81, 0.83, 0.92), (0.91, 0.92, 0.96), (0.81, 0.83, 0.92)]
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            page.draw_rect(pymupdf.Rect(xs[c], ys[r], xs[c + 1], ys[r + 1]), color=None, fill=fills[r % 4])
+            page.insert_text((xs[c] + 6, ys[r] + 22), text, fontsize=12, fontname=KOREAN)
+    if white_lines:
+        for x in xs:
+            page.draw_line((x, ys[0]), (x, ys[-1]), color=(1, 1, 1), width=1)
+        for y in ys:
+            page.draw_line((xs[0], y), (xs[-1], y), color=(1, 1, 1), width=1)
+
+
+def test_filled_cell_table_with_overlapping_note_box(tmp_path):
+    """색칠한 칸 표 아래에 흰 설명 상자가 조금 겹쳐 있어도 표 모양(4행 3열)을 그대로 읽는다.
+    (find_tables()는 상자의 테두리까지 표 선으로 써서 칸을 잘못 나누거나 표를 놓친다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _filled_table(page)
+    page.draw_rect(pymupdf.Rect(95, 489, 322.5, 514.6), color=None, fill=(1, 1, 1))
+    for k, y in enumerate((496, 504.5, 513)):
+        page.insert_text((95.5, y), f"e.g. 덧붙인 설명 상자의 글 {k + 1}번째 줄", fontsize=7, fontname=KOREAN)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [t.rows for t in p.tables] == [DX_ROWS]
+    assert p.figures == []
+
+
+def test_filled_cell_table_without_any_lines(tmp_path):
+    """흰 선도 없이 바탕색 네모만 맞붙인 표도 표로 읽는다."""
+    doc = pymupdf.open()
+    _filled_table(doc.new_page(width=960, height=540), white_lines=False)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [t.rows for t in p.tables] == [DX_ROWS]
+
+
+def test_stacked_color_boxes_are_not_a_table(tmp_path):
+    """제목 띠 + 본문 상자처럼 위아래로 붙은 색 상자 두 개(한 열)는 표가 아니다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.draw_rect(pymupdf.Rect(60, 100, 900, 150), color=None, fill=(0.27, 0.45, 0.77))
+    page.draw_rect(pymupdf.Rect(60, 150, 900, 400), color=None, fill=(0.91, 0.92, 0.96))
+    page.insert_text((80, 132), "핵심 정리", fontsize=18, fontname=KOREAN)
+    page.insert_text((80, 190), "디지털 전환은 기술보다 조직의 변화가 먼저다.", fontsize=14, fontname=KOREAN)
+    assert extract(_save(doc, tmp_path))[0].tables == []
+
+
+# ---------------------------------------------------------------- 5) 줄 앞의 글머리표 '-'와 마이너스
+
+def _dash_lines(page, lines, x=44.0, y0=175.0, gap=36.0, size=20):
+    """lines: (글머리표, 나머지 글자, 나머지 글꼴) 목록. 글머리표는 한글 글꼴, 나머지는 따로 쓴다.
+    (파워포인트가 글머리표 '-'를 수식과 다른 글꼴의 조각으로 내보내는 것과 같은 짜임)"""
+    tw = pymupdf.TextWriter(page.rect)
+    for k, (mark, rest, font) in enumerate(lines):
+        y = y0 + k * gap
+        xx = x
+        if mark:
+            tw.append((xx, y), mark, font=pymupdf.Font("korea"), fontsize=size)
+            xx += pymupdf.Font("korea").text_length(mark, fontsize=size) + 1
+        tw.append((xx, y), rest, font=pymupdf.Font(font), fontsize=size)
+    tw.write_text(page)
+
+
+def test_dash_bullet_list_is_not_minus(tmp_path):
+    """같은 자리에 '-'로 시작하는 줄이 여럿(목록)이고 '-'가 따로 떨어진 조각이면 글머리표다. 마이너스로 읽지 않는다.
+    (곤충생태학 28쪽 '-N1 = 10 + 0.5 10 −0.1 10 = 14')"""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540),
+                [("-", "N1 = 10 + 5 − 1 = 14", "tiro"), ("-", "N2 = 14 + 7 − 1.4 = 19.6", "tiro"),
+                 ("-", "출생률과 사망률", "korea")])
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["N1 = 10 + 5 − 1 = 14", "N2 = 14 + 7 − 1.4 = 19.6"]
+    assert p.unsure_bullet == []
+
+
+def test_dash_bullet_with_space_in_one_font(tmp_path):
+    """한 글꼴로 '- 식' 처럼 '-' 뒤를 띄어 쓴 목록도 글머리표다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for k, line in enumerate(["- n_x = 100", "- 생존율은 아래와 같다"]):
+        page.insert_text((44, 175 + 36 * k), line, fontsize=20, fontname=KOREAN)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["n_x = 100"]
+
+
+def test_real_negative_formula_keeps_minus(tmp_path, monkeypatch):
+    """혼자 있는 '-x = 3'(한 조각, 목록 아님)은 진짜 음수다. 마이너스로 읽고 '확인 필요'도 붙이지 않는다."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((44, 120), "Solve", fontsize=20)
+    page.insert_text((44, 175), "-x = 3", fontsize=20)
+    path = _save(doc, tmp_path)
+    p = extract(path)[0]
+    assert [f.latex for f in p.formulas] == ["-x = 3"]
+    assert p.unsure_bullet == []
+    from app.services.pipeline import run
+    assert run(path, "t")["pages"][0]["formulas"][0]["reading"].startswith("마이너스 x")
+
+
+@pytest.mark.parametrize("lines,expected", [
+    # 같은 자리에 '-'로 시작하는 줄이 둘이지만 둘 다 한 조각(띄어 쓰지도, 글꼴이 갈리지도 않음): 음수 풀이일 수 있다
+    ([(None, "-x = 3", "tiro"), (None, "-2y = 4", "tiro")], ["-x = 3", "-2y = 4"]),
+    # 혼자 있는 줄인데 '-' 뒤를 띄어 썼다: 목록인지 알 수 없다
+    ([(None, "- x = 3", "tiro")], ["- x = 3"]),
+], ids=["음수두줄", "띄어쓴한줄"])
+def test_unclear_dash_is_kept_and_reported(tmp_path, lines, expected):
+    """판단이 안 서면 지금처럼 '-'를 그대로 두고(마이너스로 읽음), 그 줄을 unsure_bullet 에 남긴다."""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540), lines)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == expected
+    assert p.unsure_bullet == expected
+
+
+def test_check_mark_bullet_list_is_not_root(tmp_path):
+    """같은 자리에 체크 표시(√)로 시작하는 줄이 여럿이고 √가 따로 떨어진 조각이면 글머리표다. 루트로 읽지 않는다.
+    (곤충생태학 27쪽 '√ N0 + B-D= N(1)')"""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540),
+                [("√", "N0 + B − D = N1", "tiro"), ("√", "N0 + 5 − 1 = 14", "tiro")])
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["N0 + B − D = N1", "N0 + 5 − 1 = 14"]
+
+
+def test_real_root_formula_keeps_root(tmp_path):
+    """혼자 있는 '√2 = 1.414'(한 조각)는 진짜 제곱근이다."""
+    doc = pymupdf.open()
+    doc.new_page(width=960, height=540).insert_text((44, 175), "√2 = 1.414", fontsize=20, fontname=KOREAN)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["√2 = 1.414"]
+    assert p.unsure_bullet == []
+
+
+# ---------------------------------------------------------------- 6) 수식편집기 분수 다시 묶기
+
+def _write(tw, x, y, text, size=24):
+    font = pymupdf.Font("tiro")
+    tw.append((x, y), text, font=font, fontsize=size)
+    return x + font.text_length(text, fontsize=size)
+
+
+def _centered(tw, x0, width, y, text, size):
+    """분수선(x0 ~ x0 + width) 가운데에 글자를 놓는다. (수식편집기 분자·분모처럼)"""
+    w = pymupdf.Font("tiro").text_length(text, fontsize=size)
+    return _write(tw, x0 + (width - w) / 2, y, text, size)
+
+
+def _editor_fraction_line(page, x=200.0, axis=300.0, size=24, curves=False):
+    """수식편집기 분수 dN/dt = rN(1 − N/K) 처럼: 분자·분모를 분수선 위아래 따로 쓰고, 나머지는 분수선 높이(수식 축)에 쓴다.
+    (곤충생태학 60쪽과 같은 짜임. 분수선은 얇게 칠한 네모)
+    curves=True 면 괄호를 글자가 아니라 곡선 도형으로 그린다. (곤충생태학 33쪽처럼 괄호가 글자로 뽑히지 않는 식)"""
+    tw = pymupdf.TextWriter(page.rect)
+    font = pymupdf.Font("tiro")
+    base = axis + 0.3 * size          # 본 줄 글자의 바닥선 (가운데가 분수선 높이에 오게)
+
+    def frac(x0, num, den):
+        w = max(font.text_length(num, fontsize=size), font.text_length(den, fontsize=size)) + 2
+        page.draw_rect(pymupdf.Rect(x0, axis - 0.8, x0 + w, axis + 0.8), color=None, fill=(0, 0, 0))
+        _write(tw, x0 + 1, axis - 0.35 * size, num, size)
+        _write(tw, x0 + 1, axis + 0.95 * size, den, size)
+        return x0 + w
+
+    x = frac(x, "dN", "dt") + 6
+    x = _write(tw, x, base, "= rN", size)
+    if curves:
+        page.draw_bezier((x + 8, axis - 10), (x + 2, axis - 4), (x + 2, axis + 4), (x + 8, axis + 10), color=(0, 0, 0))
+        x += 10
+    else:
+        x = _write(tw, x, base, "(", size)
+    x = _write(tw, x, base, "1 − ", size)
+    x = frac(x, "N", "K")
+    if curves:
+        page.draw_bezier((x + 1, axis - 10), (x + 7, axis - 4), (x + 7, axis + 4), (x + 1, axis + 10), color=(0, 0, 0))
+    else:
+        _write(tw, x, base, ")", size)
+    tw.write_text(page)
+
+
+def test_editor_fraction_is_rebuilt(tmp_path):
+    """분수선(얇은 도형) 위아래의 글자를 분자·분모로 다시 묶어 \frac{…}{…}로 읽는다. 조각 알림은 남기지 않는다."""
+    doc = pymupdf.open()
+    _editor_fraction_line(doc.new_page(width=960, height=540))
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"\frac{dN}{dt} = rN(1 − \frac{N}{K})"]
+    assert p.fragments == []
+
+
+def test_two_fractions_in_a_row(tmp_path):
+    """한 줄에 분수가 둘인 식 (곤충생태학 17쪽 5/20 = 16/N)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    for x0, num, den in ((300, "5", "20"), (360, "16", "N")):
+        page.draw_rect(pymupdf.Rect(x0, 299.4, x0 + 26, 300.6), color=None, fill=(0, 0, 0))
+        _centered(tw, x0, 26, 292, num, 18)
+        _centered(tw, x0, 26, 317, den, 18)
+    _write(tw, 334, 305.5, "=", 18)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"\frac{5}{20} = \frac{16}{N}"]
+
+
+def test_fraction_with_unknown_drawn_glyph_is_not_rebuilt(tmp_path):
+    """식 안에 무엇인지 알 수 없는 도형(괄호 모양이 아닌 곡선 한 줄)이 있으면, 글자만 묶으면 그 글자가 빠진 틀린 식이 되므로
+    다시 묶지 않는다. (지금처럼 조각으로 알린다)"""
+    doc = pymupdf.open()
+    _editor_fraction_line(doc.new_page(width=960, height=540), curves=True)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+def test_word_fraction_is_not_rebuilt(tmp_path):
+    """한글 낱말을 선 위아래에 쓴 '말로 된 분수'는 수식으로 묶지 않는다. (곤충생태학 17쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.draw_line((140, 213), (340, 213), color=(0, 0, 0), width=1.2)
+    page.insert_text((150, 205), "두번째 표본의 표지된 개체", fontsize=16, fontname=KOREAN)
+    page.insert_text((150, 232), "두번째 표본의 총 개체수", fontsize=16, fontname=KOREAN)
+    assert extract(_save(doc, tmp_path))[0].formulas == []
+
+
+# ---------------------------------------------------------------- 7) 순서가 뒤바뀐 조각
+
+def test_subscript_written_before_its_base(tmp_path):
+    """MathType처럼 아래첨자(i)를 밑글자(x)보다 먼저 써 넣은 줄도 x_{i}로 읽는다. (수치해석 4쪽에서 i^{x}로 뽑히던 것)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    font = pymupdf.Font("tiro")
+    tw.append((239.3, 317.5), "i", font=font, fontsize=12.4)   # 아래첨자를 먼저
+    tw.append((232.9, 313.7), "x", font=font, fontsize=14.9)   # 밑글자를 나중에 (왼쪽 자리)
+    tw.write_text(page)
+    lines = _lines_with_scripts(pymupdf.open(_save(doc, tmp_path))[0])
+    assert [l.text for l in lines] == ["x_{i}"]
+
+
+def test_bullet_removal_keeps_formula(tmp_path):
+    """글머리표 √를 떼고 나면 수식 찾기가 놓치는 줄('A + B'처럼 관계 기호 없는 식)도 수식으로 남긴다.
+    (곤충생태학 27쪽 '√ 𝑁0 + 𝐵−𝐷= 𝑁(1)': 떼기 전에는 수식이었는데 떼고 나서 사라지면 안 된다)"""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540), [("√", "A + B", "tiro"), ("√", "C + D", "tiro")])
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["A + B", "C + D"]
+
+
+def test_middle_of_long_formula_is_not_rebuilt(tmp_path):
+    """긴 식의 가운데만 묶인 분수('+ f/2 E', 관계 기호 없이 '+'로 시작)는 다시 묶은 식으로 쓰지 않는다. (수치해석 15쪽)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    _write(tw, 300, 307.2, "+", 24)
+    page.draw_rect(pymupdf.Rect(322, 299.2, 342, 300.8), color=None, fill=(0, 0, 0))
+    _write(tw, 323, 291.6, "f", 24)
+    _write(tw, 323, 322.8, "2", 24)
+    _write(tw, 348, 307.2, "E", 24)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+# ---------------------------------------------------------------- 8) 도형으로 그린 괄호
+
+def _drawn_paren_pair(page, left: float, right: float, top: float, bottom: float, w: float = 6.0):
+    """수식편집기가 괄호 한 쌍을 글자 대신 도형 하나로 그린 것: 닫힌 윤곽 두 개(왼쪽 '(' + 오른쪽 ')').
+    (곤충생태학 28쪽 'N(t+1)'의 괄호와 같은 짜임: 윤곽마다 곡선 4개 + 선 2개, 채우기만 있음)"""
+    mid, h = (top + bottom) / 2, bottom - top
+    sh = page.new_shape()
+    for x0, sign in ((left, 1), (right - w, -1)):          # sign 1: '(' 는 왼쪽으로 불룩, -1: ')' 는 오른쪽으로 불룩
+        outer = x0 if sign == 1 else x0 + w
+        inner = x0 + 0.45 * w if sign == 1 else x0 + 0.55 * w
+        tip = x0 + w if sign == 1 else x0
+        sh.draw_bezier((tip, top), (outer, top + 0.2 * h), (outer, mid - 0.1 * h), (outer, mid))
+        sh.draw_bezier((outer, mid), (outer, mid + 0.1 * h), (outer, bottom - 0.2 * h), (tip, bottom))
+        sh.draw_line((tip, bottom), (tip - sign * 0.8, bottom))
+        sh.draw_bezier((tip - sign * 0.8, bottom), (inner, bottom - 0.2 * h), (inner, mid + 0.1 * h), (inner, mid))
+        sh.draw_bezier((inner, mid), (inner, mid - 0.1 * h), (inner, top + 0.2 * h), (tip - sign * 0.8, top))
+        sh.draw_line((tip - sign * 0.8, top), (tip, top))
+    sh.finish(fill=(0, 0, 0), color=None)
+    sh.commit()
+
+
+def _line_with_drawn_parens(page, x=100.0, base=200.0, size=20):
+    """'N(t+1) = N(t) + 5' 를 괄호만 도형으로 그려 쓴다. → 글자로는 'Nt+1 = Nt + 5' 만 뽑힌다."""
+    tw = pymupdf.TextWriter(page.rect)
+    top, bottom = base - 0.75 * size, base + 0.2 * size
+    x = _write(tw, x, base, "N", size)
+    x0 = x
+    x = _write(tw, x + 7, base, "t+1", size)
+    _drawn_paren_pair(page, x0, x + 7, top, bottom)
+    x = _write(tw, x + 7, base, " = N", size)
+    x0 = x
+    x = _write(tw, x + 7, base, "t", size)
+    _drawn_paren_pair(page, x0, x + 7, top, bottom)
+    _write(tw, x + 7, base, " + 5", size)
+    tw.write_text(page)
+
+
+def test_drawn_parentheses_are_restored(tmp_path):
+    """도형으로 그린 괄호 한 쌍을 알아보고 그 자리에 ( ) 를 되살린다. (N(t+1) 이 'N t 플러스 1' 로 읽히지 않게)"""
+    doc = pymupdf.open()
+    _line_with_drawn_parens(doc.new_page(width=960, height=540))
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["N(t+1) = N(t) + 5"]
+
+
+def test_shape_without_text_inside_is_not_a_parenthesis(tmp_path):
+    """괄호 모양이어도 사이에 글자가 없는 도형(장식)은 괄호로 넣지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _drawn_paren_pair(page, 100, 140, 185, 204)
+    page.insert_text((300, 200), "x = 3", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["x = 3"]
+
+
+def test_fraction_with_drawn_parentheses_is_rebuilt(tmp_path):
+    """분수 식 안의 괄호가 도형으로 그려져 있어도, 괄호 모양이면 되살려서 분수를 다시 묶는다.
+    (곤충생태학 33쪽 'ΔN/Δt = (b − d)N(t)')"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    font, size, axis = pymupdf.Font("tiro"), 24, 300.0
+    base = axis + 0.3 * size
+    page.draw_rect(pymupdf.Rect(200, axis - 0.8, 230, axis + 0.8), color=None, fill=(0, 0, 0))
+    _write(tw, 201, axis - 0.35 * size, "dN", size)
+    _write(tw, 201, axis + 0.95 * size, "dt", size)
+    x = _write(tw, 236, base, "= ", size)
+    x0 = x
+    x = _write(tw, x + 8, base, "b − d", size)
+    _drawn_paren_pair(page, x0, x + 8, base - 0.75 * size, base + 0.2 * size, w=7)
+    x = _write(tw, x + 8, base, "N", size)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"\frac{dN}{dt} = (b − d)N"]
+
+
+def test_unclear_bullet_is_reported_in_result(tmp_path, monkeypatch):
+    """판단이 안 선 글머리표 줄(unsure_bullet)은 결과의 그 쪽 notices 에 '확인 필요'로 원문과 함께 올라간다."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540), [(None, "-x = 3", "tiro"), (None, "-2y = 4", "tiro")])
+    path = _save(doc, tmp_path)
+    from app.services.pipeline import run, BULLET_MESSAGE
+    page = run(path, "t")["pages"][0]
+    assert {"level": "check", "message": BULLET_MESSAGE, "items": ["-x = 3", "-2y = 4"]} in page["notices"]
+
+
+def test_round_bullet_before_rebuilt_fraction_is_dropped(tmp_path):
+    """다시 묶은 분수 식 앞의 글머리표 '•'는 떼어 낸다. (곤충생태학 31쪽 '• ΔN/Δt = …')"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    tw.append((282, 305.5), "•", font=pymupdf.Font("korea"), fontsize=18)
+    for x0, num, den in ((300, "5", "20"), (360, "16", "N")):
+        page.draw_rect(pymupdf.Rect(x0, 299.4, x0 + 26, 300.6), color=None, fill=(0, 0, 0))
+        _centered(tw, x0, 26, 292, num, 18)
+        _centered(tw, x0, 26, 317, den, 18)
+    _write(tw, 334, 305.5, "=", 18)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"\frac{5}{20} = \frac{16}{N}"]
+
+
+# ---------------------------------------------------------------- 9) 코드 리뷰에서 나온 퇴행 막기
+
+def test_bordered_table_with_shaded_header_keeps_body_rows(tmp_path):
+    """머리 두 줄만 색칠한 테두리 표: 색칠한 바둑판(머리)이 표 전체를 밀어내서 본문 줄이 사라지면 안 된다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    rows = [["지역", "2023", "2024"], ["", "비율 %", "비율 %"], ["서울", "4.1", "4.0"], ["부산", "3.8", "3.6"],
+            ["대구", "3.5", "3.4"]]
+    for r in range(2):
+        for c in range(3):
+            page.draw_rect(pymupdf.Rect(150 + c * 150, 130 + r * 36, 300 + c * 150, 166 + r * 36),
+                           color=None, fill=(0.8, 0.85, 0.95))
+    _grid_table(page, rows)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [len(t.rows) for t in p.tables] == [5]
+    assert p.tables[0].rows[2] == ["서울", "4.1", "4.0"]
+
+
+def test_large_filled_grid_is_quick(tmp_path):
+    """글자 없는 40×40 색칸 그림(열지도·픽셀 그림)이 있어도 쪽 하나를 몇 초 안에 끝낸다."""
+    import time
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for r in range(40):
+        for c in range(40):
+            page.draw_rect(pymupdf.Rect(100 + c * 10, 50 + r * 10, 110 + c * 10, 60 + r * 10),
+                           color=None, fill=((r * 6) % 256 / 255, (c * 6) % 256 / 255, 0.5))
+    path = _save(doc, tmp_path)
+    start = time.perf_counter()
+    p = extract(path)[0]
+    assert time.perf_counter() - start < 3
+    assert p.tables == []
+
+
+def test_underline_above_short_line_is_not_a_fraction(tmp_path):
+    """밑줄 친 'a = b' 바로 아래에 짧은 줄이 있어도 분수로 묶지 않는다. (분자·분모는 분수선 가운데에 놓인다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((100, 200), "a = b", fontsize=20)
+    page.draw_line((100, 203), (150, 203), color=(0, 0, 0), width=1)
+    page.insert_text((100, 222), "c", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)
+
+
+def test_korean_words_around_fraction_are_not_in_formula(tmp_path):
+    """'따라서 확률 P = 1/6 이다' 처럼 문장 속 분수는 한글 낱말을 빼고 식만 묶는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    kfont = pymupdf.Font("korea")
+    tw.append((100, 305.5), "따라서 확률", font=kfont, fontsize=18)
+    x = _write(tw, 100 + kfont.text_length("따라서 확률 ", fontsize=18), 305.5, "P =", 18)
+    page.draw_rect(pymupdf.Rect(x + 5, 299.4, x + 19, 300.6), color=None, fill=(0, 0, 0))
+    _write(tw, x + 8, 292, "1", 18)
+    _write(tw, x + 8, 317, "6", 18)
+    tw.append((x + 24, 305.5), "이다", font=kfont, fontsize=18)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == [r"P = \frac{1}{6}"]
+
+
+@pytest.mark.parametrize("text", ["✓ x = 3", "✔x = 3"])
+def test_check_mark_alone_is_a_bullet(text):
+    """체크 표시 ✓·✔는 수식 기호로 쓰이지 않으므로 혼자 있어도 글머리표다. ('판단 못 함'으로 알리지 않는다)
+    (내장 글꼴에 ✓ 글자가 없어서 PDF 대신 줄을 직접 만들어 판단만 본다)"""
+    line = Line(text, pymupdf.Rect(44, 160, 140, 180))
+    assert _bullet_kind(line, [line]) == "bullet"
+
+
+def test_check_mark_list_of_words_is_not_formulas(tmp_path):
+    """'√ IoT', '√ AI' 처럼 체크 표시 목록의 낱말은 글머리표를 뗀 뒤 수식으로 남기지 않는다."""
+    doc = pymupdf.open()
+    _dash_lines(doc.new_page(width=960, height=540), [("√", "IoT", "tiro"), ("√", "AI", "tiro"), ("√", "5G", "tiro")])
+    assert extract(_save(doc, tmp_path))[0].formulas == []
+
+
+def test_tall_drawn_parentheses_are_not_put_into_lines(tmp_path):
+    """분수처럼 두 줄 높이를 감싸는 큰 괄호 도형은 줄마다 넣지 않는다. (줄마다 넣으면 'a)' '(b' 처럼 원문이 깨진다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((120, 190), "a", fontsize=20)
+    page.insert_text((120, 230), "b", fontsize=20)
+    _drawn_paren_pair(page, 105, 145, 170, 236, w=10)
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    parens = _drawn_parens(page.get_drawings())
+    assert len(parens) == 1                       # 괄호로는 알아본다 (분수 다시 묶기에서 쓴다)
+    assert sorted(l.text for l in _lines_with_scripts(page, parens)) == ["a", "b"]
+
+
+def test_korean_subscript_in_formula_blocks_rebuild(tmp_path):
+    """식 안의 작은 한글 첨자(V_최대)는 문장 글자가 아니다. 빼고 묶으면 'a/b = V' 라는 틀린 식이 되므로 묶지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    page.draw_rect(pymupdf.Rect(300, 299.4, 326, 300.6), color=None, fill=(0, 0, 0))
+    _centered(tw, 300, 26, 292, "a", 18)
+    _centered(tw, 300, 26, 317, "b", 18)
+    x = _write(tw, 332, 305.5, "= V", 18)
+    tw.append((x, 310), "최대", font=pymupdf.Font("korea"), fontsize=11)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert not any(r"\frac" in f.latex for f in p.formulas)

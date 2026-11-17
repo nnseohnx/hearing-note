@@ -8,7 +8,7 @@ import pathlib
 import xml.etree.ElementTree as ET
 import pymupdf
 import pytest
-from app.services.math_describe import describe, find_formulas, normalize, to_korean
+from app.services.math_describe import describe, find_formulas, formula_fragment, normalize, to_korean
 
 READING_CASES = [
     # 분수
@@ -434,3 +434,36 @@ def test_rule_doc_matches_code():
     assert len(rows) >= 200
     wrong = [(src, reading, to_korean(src)) for src, reading in rows if to_korean(src) != reading]
     assert wrong == [], "문서와 코드의 읽기가 다릅니다 (원문, 문서, 코드): " + repr(wrong[:5])
+
+
+@pytest.mark.parametrize("line", [
+    "𝑁0 + 𝐵−𝐷= 𝑁(1)",          # 수식편집기의 수학용 기울임 글자만으로 된 식 (곤충생태학 27쪽)
+    "𝑁(𝑡+ 1) = 𝑁(𝑡) + 𝑏𝑁(𝑡)",
+])
+def test_math_italic_letters_are_formulas(line):
+    """수학용 기울임 글자(𝑁, 𝐵, 𝑡)도 보통 글자처럼 보고 수식인지 판단한다."""
+    assert find_formulas(line) == [line]
+
+
+@pytest.mark.parametrize("line", [
+    ") = B/N(0)",          # 앞 글('출생률(b')이 다른 줄로 떨어져 나간 조각 (곤충생태학 27쪽)
+    ", N(t)= N(0)",         # 쉼표로 시작: 앞이 잘림 (곤충생태학 35쪽)
+    "1. r= 0 (b= d",        # 괄호 짝이 안 맞음: 뒤가 잘림 (곤충생태학 35쪽)
+    "t) = N(0)e^{rt}",      # 'N(' 과 't) = …' 로 갈라진 조각: 번호표 'a)' 처럼 보여도 뒤에 빈칸이 없다
+])
+def test_cut_lines_with_relation_are_fragments(line):
+    """관계 기호가 있어도 ')' ',' 로 시작하거나 괄호 짝이 안 맞으면 잘린 조각이다. 수식으로 읽지 않고 '확인 필요'로 알린다."""
+    assert find_formulas(line) == []
+    assert formula_fragment(line)
+
+
+@pytest.mark.parametrize("line", [
+    "1) y = 2x + 1",
+    "a) x + y = 3",
+    "가) x = 3",
+    "2) f(x) = x^{2}",
+    "Step 1) x = 2",
+])
+def test_numbered_formulas_are_formulas(line):
+    """번호 '1)', 'a)', '가)' 가 붙은 식은 닫는 괄호 하나 때문에 잘린 조각으로 보지 않는다."""
+    assert find_formulas(line) == [line]

@@ -50,7 +50,7 @@
     <p><strong>확인 필요:</strong> {{ n.message }}</p>
     {% if n["items"] %}
     <details>
-      <summary>읽지 않은 줄 {{ n["items"]|length }}개 원문 보기</summary>
+      <summary>해당 줄 {{ n["items"]|length }}개 원문 보기</summary>
       <ul>{% for line in n["items"] %}<li><code>{{ line }}</code></li>{% endfor %}</ul>
     </details>
     {% endif %}
