@@ -13,7 +13,7 @@
 | `CLAUDE_MODEL` | 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | `claude-haiku-5-5` |
 | `HEARING_NOTE_OUTPUT_DIR` | 내려받기용 결과 HTML을 저장할 폴더. 없으면 `core/output` | 폴더 경로 |
 | `HEARING_NOTE_MAX_UPLOAD_MB` | 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |
-| `HEARING_NOTE_AIHUB_DIR` | AI Hub 차트 데이터(`목록.csv`)가 있는 폴더. 없으면 `data/charts`, `data/aihub` 순서로 찾음 | 폴더 경로 |
+| `HEARING_NOTE_AIHUB_DIR` | AI Hub 차트 데이터(`목록.csv`)가 있는 폴더. 없으면 `data/charts`, `data/aihub`, 저장소 맨 위 폴더 순서로 찾음 | 폴더 경로 |
 
 ## Backend (Spring Boot)
 

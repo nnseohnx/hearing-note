@@ -8,7 +8,7 @@ React로 만들었고, **Backend API(`/api/...`)만** 부릅니다. Core(파이�
 | 화면 | 주소 (기본값 기준) | 내용 |
 |---|---|---|
 | PDF 올리기 | `/tools/hearing-note` | PDF와 강의 제목을 넣고 변환을 시작 |
-| 변환 결과 | `/tools/hearing-note/result` | 쪽(제목2) → 표·그림·수식(제목3) 순서로 설명을 보여 주고, HTML 파일로 내려받기 |
+| 변환 결과 | `/tools/hearing-note/result` | 쪽(제목2) → 표·그림·수식(제목3) 순서로 설명을 보여 주고, 처리하지 못한 곳·확인 필요 알림, 자동으로 거른 그림 수, 장식 그림 목록(쪽 끝, 제목 없음)도 알림. HTML 파일로 내려받기 |
 | 차트 목록(시범) | `/tools/hearing-note/dataset` | AI Hub 차트 데이터 목록 |
 | 차트 하나(시범) | `/tools/hearing-note/dataset/번호` | 정답 설명·값 표를 보고, AI 설명을 만들어 비교 |
 
@@ -55,6 +55,8 @@ npm run dev      # 개발 서버 (포트 5173)
 - 개발 서버(`npm run dev`)가 `/api`로 시작하는 요청을 Backend로 대신 전달합니다(프록시).
   전달할 곳은 `VITE_DEV_BACKEND_URL`로 정합니다. 설정은 `vite.config.ts`에 있습니다.
 - 실제 서비스에서는 화면과 Backend가 같은 주소 아래에 놓인다고 가정합니다. 그래서 코드에 서버 주소가 없습니다.
+- 서버 요청은 `src/api/` 안에서만 합니다. 다른 곳에서 `axios`를 불러오거나 `fetch`를 쓰거나 `http://…` 주소를 적으면
+  `npm run lint`가 오류를 냅니다(링크 `href`와 SVG `xmlns`는 괜찮음). 규칙은 `eslint.config.js`에 있습니다.
 - 응답은 공통 형식(`success`, `code`, `message`, `data`)으로 오고, 화면은 `data`만 꺼내 씁니다.
   오류가 나면 응답의 `message`를 그대로 보여 줍니다. 자세한 내용은 맨 위 폴더의 `API_SPEC.md`를 보세요.
 - 로그인 토큰이 브라우저에 저장되어 있으면 모든 요청에 `Authorization: Bearer <토큰>`을 붙입니다. 없으면 붙이지 않습니다.

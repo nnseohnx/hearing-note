@@ -64,7 +64,7 @@ Core 안에서의 역할 나누기:
 - 응답 모양을 바꾸면 네 곳을 같이 고친다: `core/app/schemas/`, `API_SPEC.md`, `frontend/src/types/`, 내려받기용 `core/app/templates/result.html`.
 - 화면 스타일은 두 곳에 같은 내용이 있다: `frontend/src/styles/`와 `core/app/static/style.css`(내려받기용 HTML). 한쪽을 바꾸면 다른 쪽도 바꾼다.
 - 새 화면이나 새 주소를 추가하면 세 축 모두에 필요한지 먼저 확인하고, 한 번에 한 축씩 작게 고친다.
-- 그림 설명은 Claude API만 쓰고, Anthropic 공식 SDK(`anthropic`)로 부른다. 그 밖의 HTTP 호출은 `httpx`를 쓴다(`requests` 금지). Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
+- 그림 설명과 수식 뜻 고르기(`math_context.py`)는 Claude API만 쓰고, Anthropic 공식 SDK(`anthropic`)로 부른다. 그 밖의 HTTP 호출은 `httpx`를 쓴다(`requests` 금지). Python 3.12에서만 되는 문법은 쓰지 않는다(기준은 3.11).
 - Flask, Jinja 화면, `requirements.txt`를 다시 들여오지 않는다. (Jinja는 내려받기용 HTML을 만드는 데만 쓴다)
 
 ## 5. API 규칙
