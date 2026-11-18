@@ -14,7 +14,8 @@
 | FE lint | `npm run lint` | PASS | 오류 0건 (접근성 규칙 `jsx-a11y` 포함). 2026-11-14에 lint 규칙을 고친 뒤 build · lint를 다시 돌려 통과(이때는 Node.js v24.21.0. v22로는 다시 돌리지 않음) |
 | BE build | `./gradlew clean build` | PASS | 테스트 42개 통과, 실패 0 |
 | Core install | `poetry install` | PASS | Poetry 2가 "`[tool.poetry]` 표기는 옛 방식"이라는 경고를 보여 줌(동작에는 문제 없음) |
-| Core test | `poetry run pytest` | PASS | 테스트 733개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 빠진 것 알리기 시험 25개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함). 같은 날 수식의 뜻 고르기(`math_context.py`)를 넣고 코드 리뷰 지적을 고친 뒤, 2026-11-17에 이 브랜치만 따로 꺼내 Windows 11 · Python 3.11에서 다시 돌려 993개 통과. 수식 뜻 고르기 시험 260건 포함(Claude는 가짜 응답으로 대신함, 실제 호출 없음) |
+| Core test | `poetry run pytest` | PASS | 테스트 733개 통과 (2026-11-16 다시 돌림, Linux · Python 3.11. 구조 규칙 시험 4개, PDF 파싱 시험 21개, 빠진 것 알리기 시험 25개, 수식 읽기 시험 174건, 규칙 문서 대조 시험 1개 포함). 같은 날 수식의 뜻 고르기(`math_context.py`)를 넣고 코드 리뷰 지적을 고친 뒤, 2026-11-17에 이 브랜치만 따로 꺼내 Windows 11 · Python 3.11에서 다시 돌려 993개 통과. 수식 뜻 고르기 시험 260건 포함(Claude는 가짜 응답으로 대신함, 실제 호출 없음). 2026-11-18 테스트셋 평가 도구(`run_testset.py`)가 수식도 비교하게 고친 뒤 Windows 11 · Python 3.11에서 다시 돌려 1125개 통과(평가 도구 시험 8개 포함, 실제 PDF 없이 가짜 변환 결과로) |
+| 테스트셋 평가 | `poetry run python -m app.tools.run_testset --pdfs (연습용 PDF 폴더) --out (임시 폴더)` | PASS | 2026-11-18, API 키 없이(수식 뜻 고르기 호출도 막고) 연습용 PDF 5개(`samples/강의예시/`의 통계학·자료구조·미적분학·경제학원론, `samples/예시_정렬알고리즘.pdf`)로 실행. 비교표 33줄, 수식 요약: 정답 5 · 찾음 15 · 짝지음 5 · MathML 성공 5/5. 실제 테스트셋(`data/testset/pdfs/`)으로는 아직 돌리지 않음 |
 | 훅 시험 | `py -3.11 .claude/hooks/test_guard.py` | PASS | 15개 통과 (2026-11-14. Claude Code 훅의 판정 도구 시험) |
 | API check | API_SPEC 확인 | PASS | 서버 3개를 켜고 아래 "이어서 돌려 본 것"대로 확인 |
 
