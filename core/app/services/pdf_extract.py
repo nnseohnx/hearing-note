@@ -22,12 +22,20 @@ find_tables()는 눈금선이 있는 차트도 표로 잡는다. 그래서 표 �
   '표·Table' 캡션이면 표. 아니면 사선·곡선이 많거나 칸이 거의 비었을 때 차트로 보고,
   '그림·Figure·차트' 캡션이 가까이 있으면 칸이 절반 넘게 빈 것도 차트로 본다.
   (옆 그림의 캡션이 가까이 있어도 칸이 꽉 찬 진짜 표는 표로 남기기 위해서)
-  차트로 판단한 영역은 표에서 빼고 그림(벡터)으로 넘긴다.
+  상자와 연결선으로 된 도식(순서도·조직도)도 표로 잡으므로 _is_diagram()으로 본다. 글자가 든 상자들이 서로 떨어져 있고
+  (진짜 표의 칸은 맞붙어 있다), 상자 밖 선·화살표가 상자에 닿아 있고, 글자 대부분이 상자 안에 있을 때만 도식이다.
+  차트·도식으로 판단한 영역은 표에서 빼고 그림(벡터)으로 넘긴다.
 테두리 선 없이 칸마다 바탕색 네모만 칠한 표는 _filled_tables()가 따로 찾는다. (색칠한 네모가 빈틈없이 바둑판을 이루는 것)
   find_tables()는 표에 겹친 설명 상자의 테두리까지 표 선으로 써서 칸을 잘못 나누거나 표를 놓치기 때문이다.
   find_tables()가 거의 같은 자리(겹친 넓이 / 합친 넓이 0.8 이상)나 바둑판 안에서 찾은 것은 버리고 바둑판 쪽을 쓴다.
   반대로 바둑판을 품거나 걸치는 더 큰 표(머리 줄만 색칠한 테두리 표)는 find_tables() 쪽을 쓰고 바둑판을 버린다.
   쪽에 색 네모가 FILLED_MAX_RECTS개보다 많으면(열지도·픽셀 그림) 바둑판 표를 찾지 않는다. (오래 걸리지 않게)
+
+작은 도형이 수천 개인 쪽에서 PyMuPDF의 도형 묶기(cluster_drawings)와 표 찾기(find_tables)는 도형마다 남은 도형 전체를
+  다시 훑어서 수십 초 걸린다. 도형 묶기는 같은 규칙을 격자로 빠르게 다시 쓴 _cluster_drawings()를 쓴다(결과가 같다).
+  표 찾기는 PyMuPDF 안이라, 떨어진 아주 작은 점이 많은 쪽에서만 그 점들을 빼고 넘긴다. (_table_paths. 표가 될 수 없는 점이지만,
+  PyMuPDF가 선 위치를 맞출 때 멀리 있는 점까지 이어 묶어 표 선을 옮기던 것이 없어져 결과가 좋은 쪽으로 바뀔 수 있다)
+  수식 찾기는 쪽의 글자 정보(rawdict)를 한 번만 읽어 줄 읽기·분수 묶기·글자 줄 모으기가 나눠 쓴다.
 
 줄 앞의 '-'·'√'는 글머리표일 수도, 마이너스·루트일 수도 있다. _bullet_kind()가 같은 쪽의 배치를 보고 가른다.
   글머리표(같은 자리에 같은 기호로 시작하는 줄이 여럿 + 기호가 따로 떨어진 조각)면 떼고 수식을 찾고,
@@ -58,6 +66,7 @@ from dataclasses import dataclass, field
 import bisect
 import itertools
 import re
+import struct
 from typing import NamedTuple
 import pymupdf
 from .math_describe import find_formulas, formula_fragment, has_math_signs
@@ -89,6 +98,16 @@ LEGEND_LINE = 40       # 꺾은선그래프 범례로 볼 짧은 가로선의 �
 LEGEND_GAP = 80        # 그래프와 범례 사이에 둘 수 있는 거리 (pt)
 LEGEND_ITEM_GAP = 60   # 한 범례 안에서 칸(색 칸 + 글자) 사이에 둘 수 있는 틈 (pt)
 LEGEND_MAX_SWATCHES = 200   # 작은 색 도형(또는 짧은 선)이 이보다 많으면(점 그림·외곽선 글자) 그 종류로는 범례를 찾지 않는다 (오래 걸리지 않게)
+DIAGRAM_BOX_MIN = (20, 12)   # 도식 상자로 볼 닫힌 도형의 최소 가로·세로 (pt). 화살촉·점·밑줄은 상자가 아니다
+DIAGRAM_GAP = 8        # 도식 상자끼리 서로 이만큼 이상 떨어져 있어야 함 (pt). 칸이 맞붙거나 흰 선(CELL_GAP)만큼 벌어진 표와 가른다
+DIAGRAM_TEXT_IN_BOXES = 0.7   # 표 후보 안 낱말 중 이 비율 이상이 도식 상자 안에 있어야 함 (몇 칸만 강조 상자를 두른 진짜 표와 가른다)
+DIAGRAM_EDGE = 2       # 상자 테두리 선 두께 여유 (pt): 테두리에서 이만큼 안쪽부터 '상자 안'
+DIAGRAM_TOUCH = 8      # 연결선이 상자 테두리를 따라 겹쳐도 되는 길이 (pt, 또는 그 변의 1/4). 화살촉 너비 정도
+DIAGRAM_MAX_BOXES = 60   # 상자가 이보다 많으면 도식인지 보지 않는다 (칸마다 네모를 그린 큰 표에서 오래 걸리지 않게)
+NEAR = 3               # PyMuPDF가 이웃으로 보는 거리 (pt): cluster_drawings()의 기본 틈, find_tables()의 선 맞추기·잇기·만남 기본 틈
+GRID_CELL = 24         # 도형 묶기에서 가까운 도형만 찾으려고 쪽을 나누는 격자 칸 크기 (pt). 결과에는 영향이 없다
+TINY_SHAPE = 6         # 가로·세로가 모두 이 이하면 아주 작은 도형(점·작은 무늬) (pt)
+ISOLATED_TINY_MAX = 200   # 떨어진 아주 작은 도형이 이보다 많은 쪽은 표 찾기에 그 도형들을 넘기지 않는다 (_table_paths)
 
 CAPTION_RE = re.compile(r"^\s*(그림|표|Figure|Fig\.|Table|차트|그래프)\s*\d+", re.I)
 FIGURE_CAPTION_RE = re.compile(r"^\s*(그림|Figure|Fig\.|차트|그래프)\s*\d+", re.I)
@@ -284,11 +303,11 @@ def _paren_marks(chars: list[tuple[float, float, tuple, bool]], parens) -> tuple
     return before, after, drop
 
 
-def _lines_with_scripts(page, parens=()) -> list[Line]:
+def _lines_with_scripts(page, parens=(), raw=None) -> list[Line]:
     """페이지의 글을 줄 단위로 읽는다. 위첨자는 ^{ }, 아래첨자는 _{ } 로 감싼다. (x2 → x^{2}, xi → x_{i})
     parens(_drawn_parens 결과)가 있으면 도형으로 그린 괄호를 그 자리에 ( ) 로 되살린다."""
     out = []
-    for block in page.get_text("rawdict")["blocks"]:
+    for block in (page.get_text("rawdict") if raw is None else raw)["blocks"]:
         for line in block.get("lines", []):
             spans = line["spans"]
             if not spans:
@@ -364,10 +383,10 @@ class _Char(NamedTuple):
         return (self.rect.x0 + self.rect.x1) / 2
 
 
-def _page_chars(page) -> list[_Char]:
+def _page_chars(page, raw=None) -> list[_Char]:
     """가로줄 글자를 한 글자씩 위치와 함께 읽는다."""
     out = []
-    for block in page.get_text("rawdict")["blocks"]:
+    for block in (page.get_text("rawdict") if raw is None else raw)["blocks"]:
         for line in block.get("lines", []):
             if abs(line["dir"][0] - 1) > 1e-3 or abs(line["dir"][1]) > 1e-3:
                 continue
@@ -410,7 +429,7 @@ def _raw_fraction_text(items, size) -> str:
     return out
 
 
-def _editor_fractions(page, drawings, parens=()) -> tuple[list[tuple[str, pymupdf.Rect]], list[tuple[str, pymupdf.Rect]]]:
+def _editor_fractions(page, drawings, parens=(), raw=None) -> tuple[list[tuple[str, pymupdf.Rect]], list[tuple[str, pymupdf.Rect]]]:
     """수식편집기 분수를 다시 묶는다.
     → ([(\\frac 가 든 수식 한 줄, 그 식이 차지한 영역)], [(묶지 못한 분수 식의 원문, 그 근처 영역)])
     묶지 못한 것은 조용히 버리지 않도록 _formulas()가 '확인 필요' 조각으로 알린다.
@@ -430,7 +449,7 @@ def _editor_fractions(page, drawings, parens=()) -> tuple[list[tuple[str, pymupd
             and d["items"] and all(it[0] in ("l", "re") for it in d["items"])]
     if not bars:
         return [], []
-    chars = [c for c in _page_chars(page) if c.c.strip()]
+    chars = [c for c in _page_chars(page, raw) if c.c.strip()]
     paren_rects = []
     for left, right, drect in parens:   # 도형 괄호 → 괄호 글자 (크기는 괄호 안 첫 글자를 따른다)
         inner = sorted((c for c in chars if left.x1 - 1 <= c.cx <= right.x0 + 1 and left.y0 <= c.cy <= left.y1),
@@ -559,7 +578,7 @@ def _crosses(d_rect, rect) -> bool:
     return (d_rect.x0 <= rect.x1 and rect.x0 <= d_rect.x1 and d_rect.y0 <= rect.y1 and rect.y0 <= d_rect.y1)
 
 
-def _glyph_rows(page, avoid, drawings=(), skip_rects=()) -> list[_GlyphRow]:
+def _glyph_rows(page, avoid, drawings=(), skip_rects=(), raw=None) -> list[_GlyphRow]:
     """글자가 하나씩(또는 숫자 덩어리로) 따로 줄로 뽑힌 식을 위치로 다시 한 줄로 모은다. (수치해석 6장 대부분의 쪽)
     수식 그림을 글자 종류별로(괄호 전부, '1' 전부 …) 오른쪽부터 써 넣은 PDF는 PyMuPDF가 글자마다 줄을 새로 열어서,
     줄 단위로는 수식을 찾지 못하고 식이 아무 말 없이 빠진다.
@@ -586,7 +605,7 @@ def _glyph_rows(page, avoid, drawings=(), skip_rects=()) -> list[_GlyphRow]:
     줄 첫 글자가 글머리표 기호('√' '-')만 따로 뽑힌 줄이면 split_mark 를 켠다. (_formulas 가 글머리표 규칙을 똑같이 쓴다)
     """
     chars, hangul, others = [], [], []   # 모을 글자 (글자, 원래 줄 영역, 원래 줄 글자 수) / 한글 / 모으지 않을 글자
-    for block in page.get_text("rawdict")["blocks"]:
+    for block in (page.get_text("rawdict") if raw is None else raw)["blocks"]:
         for line in block.get("lines", []):
             if abs(line["dir"][0] - 1) > 1e-3 or abs(line["dir"][1]) > 1e-3:
                 continue
@@ -710,9 +729,11 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
     글자가 하나씩 따로 줄로 뽑힌 식은 _glyph_rows()로 다시 한 줄로 모아 찾는다."""
     found, seen, fragments, unsure = [], set(), [], []
     parens = _drawn_parens(drawings)
-    lines = _lines_with_scripts(page, parens)
+    # 쪽의 글자 정보는 한 번만 읽어 나눠 쓴다 (읽기가 수식 찾기 시간의 대부분이다. 줄 읽기가 조각에 덧붙이는 "text" 말고는 고치지 않는다)
+    raw = page.get_text("rawdict")
+    lines = _lines_with_scripts(page, parens, raw)
     rebuilt = []
-    fraction_shapes, missed = _editor_fractions(page, drawings, parens)
+    fraction_shapes, missed = _editor_fractions(page, drawings, parens, raw)
     for latex, area in fraction_shapes:
         if any(_overlaps(area, r, 0.3) for r in skip_rects):
             continue
@@ -727,7 +748,7 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
             rebuilt.append((latex, area))
     # 글자가 하나씩 따로 줄로 뽑힌 식은 다시 한 줄로 모은다 (글자 두 개 이하짜리 줄은 줄 단위로는 찾지 못한다)
     glyph_rows = [g for g in _glyph_rows(page, [area for _, area in fraction_shapes] + [area for _, area in missed],
-                                         drawings, skip_rects)
+                                         drawings, skip_rects, raw)
                   if not any(_overlaps(g.line.rect, r, 0.3) for r in skip_rects)]
     merged = set().union(*(g.members for g in glyph_rows))
     # 묶지 못한 분수 식 중 알릴 것: 표·그림 밖이고 관계 기호가 있는 것. (관계 기호가 없으면 다시 묶을 때도 쓰지 않는
@@ -791,6 +812,97 @@ def _overlaps(a, b, ratio=0.5) -> bool:
     if inter.is_empty:
         return False
     return inter.get_area() > ratio * min(a.get_area(), b.get_area())
+
+
+def _clusters(boxes: list[tuple], window, tol: float = NEAR) -> list[tuple[tuple, list[int]]]:
+    """네모들을 PyMuPDF cluster_drawings()와 같은 규칙으로 묶는다. → [(묶음 영역 (x0, y0, x1, y1), 들어간 네모 번호들)]
+
+    규칙: 아래(y1)·왼쪽(x0)이 가장 앞인 남은 네모에서 시작해, 묶음 영역에서 tol 안에 들어오는 네모를 넣고 영역을 넓히기를
+    더 넣을 것이 없을 때까지 되풀이한다. 영역이 넓어지면 닿는 네모는 늘기만 하므로, 넣는 순서와 관계없이 묶음은 같다.
+    PyMuPDF는 이것을 할 때마다 남은 네모 전체를 훑어서(떨어진 점 4천 개면 수천만 번) 수십 초 걸린다.
+    여기서는 쪽을 GRID_CELL 격자로 나눠 묶음 영역 근처 칸의 네모만 본다.
+    window(쪽 영역 등) 밖으로 나간 네모는 가장자리 칸에 넣는다. (아주 큰 도형도 칸 수가 한정되게. 결과는 같다)
+    """
+    gx0, gy0 = int(window.x0 // GRID_CELL) - 1, int(window.y0 // GRID_CELL) - 1
+    gx1, gy1 = int(window.x1 // GRID_CELL) + 1, int(window.y1 // GRID_CELL) + 1
+
+    def cells(x0, y0, x1, y1):
+        cx0, cx1 = (min(max(int(v // GRID_CELL), gx0), gx1) for v in (x0, x1))
+        cy0, cy1 = (min(max(int(v // GRID_CELL), gy0), gy1) for v in (y0, y1))
+        return ((cx, cy) for cx in range(cx0, cx1 + 1) for cy in range(cy0, cy1 + 1))
+
+    order = sorted(range(len(boxes)), key=lambda i: (boxes[i][3], boxes[i][0]))
+    grid = defaultdict(list)
+    for i, b in enumerate(boxes):
+        for c in cells(*b):
+            grid[c].append(i)
+    alive = [True] * len(boxes)
+    out = []
+    for s in order:
+        if not alive[s]:
+            continue
+        alive[s] = False
+        x0, y0, x1, y1 = boxes[s]
+        members, grew = [s], True
+        while grew:   # 영역 근처 칸을 한 번 다 볼 동안 아무것도 넣지 않았으면 끝
+            grew = False
+            for c in cells(x0 - tol, y0 - tol, x1 + tol, y1 + tol):
+                for j in grid.get(c, ()):
+                    if not alive[j]:
+                        continue
+                    a = boxes[j]
+                    if a[2] < x0 - tol or a[0] > x1 + tol or a[3] < y0 - tol or a[1] > y1 + tol:
+                        continue   # PyMuPDF are_neighbors 와 같은 비교
+                    alive[j] = False
+                    members.append(j)
+                    x0, y0, x1, y1 = min(x0, a[0]), min(y0, a[1]), max(x1, a[2]), max(y1, a[3])
+                    grew = True
+        out.append(((x0, y0, x1, y1), members))
+    return out
+
+
+def _float32(v: float) -> bool:
+    return struct.unpack("f", struct.pack("f", v))[0] == v
+
+
+def _cluster_drawings(page, drawings) -> list[pymupdf.Rect]:
+    """page.cluster_drawings(drawings=drawings)와 결과(묶음 영역과 순서)가 같고 더 빠른 것. 규칙은 _clusters().
+    쪽 안에 다 들어가는 도형만 묶고, 묶음을 아래·왼쪽 순으로 늘어놓은 뒤, 가로·세로가 NEAR 보다 큰 것만 돌려준다.
+    PyMuPDF는 영역을 32비트 실수로 넓히므로, 좌표가 32비트 실수로 정확하지 않거나 뒤집힌 도형이 있으면
+    결과가 조금이라도 달라지지 않게 PyMuPDF 것을 그대로 쓴다. (샘플 PDF에는 그런 도형이 없다)"""
+    area = page.rect
+    rects = [d["rect"] for d in drawings
+             if d["rect"].x0 >= area.x0 and d["rect"].x1 <= area.x1 and d["rect"].y0 >= area.y0 and d["rect"].y1 <= area.y1]
+    if any(r.x1 < r.x0 or r.y1 < r.y0 or not all(_float32(v) for v in r) for r in rects):
+        return page.cluster_drawings(drawings=drawings)
+    found = [pymupdf.Rect(b) for b, _ in _clusters([tuple(r) for r in rects], area)]
+    found = sorted(set(found), key=lambda r: (r.y1, r.x0))   # PyMuPDF와 같은 정리 (같은 영역은 하나로)
+    return [r for r in found if r.width > NEAR and r.height > NEAR]
+
+
+def _table_paths(page, drawings) -> list[dict]:
+    """find_tables(paths=…)에 넘길 도형. find_tables()가 닫힌 도형의 items 에 닫는 선을 덧붙이므로 복사해서 넘긴다.
+    (그대로 넘기면 뒤에서 괄호 도형·분수선을 볼 때 도형 모양이 달라진다)
+
+    떨어진 아주 작은 도형(가로·세로 TINY_SHAPE 이하이고 다른 도형과 NEAR 보다 멀리 떨어진 점·작은 무늬)이
+    ISOLATED_TINY_MAX 개보다 많은 쪽에서는 그 도형들을 빼고 넘긴다. find_tables()는 도형마다 남은 도형 전체를 훑어서,
+    이런 점이 수천 개면 표 찾기만 수십 초 걸린다. (PyMuPDF 안이라 고칠 수 없어서 넘기는 도형을 줄인다)
+    그런 점은 다른 선과 NEAR 안으로 닿지 않아 표 선에 이어지거나(잇기) 칸 꼭짓점이 되지(만나기) 못하고, 혼자서는 칸 하나짜리
+    표만 될 수 있다(extract()는 2줄 이상만 표로 쓴다). 그래도 결과가 달라질 수는 있다: PyMuPDF는 선 위치를 맞출 때 한 축으로만
+    NEAR 안의 값을 이어 묶어서, 멀리 떨어진 점의 x·y 값이 줄줄이 이어지면 진짜 표의 선까지 옮겨 표를 놓친다.
+    빼면 이것이 없어진다(표를 찾게 된다. 시험 test_table_is_found_despite_scattered_dots_snapping_its_lines).
+    짧은 조각을 촘촘히 이어 그린 점선 테두리는 조각끼리 NEAR 안이라 '떨어진' 도형이 아니어서 그대로 넘긴다.
+    점이 적은 보통 쪽은 아무것도 빼지 않는다.
+    돌린 쪽(/Rotate)은 find_tables()가 돌리기 전 좌표로 도형을 다시 읽으므로 이것을 쓰지 않는다. (extract 에서 가린다)
+    """
+    keep = list(range(len(drawings)))
+    boxes = [tuple(d["rect"]) for d in drawings]
+    tiny = {i for i, b in enumerate(boxes) if b[2] - b[0] <= TINY_SHAPE and b[3] - b[1] <= TINY_SHAPE}
+    if len(tiny) > ISOLATED_TINY_MAX and all(b[0] <= b[2] and b[1] <= b[3] for b in boxes):
+        alone = {m[0] for _, m in _clusters(boxes, page.rect) if len(m) == 1 and m[0] in tiny}
+        if len(alone) > ISOLATED_TINY_MAX:
+            keep = [i for i in keep if i not in alone]
+    return [dict(drawings[i], items=list(drawings[i]["items"]), rect=pymupdf.Rect(drawings[i]["rect"])) for i in keep]
 
 
 def _repeated_images(infos_per_page: list[list[dict]]) -> set:
@@ -866,6 +978,96 @@ def _is_chart(table, rect, caption: str, drawings) -> bool:
         return True
     # 옆·위 그림의 캡션이 가까이 있을 수도 있으므로, 캡션만 믿지 않고 칸이 절반 넘게 비었을 때만 차트로 본다
     return figure_caption and filled < CAPTIONED_CHART_FILLED
+
+
+def _is_diagram(page, rect, drawings) -> bool:
+    """find_tables()가 잡은 표 후보가 사실은 상자와 연결선으로 된 도식(순서도·조직도·가지 그림)인지.
+
+    find_tables()는 상자 테두리와 연결선을 표 선으로 써서, 상자 사이 빈 곳까지 칸으로 나눈 빈칸투성이 표를 만든다.
+    아래를 모두 만족할 때만 도식으로 본다. (진짜 표를 그림으로 보내면 칸 내용을 표로 읽을 수 없게 되므로 좁게 잡는다)
+      - 글자가 든 닫힌 도형(상자)이 둘 이상이고, 상자끼리 모두 DIAGRAM_GAP 이상 떨어져 있다.
+        진짜 표의 칸은 맞붙어 있다. (칸마다 테두리를 그린 표, 색칠한 칸 표, 머리 줄만 색칠한 표, 칸 사이 흰 선)
+      - 상자 테두리를 따라 그은 다른 선이 없다. 진짜 표에서 머리 줄·줄무늬·합계 줄만 칠한 띠는 서로 떨어져 있고 글자도
+        많이 품지만, 그 테두리를 따라 표 선이 지나간다. 도식 상자는 테두리를 상자 도형이 스스로 그린다.
+      - 상자 바깥의 선이나 화살표가 상자 테두리에 거의 직각으로 닿아 있다(연결선). 연결선 없이 떨어진 상자만 늘어놓은 것은
+        지금처럼 둔다. 테두리를 따라 길게 닿는 선은 연결선이 아니다.
+      - 표 후보 안 낱말의 DIAGRAM_TEXT_IN_BOXES 이상이 상자 안에 있다. (선으로 그린 진짜 표에서 몇 칸만 강조 상자를
+        두르면, 표 선이 그 상자에 닿아 연결선처럼 보이지만 글자 대부분은 상자 밖 보통 칸에 있다)
+    캡션은 쓰지 않는다. 도식 바로 위 표의 '표 1.' 캡션이 가까이 있을 수 있기 때문이다. (차트와 달리 모양만으로 가를 수 있다)
+    빈칸 비율도 쓰지 않는다. 빈칸이 조금 있는 진짜 표와 상자 사이를 칸으로 나눈 도식이 겹치기 때문이다.
+    상자가 DIAGRAM_MAX_BOXES 개보다 많으면 보지 않는다(표로 둔다). 칸마다 네모를 따로 그린 큰 표에서 상자끼리 견주기가
+    칸 수의 제곱만큼 걸리기 때문이다.
+    20×12pt 이상의 닫힌 장식 도형(굵은 화살표·갈매기 모양·그림자)도 상자로 세므로, 그런 것으로 이은 도식은 표로 남는다.
+    """
+    E = DIAGRAM_EDGE
+    boxes, others = [], []
+    for d in _inside(drawings, rect):
+        r = tuple(d["rect"])
+        closed = (d.get("fill") is not None or d.get("closePath")
+                  or any(it[0] in ("re", "qu") for it in d["items"]))
+        if closed and r[2] - r[0] >= DIAGRAM_BOX_MIN[0] and r[3] - r[1] >= DIAGRAM_BOX_MIN[1]:
+            boxes.append(r)
+        else:
+            others.append((r, d))
+    if len(boxes) < 2 or len(boxes) > DIAGRAM_MAX_BOXES:
+        return False
+    centers = [((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in page.get_text("words", clip=rect)]
+
+    def holds(b, x, y):
+        return b[0] <= x <= b[2] and b[1] <= y <= b[3]
+
+    def contains(a, b):
+        return a[0] <= b[0] and a[1] <= b[1] and b[2] <= a[2] and b[3] <= a[3]
+
+    # 다른 상자를 품은 큰 도형(표·도식 전체를 두른 테두리, 바탕)은 상자가 아니다. 같은 자리에 두 번 그린 것은 하나로
+    boxes = [b for b in boxes if not any(o != b and contains(b, o) for o in boxes)]
+    boxes = list({tuple(round(v, 1) for v in b): b for b in boxes}.values())
+    text_boxes = [b for b in boxes if any(holds(b, x, y) for x, y in centers)]
+    if len(text_boxes) < 2:
+        return False
+    for a, b in itertools.combinations(boxes, 2):
+        dx, dy = max(b[0] - a[2], a[0] - b[2], 0), max(b[1] - a[3], a[1] - b[3], 0)
+        if dx * dx + dy * dy < DIAGRAM_GAP * DIAGRAM_GAP:
+            return False   # 맞붙은 칸이 있다: 표
+    inside = sum(1 for x, y in centers if any(holds(b, x, y) for b in text_boxes))
+    if inside < DIAGRAM_TEXT_IN_BOXES * len(centers):
+        return False
+
+    def ruled(b):   # 상자 테두리 한 변의 절반 이상을 따라 다른 선이 지나간다: 표의 줄·칸이다
+        top = bottom = left = right = 0.0
+        for r, _ in others:
+            if r[3] - r[1] <= 2 * E:   # 가로선
+                along = min(r[2], b[2]) - max(r[0], b[0])
+                cy = (r[1] + r[3]) / 2
+                top += along if along > 0 and abs(cy - b[1]) <= E else 0
+                bottom += along if along > 0 and abs(cy - b[3]) <= E else 0
+            if r[2] - r[0] <= 2 * E:   # 세로선
+                along = min(r[3], b[3]) - max(r[1], b[1])
+                cx = (r[0] + r[2]) / 2
+                left += along if along > 0 and abs(cx - b[0]) <= E else 0
+                right += along if along > 0 and abs(cx - b[2]) <= E else 0
+        w, h = b[2] - b[0], b[3] - b[1]
+        return max(top, bottom) >= 0.5 * w or max(left, right) >= 0.5 * h
+    if any(ruled(b) for b in text_boxes):
+        return False
+
+    def connects(r, d):   # 상자 밖에서 상자 테두리에 거의 직각으로 닿는 선·화살촉 (흰 선은 칸 사이 구분선이라 보지 않는다)
+        if all(c is None or _color(c) == (1.0, 1.0, 1.0) for c in (d.get("color"), d.get("fill"))):
+            return False
+        for b in text_boxes:
+            ix0, iy0, ix1, iy1 = b[0] + E, b[1] + E, b[2] - E, b[3] - E
+            if r[0] < ix1 and ix0 < r[2] and r[1] < iy1 and iy0 < r[3]:
+                continue   # 상자 안으로 들어간다
+            if not (b[0] - NEAR <= r[2] and r[0] <= b[2] + NEAR and b[1] - NEAR <= r[3] and r[1] <= b[3] + NEAR):
+                continue   # 닿지 않는다
+            along_x = min(r[2], b[2]) - max(r[0], b[0])   # 위·아래 테두리를 따라 겹친 길이
+            along_y = min(r[3], b[3]) - max(r[1], b[1])   # 왼쪽·오른쪽 테두리를 따라 겹친 길이
+            if (r[3] <= iy0 or r[1] >= iy1) and along_x <= max(DIAGRAM_TOUCH, 0.25 * (b[2] - b[0])):
+                return True
+            if (r[2] <= ix0 or r[0] >= ix1) and along_y <= max(DIAGRAM_TOUCH, 0.25 * (b[3] - b[1])):
+                return True
+        return False
+    return any(connects(r, d) for r, d in others)
 
 
 def _fill_rects(drawings, page_rect) -> list[pymupdf.Rect]:
@@ -1173,16 +1375,22 @@ def extract(pdf_path: str) -> list[Page]:
         if page.number in image_failed:
             p.errors.append("이미지를 읽는 중에 오류가 나서 이 쪽의 이미지 그림을 찾지 못했습니다. " + CHECK_ORIGINAL)
         try:
-            drawings = page.get_drawings()
+            drawings, drawings_read = page.get_drawings(), True
         except Exception:
-            drawings = []
+            drawings, drawings_read = [], False
             p.errors.append("도형을 읽는 중에 오류가 나서 이 쪽의 도형 그림과 표 테두리를 찾지 못했습니다. " + CHECK_ORIGINAL)
 
-        # ---- 표 (차트로 판단한 것은 빼서 그림으로 넘긴다) ----
+        # ---- 표 (차트·도식으로 판단한 것은 빼서 그림으로 넘긴다) ----
         chart_rects, found, grids = [], [], []   # found: (영역, 표)  grids: 색칠한 칸 표 (영역, 행)
         try:
             grids = _filled_tables(page, drawings)
-            for t in page.find_tables().tables:
+            # 도형을 못 읽었거나 돌린 쪽이면 예전처럼 find_tables()가 직접 읽게 둔다
+            # (돌린 쪽은 find_tables()가 돌리기 전 좌표로 도형을 다시 읽는다. 우리 도형을 넘기면 좌표가 어긋난다)
+            if drawings_read and page.rotation == 0:
+                tables = page.find_tables(paths=_table_paths(page, drawings))
+            else:
+                tables = page.find_tables()
+            for t in tables.tables:
                 rows = [[_cell_text(page, c) for c in r.cells] for r in t.rows]
                 rows = [r for r in rows if any(r)]
                 if len(rows) >= 2:
@@ -1193,7 +1401,7 @@ def extract(pdf_path: str) -> list[Page]:
                         continue
                     caption = _caption_near(page, rect)
                     try:
-                        chart = _is_chart(t, rect, caption, drawings)
+                        chart = _is_chart(t, rect, caption, drawings) or _is_diagram(page, rect, drawings)
                     except Exception:   # 판단하다 실패하면 예전처럼 표로 남긴다
                         chart = False
                     if chart:
@@ -1228,7 +1436,7 @@ def extract(pdf_path: str) -> list[Page]:
 
         # ---- 그림 (벡터로 그린 차트) ----
         try:
-            for n, rect in enumerate(page.cluster_drawings(drawings=drawings) if drawings else []):
+            for n, rect in enumerate(_cluster_drawings(page, drawings) if drawings else []):
                 key = f"도형:{page.number}:{n}"
                 if rect.width < MIN_SIZE or rect.height < MIN_SIZE:   # 밑줄·글머리표 같은 작은 도형 (세지 않음)
                     continue
