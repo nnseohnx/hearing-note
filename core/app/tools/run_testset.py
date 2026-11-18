@@ -12,7 +12,8 @@
   그래서 '같은 파일, 같은 쪽' 안에서만 짝짓는다. 어긋남이 그 쪽 안에만 머문다.
   - 쪽 안에서는 정답_핵심값(사람이 적은 원래 식)과 프로그램이 PDF에서 뽑은 식(source)이 가장 닮은 것끼리 먼저 짝짓는다.
     한 쪽에 수식이 셋인데 정답은 하나만 적었을 때, 순서로 맞추면 엉뚱한 첫 수식과 짝지어지기 때문이다.
-  - 정답_핵심값이 비어 있는 정답은 남은 프로그램 수식과 번호 순서대로 짝짓는다.
+  - 너무 안 닮았으면(SIM_MIN 미만) 짝짓지 않는다. 정답 수식을 놓치고 엉뚱한 식만 찾았을 때 성공으로 세지 않으려고.
+  - 정답_핵심값이 비어 있는 정답은 남은 프로그램 수식과 번호 순서대로 짝짓고, '확인필요' 칸에 그렇다고 적는다.
   - 짝이 없는 프로그램 수식은 정답 칸을 비운 줄로, 짝이 없는 정답은 '프로그램이 찾지 못함' 줄로 남긴다.
   - 정답표에 쪽이 비어 있으면 짝지을 수 없다 (찾지 못함 줄로 남는다).
 """
@@ -64,13 +65,14 @@ def mathml_problem(m: dict) -> str:
     except ET.ParseError:
         return "올바른 XML이 아님"
     if root.tag != f"{{{MATHML_NS}}}math":
-        return "맨 바깥이 <math>가 아님"
+        return "맨 바깥이 MathML 이름공간의 <math>가 아님"
     return ""
 
 
 def _page_no(text: str) -> int | None:
-    text = (text or "").strip()
-    return int(text) if text.isdigit() else None
+    """정답표의 쪽 칸 → 쪽 번호. '4', '4쪽', 'p.4'처럼 적어도 첫 숫자를 쓴다. 숫자가 없으면 None."""
+    found = re.search(r"\d+", text or "")
+    return int(found.group()) if found else None
 
 
 def _number(a: dict) -> int:
@@ -78,10 +80,17 @@ def _number(a: dict) -> int:
     return int(n) if n.isdigit() else 10**9   # 번호가 없으면 그 쪽의 맨 뒤로
 
 
+# 정답_핵심값과 식 모양이 이만큼(0~1)은 닮아야 짝짓는다. 이보다 덜 닮으면 '찾지 못함'과 '정답 없는 수식'으로 따로 남긴다.
+# 프로그램이 정답 수식은 놓치고 같은 쪽의 엉뚱한 식만 찾았을 때, 그 식과 짝지어 성공으로 세지 않게 하려는 것.
+# 연습용 PDF 5개에서 맞는 짝은 0.47 이상, 같은 쪽의 다른 식은 대부분 0.40 이하였다. (팀 확인 필요)
+SIM_MIN = 0.45
+SIM_CHECK = 0.8   # 짝지었지만 이보다 덜 닮았으면 '확인필요' 칸에 닮은 정도를 적는다
+
+
 def _shape(text: str) -> str:
     """식 모양만 남긴다: 위·아래첨자 글자(₀ ¹ ²)는 보통 글자로, 첨자 표시(_ ^ { })와 띄어쓰기는 지운다.
     예) '∫₀¹ x² dx = 1/3' 과 '∫_{0}^{1} x^{2} dx = 1/3' → 둘 다 '∫01x2dx=1/3'"""
-    return re.sub(r"[\s_^{}]", "", unicodedata.normalize("NFKC", text or "")).lower()
+    return re.sub(r"[\s_^{}]", "", unicodedata.normalize("NFKC", text or "")).replace("−", "-")
 
 
 def _similarity(m: dict, a: dict) -> float:
@@ -89,30 +98,41 @@ def _similarity(m: dict, a: dict) -> float:
     return difflib.SequenceMatcher(None, _shape(m.get("source") or m.get("latex", "")), want).ratio() if want else 0.0
 
 
-def _pair_page(progs: list[dict], ans: list[dict]) -> list[tuple[dict | None, dict | None]]:
-    """한 쪽 안의 짝짓기. 식 모양이 가장 닮은 짝부터 고르고, 남은 것은 번호 순서대로."""
-    scored = sorted(((_similarity(m, a), -i, -j, i, j) for i, m in enumerate(progs) for j, a in enumerate(ans)
-                     if a.get("정답_핵심값", "").strip()), reverse=True)   # 점수가 같으면 번호가 작은 것 먼저
+def _pair_page(progs: list[dict], ans: list[dict]) -> list[tuple[dict | None, dict | None, str]]:
+    """한 쪽 안의 짝짓기 → [(프로그램 수식, 정답 줄, 사람이 확인할 점)].
+
+    정답_핵심값이 있는 정답은 식 모양이 가장 닮은 짝부터 고른다(SIM_MIN 미만은 짝짓지 않음).
+    정답_핵심값이 없는 정답만 남은 수식과 번호 순서대로 짝짓는다.
+    """
+    keyed = [j for j, a in enumerate(ans) if a.get("정답_핵심값", "").strip()]
+    scored = sorted(((_similarity(progs[i], ans[j]), -i, -j, i, j) for i in range(len(progs)) for j in keyed),
+                    reverse=True)   # 점수가 같으면 번호가 작은 것 먼저
     used_p, used_a, pairs = set(), set(), []
-    for *_, i, j in scored:
+    for score, _, _, i, j in scored:
+        if score < SIM_MIN:
+            break
         if i not in used_p and j not in used_a:
             used_p.add(i)
             used_a.add(j)
-            pairs.append((i, j))
+            note = f"정답과 식 모양이 조금 다름(닮은 정도 {score:.0%})" if score < SIM_CHECK else ""
+            pairs.append((i, j, note))
     rest_p = [i for i in range(len(progs)) if i not in used_p]
-    rest_a = [j for j in range(len(ans)) if j not in used_a]
-    pairs += list(zip(rest_p, rest_a))
-    pairs += [(i, None) for i in rest_p[len(rest_a):]] + [(None, j) for j in rest_a[len(rest_p):]]
+    no_key = [j for j in range(len(ans)) if j not in used_a and j not in keyed]
+    pairs += [(i, j, "정답_핵심값이 없어 번호 순서로 짝지음") for i, j in zip(rest_p, no_key)]
+    used_p |= {i for i, _ in zip(rest_p, no_key)}
+    used_a |= {j for _, j in zip(rest_p, no_key)}
+    pairs += [(i, None, "") for i in range(len(progs)) if i not in used_p]
+    pairs += [(None, j, "") for j in range(len(ans)) if j not in used_a]
     # 프로그램 번호 순서로 늘어놓는다 (찾지 못한 정답은 맨 뒤)
     pairs.sort(key=lambda p: (p[0] is None, p[0] if p[0] is not None else p[1]))
-    return [(progs[i] if i is not None else None, ans[j] if j is not None else None) for i, j in pairs]
+    return [(progs[i] if i is not None else None, ans[j] if j is not None else None, note) for i, j, note in pairs]
 
 
-def pair_formulas(found: list[tuple[int, dict]], answers: list[dict]) -> list[tuple[int | None, dict | None, dict | None]]:
+def pair_formulas(found: list[tuple[int, dict]], answers: list[dict]) -> list[tuple[int | None, dict | None, dict | None, str]]:
     """한 PDF의 수식을 정답과 짝짓는다. 같은 쪽 안에서, 식 모양이 닮은 것끼리. (짝짓는 이유는 맨 위 설명)
 
     found: [(쪽, 프로그램 수식)], answers: 그 PDF의 '수식' 정답 줄
-    돌려주는 값: [(쪽, 프로그램 수식 또는 None, 정답 줄 또는 None)] 쪽 순서대로
+    돌려주는 값: [(쪽, 프로그램 수식 또는 None, 정답 줄 또는 None, 사람이 확인할 점)] 쪽 순서대로
     """
     by_page: dict[int | None, tuple[list, list]] = defaultdict(lambda: ([], []))
     for page, m in found:
@@ -125,29 +145,29 @@ def pair_formulas(found: list[tuple[int, dict]], answers: list[dict]) -> list[tu
         progs = sorted(by_page[page][0], key=lambda m: m["no"])
         ans = sorted(by_page[page][1], key=_number)
         if page is None:   # 쪽을 모르는 정답은 짝지을 수 없다
-            pairs += [(None, None, a) for a in ans]
+            pairs += [(None, None, a, "정답표에 쪽 번호가 없어 짝짓지 못함") for a in ans]
             continue
-        pairs += [(page, m, a) for m, a in _pair_page(progs, ans)]
+        pairs += [(page, m, a, note) for m, a, note in _pair_page(progs, ans)]
     return pairs
 
 
-def formula_row(pdf_name: str, page: int | None, m: dict | None, a: dict | None) -> list:
-    """수식 짝 하나 → 비교표 한 줄."""
+def formula_row(pdf_name: str, page: int | None, m: dict | None, a: dict | None, note: str = "") -> list:
+    """수식 짝 하나 → 비교표 한 줄. note 는 짝짓기에서 사람이 확인할 점."""
     a = a or {}
+    check = [note] if note else []
     if m is None:
-        desc, check, no = NOT_FOUND, "", ""
+        desc, no = NOT_FOUND, ""
     else:
         problem = mathml_problem(m)
         desc = (f"읽기: {m.get('reading', '')} / LaTeX: {m.get('latex', '')} / "
                 f"MathML: {'성공' if not problem else '실패(' + problem + ')'}")
-        check = []
         if m.get("unknown"):
             check.append("규칙에 없는 기호 " + " ".join(m["unknown"]))
         if m.get("chosen_by") == "neutral":
             check.append("뜻을 고르지 못해 기본 읽기")
-        check, no = ", ".join(check), m["no"]
+        no = m["no"]
     return [pdf_name, page if page is not None else "", "수식", no, desc, a.get("번호", ""),
-            a.get("정답_한줄요약", ""), a.get("정답_핵심값", ""), check, ""]
+            a.get("정답_한줄요약", ""), a.get("정답_핵심값", ""), ", ".join(check), ""]
 
 
 def compare_rows(pdf_name: str, result: dict, answers: list[dict]) -> tuple[list[list], list]:
@@ -167,17 +187,17 @@ def compare_rows(pdf_name: str, result: dict, answers: list[dict]) -> tuple[list
                          ", ".join(f.get("warn", [])), ""])
     found = [(p["number"], m) for p in result["pages"] for m in p.get("formulas", [])]
     pairs = pair_formulas(found, [a for a in mine if a.get("종류") == "수식"])
-    rows += [formula_row(pdf_name, page, m, a) for page, m, a in pairs]
+    rows += [formula_row(pdf_name, page, m, a, note) for page, m, a, note in pairs]
     return rows, pairs
 
 
 def formula_summary(pairs: list) -> dict:
-    """수식 짝 목록 → 요약 숫자."""
-    s = {"정답": sum(a is not None for _, _, a in pairs),
-         "찾음": sum(m is not None for _, m, _ in pairs),
-         "짝지음": sum(m is not None and a is not None for _, m, a in pairs),
-         "성공_짝지음": sum(m is not None and a is not None and not mathml_problem(m) for _, m, a in pairs),
-         "성공_찾음": sum(m is not None and not mathml_problem(m) for _, m, _ in pairs)}
+    """수식 짝 목록 [(쪽, 프로그램 수식, 정답 줄, 확인할 점)] → 요약 숫자."""
+    s = {"정답": sum(a is not None for _, _, a, _ in pairs),
+         "찾음": sum(m is not None for _, m, _, _ in pairs),
+         "짝지음": sum(m is not None and a is not None for _, m, a, _ in pairs),
+         "성공_짝지음": sum(m is not None and a is not None and not mathml_problem(m) for _, m, a, _ in pairs),
+         "성공_찾음": sum(m is not None and not mathml_problem(m) for _, m, _, _ in pairs)}
     return s
 
 
@@ -231,6 +251,10 @@ def main(argv: list[str] | None = None, run_fn=None) -> dict:
         w.writerow(HEADER)
         w.writerows(rows)
     print(f"완료: {len(rows)}개 항목 → {args.out / '비교표.csv'}")
+    # 정답표에는 있는데 이번에 돌리지 않은 파일. 파일명 오타면 정답 수가 조용히 줄어드니 알려 준다
+    skipped = sorted({a.get("파일명", "") for a in answers} - {p.name for p in pdfs})
+    if skipped:
+        print(f"정답표에만 있고 이번에 돌리지 않은 파일 {len(skipped)}개(정답 수에서 뺌): {', '.join(skipped)}")
     s = formula_summary(all_pairs)
     print("\n".join(summary_lines(s)))
     return s

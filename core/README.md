@@ -66,7 +66,7 @@ py -3.11 -m poetry run python -m app.tools.run_testset
 
 테스트셋(`data/testset/pdfs/`)의 PDF를 모두 변환해 `data/results/비교표.csv`(표·그림·수식을 정답표와 나란히)를 만들고,
 끝나면 수식 요약(정답 수, 찾은 수, 짝지은 수, MathML 성공 수와 비율)을 화면에 찍습니다.
-다른 폴더로 돌리려면 `--pdfs (PDF 폴더) --out (결과 폴더)`를 붙입니다. 정답표 적는 법과 수식 짝짓기·성공 기준은 `data/README.md`에 있습니다.
+다른 폴더로 돌리려면 `--pdfs (PDF 폴더) --out (결과 폴더)`를, 다른 정답표를 쓰려면 `--answers (정답표 csv)`를 붙입니다. 정답표 적는 법과 수식 짝짓기·성공 기준은 `data/README.md`에 있습니다.
 
 ```bash
 py -3.11 -m poetry run python -m app.tools.eval_aihub 10
