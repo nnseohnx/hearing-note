@@ -1574,3 +1574,105 @@ def test_page_characters_are_read_once_for_formulas(tmp_path, monkeypatch):
     found, _, _ = _formulas(page, [], drawings)
     assert calls.count("rawdict") == 1
     assert [f.latex for f in found] == [r"\frac{dN}{dt} = rN(1 − \frac{N}{K})"]
+
+
+# ---------------------------------------------------------------- 12) 코드 리뷰에서 찾은 것 (도식 판단·표 찾기 속도)
+
+def _lined_table(page, rows, shaded=(), x0=120, y0=120, col_w=200, row_h=32):
+    """선으로 그린 표: 몇 줄만 바탕색 띠를 칠한다(머리 줄, 줄무늬, 합계 줄). 띠를 먼저 칠하고 그 위에 표 선을 긋는다."""
+    width = col_w * len(rows[0])
+    for r in shaded:
+        page.draw_rect(pymupdf.Rect(x0, y0 + r * row_h, x0 + width, y0 + (r + 1) * row_h), color=None,
+                       fill=(0.85, 0.89, 0.96))
+    for r in range(len(rows) + 1):
+        page.draw_line((x0, y0 + r * row_h), (x0 + width, y0 + r * row_h), color=(0, 0, 0), width=0.8)
+    for c in range(len(rows[0]) + 1):
+        page.draw_line((x0 + c * col_w, y0), (x0 + c * col_w, y0 + len(rows) * row_h), color=(0, 0, 0), width=0.8)
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            page.insert_text((x0 + c * col_w + 8, y0 + (r + 1) * row_h - 11), text, fontsize=12, fontname=KOREAN)
+
+
+BANDED_ROWS = [["과목 이름 여기에", "중간 시험 점수", "기말 시험 점수"], ["A", "1", "2"],
+               ["응용 선형 대수학", "88 점", "91 점"], ["B", "3", "4"], ["확률과 통계 입문", "77 점", "84 점"]]
+
+
+@pytest.mark.parametrize("rows,shaded", [
+    (BANDED_ROWS, (0, 2, 4)),
+    (BANDED_ROWS[:3], (0, 2)),
+    ([["지역 이름", "올해 인구 수", "작년 인구 수"], ["서울", "938", "941"], ["합계 (전체 지역)", "1,284 만", "1,290 만"]], (0, 2)),
+], ids=["줄무늬", "머리와둘째줄", "머리와합계줄"])
+def test_table_with_shaded_bands_stays_table(tmp_path, rows, shaded):
+    """머리 줄·줄무늬·합계 줄만 색칠한 선 표는 표다. 칠한 띠들이 서로 떨어져 있고 글자가 띠 안에 많아도,
+    띠 테두리를 따라 그은 표 선은 연결선이 아니다. (연결선은 상자 테두리에 거의 직각으로 닿는다)"""
+    doc = pymupdf.open()
+    _lined_table(doc.new_page(width=960, height=540), rows, shaded)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [t.rows for t in p.tables] == [rows]
+    assert p.figures == []
+
+
+def test_table_drawn_cell_by_cell_is_quick(tmp_path):
+    """칸마다 따로 네모를 그린 큰 표(오피스 내보내기)에서 도식인지 보는 데 오래 걸리지 않는다. (상자끼리 견주기가 칸 수의 제곱:
+    천 칸이면 몇 초). 쪽 전체가 아니라 도식 판단만 잰다. (칸마다 글자를 따로 읽는 _cell_text 가 이런 쪽에서 몇 초 걸리는 것은 예전부터)"""
+    import time
+    from app.services.pdf_extract import _is_diagram
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    sh = page.new_shape()
+    for r in range(40):
+        for c in range(25):
+            sh.draw_rect(pymupdf.Rect(30 + c * 36, 20 + r * 12.5, 66 + c * 36, 32.5 + r * 12.5))
+            sh.finish(color=(0, 0, 0), width=0.5)
+    sh.commit()
+    for r in range(40):
+        for c in range(25):
+            page.insert_text((32 + c * 36, 30 + r * 12.5), f"{r}{c}", fontsize=7)
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    drawings = page.get_drawings()
+    start = time.perf_counter()
+    assert not _is_diagram(page, pymupdf.Rect(30, 20, 930, 520), drawings)
+    assert time.perf_counter() - start < 0.5
+
+
+def test_table_is_found_despite_scattered_dots_snapping_its_lines(tmp_path):
+    """흩어진 작은 점이 많으면 PyMuPDF가 세로선 위치를 맞출 때(한 축으로만 3pt 안 값을 이어 묶는다) 멀리 있는 점까지 이어 묶어
+    표 선을 옮겨서 표를 놓쳤다. 떨어진 작은 점을 빼고 표를 찾으면 표가 보인다. (방법 B가 결과를 바꾸는 경우, 좋은 쪽으로)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    rows = [["가", "나", "다"], ["1", "2", "3"], ["4", "5", "6"]]
+    xs, ys = [100, 200, 300, 400], [100, 130, 160, 190]
+    for x in xs:
+        page.draw_line((x, ys[0]), (x, ys[-1]))
+    for y in ys:
+        page.draw_line((xs[0], y), (xs[-1], y))
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            page.insert_text((xs[c] + 5, ys[r] + 20), text, fontsize=10, fontname=KOREAN)
+    sh = page.new_shape()
+    for k in range(300):   # 왼쪽 끝이 1.25pt씩 늘어나는 떨어진 점 (60 ~ 434pt)
+        x, y = 60 + 1.25 * k, 300 + (k % 30) * 15
+        sh.draw_rect(pymupdf.Rect(x, y, x + 4, y + 4))
+        sh.finish(color=(0.5, 0.5, 0.5), width=0.5)
+    sh.commit()
+    p = extract(_save(doc, tmp_path))[0]
+    assert [t.rows for t in p.tables] == [rows]
+
+
+def test_table_with_shaded_bands_and_segment_borders_stays_table(tmp_path):
+    """칸 테두리를 칸마다 짧은 선으로 따로 그은 줄무늬 표(워드 내보내기)도 표다. 띠 사이 보통 줄의 세로 선 조각은
+    띠 테두리에 직각으로 닿아 연결선처럼 보이지만, 띠 테두리를 따라 그은 가로 선이 있으면 표의 줄이다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    rows, x0, y0, cw, rh = BANDED_ROWS, 120, 120, 200, 32
+    for r in (0, 2, 4):
+        page.draw_rect(pymupdf.Rect(x0, y0 + r * rh, x0 + 3 * cw, y0 + (r + 1) * rh), color=None, fill=(0.85, 0.89, 0.96))
+    for r in range(len(rows)):
+        for c in range(3):
+            cell = pymupdf.Rect(x0 + c * cw, y0 + r * rh, x0 + (c + 1) * cw, y0 + (r + 1) * rh)
+            for a, b in [(cell.tl, cell.tr), (cell.bl, cell.br), (cell.tl, cell.bl), (cell.tr, cell.br)]:
+                page.draw_line(a, b, color=(0, 0, 0), width=0.8)
+            page.insert_text((cell.x0 + 8, cell.y1 - 11), rows[r][c], fontsize=12, fontname=KOREAN)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [t.rows for t in p.tables] == [rows]
+    assert p.figures == []
