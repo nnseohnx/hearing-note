@@ -1,6 +1,7 @@
 import type { ResultFigure } from "../types/api";
 import { gwa, reportMailto } from "../utils/text";
 import { DataTable } from "./DataTable";
+import { GraphSound } from "./GraphSound";
 import { SpeakButton } from "./SpeakButton";
 
 interface FigureItemProps {
@@ -16,16 +17,20 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
   const valueTable = (
-    <DataTable
-      caption={`그림 ${figure.no}에서 읽은 값 (${
-        figure.data_source === "label"
-          ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
-          : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
-      })`}
-      regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
-      rows={figure.data}
-      rowHeader
-    />
+    <>
+      <DataTable
+        caption={`그림 ${figure.no}에서 읽은 값 (${
+          figure.data_source === "label"
+            ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
+            : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
+        })`}
+        regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
+        rows={figure.data}
+        rowHeader
+      />
+      {/* 값 표의 숫자를 음 높이로 들려준다. 추세를 귀로 느끼게 (AI를 부르지 않음) */}
+      <GraphSound rows={figure.data} label={`그림 ${figure.no}`} />
+    </>
   );
 
   return (

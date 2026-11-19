@@ -1,5 +1,6 @@
 import type { DatasetItem } from "../types/api";
 import { DataTable } from "./DataTable";
+import { GraphSound } from "./GraphSound";
 
 /** 사람이 쓴 정답 설명: 한 줄 요약, 자세한 설명, 그래프 값 표 */
 export function AnswerSection({ item }: { item: DatasetItem }) {
@@ -24,6 +25,7 @@ export function AnswerSection({ item }: { item: DatasetItem }) {
               rows={item.table}
               rowHeader
             />
+            <GraphSound rows={item.table} label="정답 그래프" />
           </>
         )}
       </article>
