@@ -174,16 +174,86 @@ def _caption_near(page, rect) -> str:
     return best
 
 
-def _inner_text(page, rect) -> list[str]:
-    words = page.get_text("words", clip=rect)
-    # 같은 줄(y가 비슷한) 단어를 묶어서 한 줄로
-    lines: dict[int, list] = {}
-    for w in words:
-        lines.setdefault(round(w[3] / 4), []).append(w)
-    out = []
-    for k in sorted(lines):
-        out.append(" ".join(w[4] for w in sorted(lines[k], key=lambda w: w[0])))
+EDGE_LABEL_MAX = 15   # 그림 테두리에 걸친 글자를 '축 눈금·단위'로 볼 최대 길이 (띄어쓰기 빼고). 문장은 넣지 않는다
+
+
+def _with_edge_labels(page, rect, others) -> pymupdf.Rect:
+    """도형으로 그린 그래프는 그래프 선과 막대만으로 영역을 잡아서, 축 눈금 글자('600', '1천')가 테두리에 걸쳐 잘린다.
+    테두리(여백 6pt 포함)에 걸쳐 있는 짧은 글자 줄은 그래프의 것으로 보고 영역을 넓힌다.
+    (잘린 채로 두면 AI가 받는 그림에서 눈금이 잘리고, '그림 속 글자'도 '0', '천'처럼 조각난다)
+    테두리에 닿지 않고 떨어져 있는 글자, 긴 문장, 다른 그림·표에 걸친 글자는 넣지 않는다. (본문이 그림에 섞이지 않게)"""
+    pad = rect + (-6, -6, 6, 6)
+    out = pymupdf.Rect(rect)
+    for r, text in _text_lines(page):
+        if pad.contains(r) or not pad.intersects(r) or (r & pad).is_empty:
+            continue
+        if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX or any(o.intersects(r) for o in others):
+            continue
+        out |= r
     return out
+
+
+def _text_lines(page, rect=None) -> list[tuple[pymupdf.Rect, str]]:
+    """rect 안(없으면 쪽 전체)의 글자 줄과 그 자리. 한 줄 안의 조각(span)은 붙여서 읽는다.
+    (낱말 단위로 읽으면 '1천'처럼 숫자와 한글의 글꼴이 다른 낱말이 '1'과 '천'으로 갈려 서로 다른 줄로 흩어진다)"""
+    out = []
+    for b in page.get_text("dict", clip=rect)["blocks"]:
+        for line in b.get("lines", []):
+            text, last = "", None
+            for s in line["spans"]:
+                t = s["text"]
+                if not t.strip():
+                    if text:
+                        text += " "
+                    continue
+                # 띄어쓰기 글자 없이 자리만 띄워 둔 조각 사이에는 띄어쓰기를 넣는다
+                if last is not None and text and not text.endswith(" ") and s["bbox"][0] - last > 0.15 * s["size"]:
+                    text += " "
+                text += t
+                last = s["bbox"][2]
+            text = " ".join(text.split())
+            if text:
+                out.append((pymupdf.Rect(line["bbox"]), text))
+    return out
+
+
+def _text_boxes(lines: list[tuple[pymupdf.Rect, str]]) -> list[tuple[pymupdf.Rect, str]]:
+    """바로 위아래로 붙어 있고 가로 자리가 겹치는 줄을 한 덩이(글상자 하나)로 묶는다.
+    예: 흐름도 마름모 안의 '찾는 값과' + '같은가?' → '찾는 값과 같은가?'
+    (옆 상자의 '찾음: 끝'처럼 높이만 비슷한 줄이 두 줄 사이에 끼어들지 않게)"""
+    boxes: list[list] = []   # [덩이 전체 자리, 마지막 줄 자리, [글자들]]
+    for r, text in sorted(lines, key=lambda x: (x[0].y0, x[0].x0)):
+        for box in boxes:
+            last = box[1]
+            overlap = min(last.x1, r.x1) - max(last.x0, r.x0)
+            below = r.y0 >= last.y0 + 0.5 * last.height                 # 같은 높이의 줄이 아니라 아래 줄
+            close = r.y0 - last.y1 <= 0.5 * min(last.height, r.height)  # 줄 사이가 붙어 있음
+            # 가로 자리가 60% 넘게 겹쳐야 같은 덩이. (그래프 모서리의 세로축 '0'과 가로축 '1천'처럼 귀퉁이만 닿는 줄은 따로)
+            if below and close and overlap > 0.6 * min(last.width, r.width):
+                box[0] |= r
+                box[1] = r
+                box[2].append(text)
+                break
+        else:
+            boxes.append([pymupdf.Rect(r), r, [text]])
+    return [(b[0], " ".join(b[2])) for b in boxes]
+
+
+def _inner_text(page, rect) -> list[str]:
+    """그림 영역 안의 글자. 글상자(덩이)를 위에서 아래로, 같은 높이에 있는 덩이는 왼쪽부터 ' · '로 이어 한 줄로 만든다."""
+    lines = _text_lines(page, rect)
+    if not lines:
+        return []
+    boxes = sorted(_text_boxes(lines), key=lambda b: (b[0].y0 + b[0].y1) / 2)
+    tol = 0.5 * sorted(r.height for r, _ in lines)[len(lines) // 2]   # 보통 줄 높이의 절반
+    rows: list[list] = []
+    for r, text in boxes:
+        mid = (r.y0 + r.y1) / 2
+        if rows and mid - rows[-1][0] <= tol:
+            rows[-1][1].append((r.x0, text))
+        else:
+            rows.append([mid, [(r.x0, text)]])
+    return [" · ".join(t for _, t in sorted(row)) for _, row in rows]
 
 
 def _cell_text(page, cell) -> str:
@@ -1356,7 +1426,12 @@ def _iou(a, b) -> float:
 
 
 def extract(pdf_path: str) -> list[Page]:
-    doc = pymupdf.open(pdf_path)
+    # 다 읽으면 PDF 파일을 바로 닫는다. (열어 둔 채로 두면 윈도우가 파일을 잠가 임시 폴더의 원본 PDF를 지우지 못할 수 있다)
+    with pymupdf.open(pdf_path) as doc:
+        return _extract_doc(doc)
+
+
+def _extract_doc(doc) -> list[Page]:
     # 인라인 이미지(xref 0)는 예전처럼 보지 않는다. (실제 자료에서는 큰 그림을 덮는 반투명 조각들이었다)
     image_infos, image_failed = [], set()
     for page in doc:
@@ -1476,6 +1551,18 @@ def extract(pdf_path: str) -> list[Page]:
             except Exception:   # 범례를 못 찾아도 그래프는 그대로 남긴다
                 p.errors.append("그래프 옆 범례를 찾는 중에 오류가 나서, 그래프 설명에 범례의 항목 이름이 빠졌을 수 있습니다. "
                                 + CHECK_ORIGINAL)
+        # 도형 그래프의 테두리에 걸쳐 잘리는 축 눈금 글자를 영역에 넣는다. (넓힌 영역은 아래 수식 찾기에서도 빼고 본다)
+        widened_kept = []
+        for rect, kind, digest in kept:
+            if kind == "vector":
+                try:
+                    others = [k[0] for k in kept if k[0] is not rect] + table_rects
+                    rect = _with_edge_labels(page, rect, others)
+                except Exception:   # 못 넓혀도 그림은 그대로 남긴다
+                    pass
+            widened_kept.append((rect, kind, digest))
+        kept = widened_kept
+
         render_failed = 0
         for rect, kind, digest in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
             pad = rect + (-6, -6, 6, 6)

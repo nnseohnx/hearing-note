@@ -1676,3 +1676,49 @@ def test_table_with_shaded_bands_and_segment_borders_stays_table(tmp_path):
     p = extract(_save(doc, tmp_path))[0]
     assert [t.rows for t in p.tables] == [rows]
     assert p.figures == []
+
+
+# ---------------------------------------------------------------- 그림 속 글자의 순서와 테두리에 걸친 눈금 (2026-11-19)
+
+def test_two_line_box_text_stays_together():
+    """흐름도 마름모 안의 두 줄('찾는 값과' + '같은가?')은 한 덩이로 읽는다.
+    옆 상자의 '찾음: 끝'처럼 높이만 비슷한 글자가 두 줄 사이에 끼어들지 않고, 같은 높이의 덩이는 왼쪽부터 ' · '로 잇는다."""
+    from app.services.pdf_extract import _inner_text
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((60, 120), "가운데 값 고르기", fontsize=14, fontname=KOREAN)
+    page.insert_text((60, 270), "찾는 값과", fontsize=14, fontname=KOREAN)
+    page.insert_text((66, 288), "같은가?", fontsize=14, fontname=KOREAN)
+    page.insert_text((300, 280), "찾음: 끝", fontsize=14, fontname=KOREAN)
+    assert _inner_text(page, page.rect) == ["가운데 값 고르기", "찾는 값과 같은가? · 찾음: 끝"]
+
+
+def test_axis_labels_on_the_chart_edge_are_kept_whole(tmp_path):
+    """도형 그래프의 테두리에 걸친 축 눈금('600', '1천')은 영역에 넣어 잘리지 않게 한다.
+    (예전에는 '0', '천'처럼 조각나고, AI가 받는 그림에서도 잘렸다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page)                                        # 축 140~800, 120~400
+    for k, label in enumerate(["0", "600", "1,200"]):     # 세로축 눈금: 오른쪽 끝이 축에 닿음
+        page.insert_text((112, 404 - k * 56), label, fontsize=11)
+    for k, label in enumerate(["1천", "2천", "1만6천"]):   # 가로축 눈금: 위쪽이 축에 닿음
+        page.insert_text((150 + k * 250, 416), label, fontsize=11, fontname=KOREAN)
+    page.insert_text((60, 480), "이 그래프는 입력이 커질수록 실행 시간이 늘어나는 모습을 보여 준다.",
+                     fontsize=14, fontname=KOREAN)   # 떨어져 있는 본문 문장
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    for label in ("600", "1,200", "1천", "2천", "1만6천"):
+        assert label in joined
+    assert figs[0].bbox[0] < 115 and figs[0].bbox[3] > 410   # 잘라 낸 그림에도 눈금이 들어간다
+    assert "본문" not in joined and "실행 시간이" not in joined
+
+
+def test_long_sentence_touching_chart_edge_is_not_pulled_in(tmp_path):
+    """그래프 테두리에 걸쳐 있어도 긴 문장은 눈금이 아니므로 그림 영역을 넓히지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page)
+    page.insert_text((300, 412), "표본은 무작위로 뽑았고 응답률은 높았다", fontsize=12, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[3] < 410
