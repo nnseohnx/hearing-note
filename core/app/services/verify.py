@@ -8,7 +8,8 @@ import re
 import unicodedata
 
 NUM = re.compile(r"\d+(?:[.,]\d+)*")
-MIN_EVIDENCE = 4   # 근거 문장의 최소 길이 (띄어쓰기 빼고). "매출" 같은 낱말 하나는 어디에나 있어서 근거가 되지 못한다
+MIN_EVIDENCE = 4     # 근거 문장의 최소 길이 (띄어쓰기 빼고). "매출" 같은 낱말 하나는 어디에나 있어서 근거가 되지 못한다
+MAX_EVIDENCE = 300   # 근거 문장의 최대 길이 (띄어쓰기 빼고). 쪽 글을 통째로 옮기면 무엇이든 '원본에 있는 것'이 되기 때문
 
 
 def _squeeze(text: str) -> str:
@@ -20,12 +21,13 @@ def checked_evidence(evidence: list[str], *sources: str) -> tuple[list[str], int
     """AI가 '근거로 옮겨 적었다'는 문장을 원본(AI에게 준 글)에서 실제로 찾아본다 → (찾은 문장들, 찾지 못해 뺀 개수).
 
     원본에 없는 문장을 근거라고 보여 주면, 학생은 설명이 원본에 있다고 믿게 된다. 그래서 찾지 못한 문장은 빼고 개수를 알린다.
-    띄어쓰기·따옴표 차이는 같은 것으로 본다. 너무 짧은 것(네 글자 미만)은 근거로 치지 않는다."""
-    src = _squeeze(" ".join(sources))
+    띄어쓰기·따옴표 차이는 같은 것으로 본다. 너무 짧은 것(네 글자 미만)과 너무 긴 것(300자 넘게)은 근거로 치지 않는다.
+    원본은 하나씩 따로 본다. (강의 제목 끝과 쪽 글 앞을 이어 붙인 문장처럼, 원본 둘에 걸친 것은 근거가 아니다)"""
+    srcs = [_squeeze(s) for s in sources if s]
     kept, dropped = [], 0
     for e in evidence:
         quote = _squeeze(str(e))
-        if len(quote) >= MIN_EVIDENCE and quote in src:
+        if MIN_EVIDENCE <= len(quote) <= MAX_EVIDENCE and any(quote in s for s in srcs):
             kept.append(str(e).strip())
         elif quote:   # 빈 줄은 근거도 아니고 '찾지 못한 근거'도 아니다
             dropped += 1

@@ -4,6 +4,7 @@
 화면(frontend)과 같은 구조를 쓴다: h1(문서) → h2(쪽) → h3(표·그림·수식), caption, th scope, details.
 """
 import pathlib
+import re
 import time
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -15,11 +16,17 @@ from ..config import APP_DIR
 KEEP_RESULT_SECONDS = 24 * 60 * 60
 
 
+RESULT_NAME = re.compile(r"[0-9a-f]{10}\.html")   # 결과 HTML 이름: 결과 번호(job) 10자 + .html (routers/convert.py 의 JOB)
+
+
 def remove_old_results(folder: pathlib.Path, keep_seconds: float = KEEP_RESULT_SECONDS) -> int:
     """folder 안의 결과 HTML 중 keep_seconds 보다 오래된 것을 지운다 → 지운 개수.
+    결과 번호 이름(RESULT_NAME)인 파일만 지운다. (HEARING_NOTE_OUTPUT_DIR 를 다른 폴더로 바꿨을 때 남의 파일을 지우지 않게)
     지우지 못한 파일(다른 프로그램이 열어 둔 것 등)은 건너뛰고 다음에 다시 지운다. (변환을 멈추지 않는다)"""
     limit, removed = time.time() - keep_seconds, 0
     for path in folder.glob("*.html"):
+        if not RESULT_NAME.fullmatch(path.name):
+            continue
         try:
             if path.stat().st_mtime < limit:
                 path.unlink()

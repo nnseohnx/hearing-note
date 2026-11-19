@@ -65,6 +65,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import bisect
 import itertools
+import math
 import re
 import struct
 from typing import NamedTuple
@@ -177,19 +178,35 @@ def _caption_near(page, rect) -> str:
 EDGE_LABEL_MAX = 15   # 그림 테두리에 걸친 글자를 '축 눈금·단위'로 볼 최대 길이 (띄어쓰기 빼고). 문장은 넣지 않는다
 
 
-def _with_edge_labels(page, rect, others) -> pymupdf.Rect:
+def _gap(a, b) -> float:
+    """두 영역 사이의 거리 (겹치면 0)."""
+    dx = max(0.0, a.x0 - b.x1, b.x0 - a.x1)
+    dy = max(0.0, a.y0 - b.y1, b.y0 - a.y1)
+    return math.hypot(dx, dy)
+
+
+def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
     """도형으로 그린 그래프는 그래프 선과 막대만으로 영역을 잡아서, 축 눈금 글자('600', '1천')가 테두리에 걸쳐 잘린다.
     테두리(여백 6pt 포함)에 걸쳐 있는 짧은 글자 줄은 그래프의 것으로 보고 영역을 넓힌다.
     (잘린 채로 두면 AI가 받는 그림에서 눈금이 잘리고, '그림 속 글자'도 '0', '천'처럼 조각난다)
-    테두리에 닿지 않고 떨어져 있는 글자, 긴 문장, 다른 그림·표에 걸친 글자는 넣지 않는다. (본문이 그림에 섞이지 않게)"""
+
+    넣지 않는 것 (본문이나 옆 그림의 글이 섞이지 않게)
+      - 테두리에 닿지 않고 떨어져 있는 글자, 긴 문장
+      - 다른 그림·표(여백 포함)에 걸친 글자, 이 그래프보다 다른 그림·표에 더 가까운 글자 (나란한 그래프 사이의 축 이름)
+    넓힌 영역이 다른 그림·표와 겹치게 되면 넓히지 않는다.
+    others: 이 쪽의 다른 그림·표 영역. lines: 이 쪽의 글자 줄 (_text_lines(page))"""
     pad = rect + (-6, -6, 6, 6)
     out = pymupdf.Rect(rect)
-    for r, text in _text_lines(page):
+    for r, text in lines:
         if pad.contains(r) or not pad.intersects(r) or (r & pad).is_empty:
             continue
-        if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX or any(o.intersects(r) for o in others):
+        if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX:
+            continue
+        if any((o + (-6, -6, 6, 6)).intersects(r) or _gap(r, o) < _gap(r, rect) for o in others):
             continue
         out |= r
+    if any(out.intersects(o) and not rect.intersects(o) for o in others):
+        return pymupdf.Rect(rect)
     return out
 
 
@@ -217,43 +234,64 @@ def _text_lines(page, rect=None) -> list[tuple[pymupdf.Rect, str]]:
     return out
 
 
-def _text_boxes(lines: list[tuple[pymupdf.Rect, str]]) -> list[tuple[pymupdf.Rect, str]]:
-    """바로 위아래로 붙어 있고 가로 자리가 겹치는 줄을 한 덩이(글상자 하나)로 묶는다.
-    예: 흐름도 마름모 안의 '찾는 값과' + '같은가?' → '찾는 값과 같은가?'
-    (옆 상자의 '찾음: 끝'처럼 높이만 비슷한 줄이 두 줄 사이에 끼어들지 않게)"""
-    boxes: list[list] = []   # [덩이 전체 자리, 마지막 줄 자리, [글자들]]
-    for r, text in sorted(lines, key=lambda x: (x[0].y0, x[0].x0)):
-        for box in boxes:
-            last = box[1]
-            overlap = min(last.x1, r.x1) - max(last.x0, r.x0)
-            below = r.y0 >= last.y0 + 0.5 * last.height                 # 같은 높이의 줄이 아니라 아래 줄
-            close = r.y0 - last.y1 <= 0.5 * min(last.height, r.height)  # 줄 사이가 붙어 있음
-            # 가로 자리가 60% 넘게 겹쳐야 같은 덩이. (그래프 모서리의 세로축 '0'과 가로축 '1천'처럼 귀퉁이만 닿는 줄은 따로)
-            if below and close and overlap > 0.6 * min(last.width, r.width):
-                box[0] |= r
-                box[1] = r
-                box[2].append(text)
-                break
-        else:
-            boxes.append([pymupdf.Rect(r), r, [text]])
-    return [(b[0], " ".join(b[2])) for b in boxes]
+SHAPE_BOX_LINES = 3   # 도형 하나 안에 이만큼까지의 줄만 '한 상자의 글'로 묶는다 (더 많으면 표·코드 상자·그래프 틀)
 
 
-def _inner_text(page, rect) -> list[str]:
-    """그림 영역 안의 글자. 글상자(덩이)를 위에서 아래로, 같은 높이에 있는 덩이는 왼쪽부터 ' · '로 이어 한 줄로 만든다."""
-    lines = _text_lines(page, rect)
-    if not lines:
+def _shape_boxes(lines, shapes) -> list[tuple[pymupdf.Rect, str]]:
+    """흐름도 상자처럼 도형 하나 안에 2~3줄만 들어 있으면 그 줄들을 한 덩이로 묶는다 → [(덩이 자리, 글)].
+    예: 마름모 안의 '찾는 값과' + '같은가?' → '찾는 값과 같은가?'
+    (옆 상자의 '찾음: 끝'처럼 높이만 비슷한 글자가 두 줄 사이에 끼어들지 않게)
+    줄이 많은 도형(표, 코드 상자, 그래프 틀) 안의 줄과 도형 밖의 줄은 묶지 않는다."""
+    used, out = set(), []
+    for s in sorted(shapes, key=lambda r: r.get_area()):
+        members = [i for i, (r, _) in enumerate(lines)
+                   if i not in used and (r & s).get_area() >= 0.8 * r.get_area()]
+        if not 2 <= len(members) <= SHAPE_BOX_LINES:
+            continue
+        # 위아래로 놓인 줄이어야 상자의 여러 줄이다. 한 줄 높이에 나란히 놓인 조각('0'과 '7')은 묶지 않는다
+        members.sort(key=lambda i: (round(lines[i][0].y1 / 4), lines[i][0].x0))
+        if len({round(lines[i][0].y1 / 4) for i in members}) < 2:
+            continue
+        box = pymupdf.Rect(lines[members[0]][0])
+        for i in members[1:]:
+            box |= lines[i][0]
+        out.append((box, " ".join(lines[i][1] for i in members)))
+        used.update(members)
+    return out
+
+
+def _inner_text(page, rect, shapes=()) -> list[str]:
+    """그림 영역 안의 글자. 낱말을 같은 줄(아래쪽 높이가 비슷한 것)끼리 묶어 위에서 아래로, 줄 안에서는 왼쪽부터 잇는다.
+    - 흐름도 상자처럼 도형 하나 안의 2~3줄은 한 덩이로 읽는다 (_shape_boxes). shapes: 이 쪽의 도형 영역
+    - 줄 안에서 멀리 떨어진 것(줄 높이의 세 배 넘게: 축 눈금, 흐름도의 옆 상자, 표의 칸)은 ' · '로, 가까운 것은 띄어쓰기로 잇는다"""
+    words = page.get_text("words", clip=rect)
+    if not words:
         return []
-    boxes = sorted(_text_boxes(lines), key=lambda b: (b[0].y0 + b[0].y1) / 2)
-    tol = 0.5 * sorted(r.height for r, _ in lines)[len(lines) // 2]   # 보통 줄 높이의 절반
-    rows: list[list] = []
-    for r, text in boxes:
-        mid = (r.y0 + r.y1) / 2
-        if rows and mid - rows[-1][0] <= tol:
-            rows[-1][1].append((r.x0, text))
-        else:
-            rows.append([mid, [(r.x0, text)]])
-    return [" · ".join(t for _, t in sorted(row)) for _, row in rows]
+    height = sorted(w[3] - w[1] for w in words)[len(words) // 2]   # 보통 낱말 높이
+    inside = [s for s in shapes if s.width >= 8 and s.height >= 8 and s.intersects(rect)]
+    boxes = _shape_boxes(_text_lines(page, rect), inside) if inside else []
+    items = []   # (같은 줄 열쇠, 왼쪽, 오른쪽, 글)
+    loose = [w for w in words
+             if not any(b.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)) for b, _ in boxes)]
+    for w in loose:
+        items.append((round(w[3] / 4), w[0], w[2], w[4]))
+    for b, text in boxes:
+        # 덩이는 옆에 같은 높이로 놓인 글과 같은 줄로 읽는다 (흐름도에서 상자 옆의 '예', '찾음: 끝').
+        # 옆 글의 세로 가운데가 덩이 높이 안에 있으면 그 글의 줄에 넣고, 없으면 덩이 가운데 높이의 줄로 둔다
+        beside = [round(w[3] / 4) for w in loose if b.y0 <= (w[1] + w[3]) / 2 <= b.y1 and (w[2] <= b.x0 or w[0] >= b.x1)]
+        key = max(set(beside), key=beside.count) if beside else round(((b.y0 + b.y1) / 2 + height / 2) / 4)
+        items.append((key, b.x0, b.x1, text))
+    rows: dict[int, list] = {}
+    for key, x0, x1, text in items:
+        rows.setdefault(key, []).append((x0, x1, text))
+    out = []
+    for key in sorted(rows):
+        row = sorted(rows[key])
+        text = row[0][2]
+        for (_, a1, _), (b0, _, t) in zip(row, row[1:]):
+            text += (" · " if b0 - a1 > 3 * height else " ") + t
+        out.append(text)
+    return out
 
 
 def _cell_text(page, cell) -> str:
@@ -1552,18 +1590,25 @@ def _extract_doc(doc) -> list[Page]:
                 p.errors.append("그래프 옆 범례를 찾는 중에 오류가 나서, 그래프 설명에 범례의 항목 이름이 빠졌을 수 있습니다. "
                                 + CHECK_ORIGINAL)
         # 도형 그래프의 테두리에 걸쳐 잘리는 축 눈금 글자를 영역에 넣는다. (넓힌 영역은 아래 수식 찾기에서도 빼고 본다)
-        widened_kept = []
+        widened_kept, label_failed = [], False
+        page_lines = None   # 쪽의 글자 줄은 도형 그래프가 있을 때 한 번만 읽는다
         for rect, kind, digest in kept:
             if kind == "vector":
                 try:
+                    if page_lines is None:
+                        page_lines = _text_lines(page)
                     others = [k[0] for k in kept if k[0] is not rect] + table_rects
-                    rect = _with_edge_labels(page, rect, others)
+                    rect = _with_edge_labels(rect, others, page_lines)
                 except Exception:   # 못 넓혀도 그림은 그대로 남긴다
-                    pass
+                    label_failed = True
             widened_kept.append((rect, kind, digest))
+        if label_failed:
+            p.errors.append("그래프 테두리의 축 눈금 글자를 찾는 중에 오류가 나서, 그래프의 눈금이 잘렸을 수 있습니다. "
+                            + CHECK_ORIGINAL)
         kept = widened_kept
 
         render_failed = 0
+        shapes = [pymupdf.Rect(d["rect"]) for d in drawings]   # 흐름도 상자 안의 2~3줄을 한 덩이로 읽는 데 쓴다
         for rect, kind, digest in sorted(kept, key=lambda k: (k[0].y0, k[0].x0)):
             pad = rect + (-6, -6, 6, 6)
             try:
@@ -1572,7 +1617,7 @@ def _extract_doc(doc) -> list[Page]:
                 render_failed += 1
                 continue
             p.figures.append(Figure(png=png, bbox=tuple(rect), kind=kind, source_digest=digest,
-                                    inner_text=_inner_text(page, pad),
+                                    inner_text=_inner_text(page, pad, shapes),
                                     caption=_caption_near(page, rect)))
 
         if render_failed:

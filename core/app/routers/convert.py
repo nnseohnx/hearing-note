@@ -12,7 +12,7 @@ from .. import config
 from ..errors import ApiError
 from ..schemas.convert import ConvertResponse, ConvertResult, Provider
 from ..services import export_html, figure_describe
-from ..services.pipeline import run
+from ..services.pipeline import ai_budget_for, run
 
 log = logging.getLogger("hearing_note")
 router = APIRouter(prefix="/v1", tags=["변환"])
@@ -53,7 +53,8 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         path = _save_upload(pdf, folder)
         try:
-            raw = run(str(path), lecture)
+            # Backend가 기다리는 시간 안에 끝나도록 AI 시간 한도를 정한다
+            raw = run(str(path), lecture, ai_budget_for(config.core_timeout_seconds()))
         except Exception as e:
             log.warning("PDF 변환 실패: %s", type(e).__name__)
     # 오류 응답은 임시 폴더를 지운 뒤에 보낸다.

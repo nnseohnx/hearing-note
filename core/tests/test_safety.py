@@ -18,7 +18,7 @@ from app.schemas.convert import ConvertResult
 from app.services import export_html
 from app.services import figure_describe as fd
 from app.services.pdf_extract import extract
-from app.services.pipeline import TIME_LIMIT_MESSAGE, run
+from app.services.pipeline import ai_budget_for, run, time_limit_message
 from app.services.table_describe import summarize
 from app.services.verify import checked_evidence
 from tests.test_pdf_extract import _image
@@ -115,7 +115,7 @@ def test_pipeline_time_budget_skips_ai(tmp_path, monkeypatch):
     r = run(pdf, "t", ai_time_budget=0)
     assert calls == []
     notice = r["pages"][0]["notices"][0]
-    assert notice["level"] == "error" and TIME_LIMIT_MESSAGE in notice["message"]
+    assert notice["level"] == "error" and time_limit_message(0) in notice["message"]
     assert r["pages"][0]["figures"][0]["note"]                   # 그림 자리에도 기본 안내라고 적는다
 
 
@@ -135,6 +135,14 @@ def test_checked_evidence_rules():
         ["표본 평균은  자료의 합을", "“개수로 나눈 값”", "원본에 없는 문장", "평균", ""], src)
     assert kept == ["표본 평균은  자료의 합을", "“개수로 나눈 값”"]   # 띄어쓰기·따옴표 차이는 같게 본다
     assert dropped == 2                                             # 없는 문장, 너무 짧은 낱말 ("" 은 세지 않음)
+
+
+def test_evidence_is_checked_per_source():
+    """원본 둘에 걸쳐 이어 붙인 문장은 근거가 아니다. 쪽 글을 통째로 옮긴 아주 긴 것도 근거가 아니다."""
+    lecture, page = "자료구조 3주차", "이진 탐색은 정렬된 배열에서만 쓸 수 있다. " * 20
+    assert checked_evidence(["3주차 이진 탐색은"], lecture, page) == ([], 1)
+    assert checked_evidence([page], lecture, page) == ([], 1)
+    assert checked_evidence(["정렬된 배열에서만"], lecture, page) == (["정렬된 배열에서만"], 0)
 
 
 def test_pipeline_drops_evidence_not_in_source(tmp_path, monkeypatch):
@@ -175,13 +183,35 @@ def test_table_summary_row_numbers():
 
 
 def test_old_results_are_removed(tmp_path):
-    old, new = tmp_path / "old.html", tmp_path / "new.html"
-    old.write_text("x", encoding="utf-8")
-    new.write_text("x", encoding="utf-8")
+    """하루 지난 결과 HTML만 지운다. 결과 번호 이름이 아닌 HTML은 오래되어도 남긴다 (출력 폴더를 다른 폴더로 바꿨을 때)."""
+    old, new, other = tmp_path / "0123456789.html", tmp_path / "abcdef0123.html", tmp_path / "강의안내.html"
+    for path in (old, new, other):
+        path.write_text("x", encoding="utf-8")
     two_days_ago = time.time() - 2 * 24 * 60 * 60
     os.utime(old, (two_days_ago, two_days_ago))
+    os.utime(other, (two_days_ago, two_days_ago))
     assert export_html.remove_old_results(tmp_path) == 1
-    assert not old.exists() and new.exists()
+    assert not old.exists() and new.exists() and other.exists()
+
+
+def test_time_budget_leaves_room_for_the_last_call():
+    """시간 한도 직전에 보낸 AI 호출이 최악으로 오래 걸려도 Backend 대기 시간 안에 끝난다."""
+    from app.services import figure_describe as fd
+    from app.services.pipeline import WORST_FIGURE_CALL_SECONDS
+    assert WORST_FIGURE_CALL_SECONDS >= fd.FIGURE_CALL_TIMEOUT * (1 + fd.FIGURE_CALL_RETRIES)
+    for core_timeout in (600, 900):
+        assert ai_budget_for(core_timeout) + WORST_FIGURE_CALL_SECONDS <= core_timeout
+    assert ai_budget_for(600) == 350
+    assert ai_budget_for(100) == 60          # 아주 짧게 잡아도 1분은 AI를 부른다
+    assert "5분 50초" in time_limit_message(350)
+
+
+def test_core_reads_backend_timeout(monkeypatch):
+    from app import config
+    monkeypatch.setenv("HEARING_NOTE_CORE_TIMEOUT_SECONDS", "900")
+    assert config.core_timeout_seconds() == 900
+    monkeypatch.setenv("HEARING_NOTE_CORE_TIMEOUT_SECONDS", "많이")
+    assert config.core_timeout_seconds() == 600
 
 
 def test_pdf_is_closed_after_extract(tmp_path):

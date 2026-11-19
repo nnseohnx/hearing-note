@@ -10,6 +10,8 @@ import base64, json, os, re
 import anthropic
 
 DEFAULT_MODEL = "claude-haiku-5-5"   # 환경변수 CLAUDE_MODEL 로 바꿀 수 있다 (더 정확히: claude-sonnet-5-5)
+FIGURE_CALL_TIMEOUT = 120.0   # 그림 하나의 Claude 호출을 기다리는 시간(초)
+FIGURE_CALL_RETRIES = 1       # 일시적인 오류일 때 SDK가 다시 시도하는 횟수
 
 # 변하지 않는 규칙은 system 프롬프트에, 그림마다 바뀌는 글(쪽 내용)은 user 메시지에 둔다.
 SYSTEM = """당신은 시각장애 대학생을 위해 강의자료 속 그림을 말로 설명하는 조교입니다.
@@ -128,8 +130,9 @@ def _first_text_block(content_blocks: list) -> str:
 
 def _ask_claude(png: bytes, prompt: str, schema: dict = FIGURE_SCHEMA) -> str:
     # 키는 환경변수 ANTHROPIC_API_KEY 에서 자동으로 읽는다. (코드에 키를 쓰지 않는다)
-    # 일시적인 오류(429, 5xx, 연결 끊김)는 SDK가 알아서 두 번까지 다시 시도한다.
-    client = anthropic.Anthropic(timeout=120.0)
+    # 일시적인 오류(429, 5xx, 연결 끊김)는 SDK가 한 번 다시 시도한다. (SDK 기본값 2번보다 줄였다:
+    # 호출 하나가 최악으로 걸리는 시간 120초 × 2번을 pipeline.WORST_FIGURE_CALL_SECONDS 로 잡아 변환 시간 한도를 정한다)
+    client = anthropic.Anthropic(timeout=FIGURE_CALL_TIMEOUT, max_retries=FIGURE_CALL_RETRIES)
     response = client.messages.create(
         model=os.getenv("CLAUDE_MODEL") or DEFAULT_MODEL,
         max_tokens=16000,   # 모델의 '생각'도 이 한도에 들어가므로 넉넉히 준다
