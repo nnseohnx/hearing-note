@@ -121,8 +121,11 @@ export interface ResultFigure {
   caption: string;
   inner_text: string[];
   data: Rows;
-  /** data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값, none=값 없음 */
-  data_source: "label" | "estimate" | "none";
+  /**
+   * data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값,
+   * image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
+   */
+  data_source: "label" | "estimate" | "image" | "none";
   /** AI가 든 근거 문장 중 AI에게 준 글에서 실제로 찾은 것만 */
   evidence: string[];
   /** AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수. 0보다 크면 "확인 필요"로 보여 준다 */
