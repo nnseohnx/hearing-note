@@ -112,7 +112,12 @@ export function ResultPage() {
           </h2>
           <PageNotices notices={page.notices ?? []} />
           {page.tables.map((table) => (
-            <TableItem key={table.no} table={table} />
+            <TableItem
+              key={table.no}
+              table={table}
+              lecture={result.lecture}
+              pageNumber={page.number}
+            />
           ))}
           {page.figures.map((figure) => (
             <FigureItem

@@ -12,17 +12,46 @@
   달라진 점의 숫자도 그 쪽의 원본과 대조한다. AI 키가 없어도 based_on 은 남기고 changes 는 비운다.
 수식의 뜻이 갈리는 기호는 그 쪽의 글을 보고 후보 중에서 고른다(math_context.py). 고르지 못하면 기본 읽기 그대로 두고
   수식 자리에 '확인 필요'와 이유를 남기며, AI 호출이 실패했으면 그 쪽의 오류 알림으로도 올린다.
+AI를 그만 부르는 때 (그만 부른 뒤의 그림·수식은 AI 없이 처리하고, 그 쪽의 오류 알림에 이유를 남긴다)
+  - 다시 해도 안 될 실패(틀린 키, 연결 안 됨 등)가 났을 때: 남은 그림·쪽마다 몇 분씩 기다리며 실패하지 않게
+  - 변환을 시작하고 AI 시간 한도(ai_time_budget)가 지났을 때: Backend가 기다리다 끊은 뒤에도 Core가 계속 AI를 부르며
+    요금을 쓰지 않게. 한도는 Backend 대기 시간에서 AI 호출 하나의 최악 시간을 뺀 값이다(ai_budget_for, 기본 350초).
+AI가 든 그림 설명의 근거 문장은 AI에게 준 글에서 실제로 찾아보고, 찾지 못한 문장은 빼고 개수(evidence_dropped)를 알린다.
 """
 import base64
 import hashlib
 import re
+import time
 from collections import defaultdict
 
 from .pdf_extract import extract
 from .table_describe import summarize
+from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import check_data_source, consistency_checks, unsupported_numbers
+from .verify import check_data_source, checked_evidence, consistency_checks, unsupported_numbers
+
+# AI 호출 하나가 최악으로 걸리는 시간(초): 그림 호출 120초 × (처음 1번 + 다시 시도 1번) + 다시 시도 전 기다림.
+# (수식 뜻 고르기는 60초 × 3번이라 이보다 짧다) 시간 한도 직전에 보낸 호출도 이 안에 끝난다.
+WORST_FIGURE_CALL_SECONDS = (figure_describe.FIGURE_CALL_TIMEOUT * (1 + figure_describe.FIGURE_CALL_RETRIES)) + 10
+MIN_AI_TIME_BUDGET = 60
+
+
+def ai_budget_for(core_timeout: float) -> float:
+    """Backend가 Core를 기다리는 시간(core_timeout)에 맞춘 AI 시간 한도(초).
+    이 한도가 지나면 새 AI 호출을 보내지 않으므로, 마지막 호출이 최악으로 오래 걸려도 Backend가 끊기 전에 끝난다.
+    예: 기본 600초 → 350초."""
+    return max(MIN_AI_TIME_BUDGET, core_timeout - WORST_FIGURE_CALL_SECONDS)
+
+
+AI_TIME_BUDGET_SECONDS = ai_budget_for(600)   # Backend 기본 대기 시간 600초일 때
+
+
+def time_limit_message(budget: float) -> str:
+    minutes, seconds = divmod(int(budget), 60)
+    span = f"{minutes}분" + (f" {seconds}초" if seconds else "") if minutes else f"{seconds}초"
+    return (f"변환 시간 한도({span})를 넘어 남은 그림과 수식은 AI 없이 처리했습니다. "
+            "쪽 수가 적은 PDF로 나누어 올리면 모두 AI로 설명할 수 있습니다.")
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
                     "수식편집기로 만든 수식이 조각나 뽑혔을 수 있으니 원본에서 확인해 주세요.")
@@ -39,30 +68,39 @@ def _png_url(png: bytes) -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
-def _ask_figure(f, pages, i, lecture, previous: dict | None = None) -> dict:
-    """AI(또는 기본 안내)의 설명 그대로. 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
+def _ask_figure(f, ctx: dict, previous: dict | None = None, gave_up: list[str] | None = None) -> dict:
+    """AI(또는 기본 안내)의 설명. 숫자는 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
+    근거 문장은 AI에게 준 글(이 그림을 처음 설명할 때의 맥락)과 여기서 대조해 둔다.
     previous: 같은 원본 이미지에서 잘라 낸 처음 그림의 설명 {"summary", "detail"}"""
-    d = describe(f.png, _ctx(pages, i, lecture), f.inner_text, f.caption, previous)
+    d = describe(f.png, ctx, f.inner_text, f.caption, previous, gave_up)
     # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
     d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
                           d.get("summary", ""), flags=re.I) or "설명 없음"
     d["changes"] = str(d.get("changes") or "") if previous else ""
+    # 그림 속 글자는 AI에게 준 모양(' / '로 이음) 그대로도, 한 줄씩도 대조한다
+    d["evidence"], d["evidence_dropped"] = checked_evidence(
+        d.get("evidence") or [], *ctx.values(), f.caption, " / ".join(f.inner_text), *f.inner_text)
     return d
 
 
-def _check_figure(raw: dict, f, p) -> dict:
-    """설명을 그 쪽의 원본(쪽 글 + 그림 속 글자)과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남.
+def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
+    """설명을 원본과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남.
+    원본은 그 쪽의 글, 그림 속 글자, 캡션, 그리고 AI에게 준 앞뒤 쪽 글이다. (앞뒤 쪽에서 가져온 맞는 숫자를 잘못 걸지 않게)
     달라진 점(changes)도 설명으로 보고 숫자를 대조한다."""
     d = dict(raw)
     said = f"{d.get('summary', '')} {d.get('detail', '')} {d.get('changes', '')}"
-    sources = (p.text, " ".join(f.inner_text))
-    d["warn"] = unsupported_numbers(said, *sources)
-    d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *sources)
+    own = (p.text, " ".join(f.inner_text), f.caption)
+    d["warn"] = unsupported_numbers(said, *own, ctx["prev"], ctx["next"])
+    # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
+    d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *own)
     d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
     return d
 
 
-def run(pdf_path: str, lecture: str) -> dict:
+def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECONDS) -> dict:
+    """ai_time_budget: AI를 부를 수 있는 시간(초). 시험에서 0으로 주면 처음부터 AI를 부르지 않는다."""
+    started = time.monotonic()
+    time_message = time_limit_message(ai_time_budget)
     pages = extract(pdf_path)
     out_pages, n_tab, n_fig, n_math, n_deco = [], 0, 0, 0, 0
     filtered = defaultdict(set)          # 이유 → 서로 다른 그림 열쇠 (같은 로고가 50쪽에 나와도 1개)
@@ -73,9 +111,19 @@ def run(pdf_path: str, lecture: str) -> dict:
     # 원본 이미지 지문 → 그 원본으로 처음 설명한 (장식이 아닌) 그림 {"key": 잘라 낸 그림 지문, "page", "no", "summary", "detail"}
     # AI 설명이 실패한 그림은 넣지 않는다 (실패한 설명을 앞 설명으로 주지 않게)
     origins: dict[str, dict] = {}
-    # 수식 뜻 고르기에서 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나면 이유가 담긴다. 담긴 뒤로는 남은 쪽을 부르지 않는다
+    # 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나거나 시간 한도를 넘으면 이유가 담긴다. 담긴 뒤로는 AI를 부르지 않는다
+    # (그림과 수식은 따로 센다: 그림 설명이 실패해도 수식 뜻 고르기는 될 수 있고, 그 반대도 그렇다)
+    figure_gave_up: list[str] = []
     math_gave_up: list[str] = []
+
+    def check_time():
+        if time.monotonic() - started > ai_time_budget:
+            for gave_up in (figure_gave_up, math_gave_up):
+                if time_message not in gave_up:
+                    gave_up.append(time_message)
+
     for i, p in enumerate(pages):
+        ctx = _ctx(pages, i, lecture)
         for reason, keys in p.filtered.items():
             filtered[reason] |= keys
             filtered_pages[reason].add(p.number)
@@ -93,9 +141,11 @@ def run(pdf_path: str, lecture: str) -> dict:
             if origin is not None and origin["key"] == key:
                 origin = None   # 처음 그림과 똑같은 그림: same_as 로 알린다
             previous = {k: origin[k] for k in ("summary", "detail")} if origin else None
-            raw = entry["raw"] if entry else _ask_figure(f, pages, i, lecture, previous)
+            if entry is None:
+                check_time()
+            raw = entry["raw"] if entry else _ask_figure(f, ctx, previous, figure_gave_up)
             failed = raw.get("failed_reason")
-            d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p)
+            d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p, ctx)
             if entry is None and not failed:
                 entry = seen[key] = {"raw": raw, "fig": None, "deco": None}
             if d.get("decorative"):
@@ -122,6 +172,7 @@ def run(pdf_path: str, lecture: str) -> dict:
                             "img": _png_url(f.png), **d, "same_as": first, "based_on": based_on})
 
         # 뜻이 갈리는 기호(|A|, ≡ …)는 이 쪽의 글을 보고 후보 중에서 고른다. 쪽마다 AI를 한 번만 부른다.
+        check_time()
         described, math_failed = describe_formulas([m.latex for m in p.formulas], p.text, lecture, math_gave_up)
         formulas = []
         for m, d in zip(p.formulas, described):
@@ -132,7 +183,7 @@ def run(pdf_path: str, lecture: str) -> dict:
         if math_failed:
             names = ", ".join(f"수식 {m['no']}" for m in formulas if m["chosen_by"] == "neutral")
             notices.append({"level": "error", "items": [],
-                            "message": f"{names}에 뜻이 여러 가지인 기호가 있는데, AI 호출에 실패해 뜻을 고르지 못하고 "
+                            "message": f"{names}에 뜻이 여러 가지인 기호가 있는데, AI로 뜻을 고르지 못해 "
                                        f"기본 읽기로 읽었습니다. ({math_failed}) "
                                        "각 수식의 '다른 읽기 후보'와 원본 PDF를 함께 확인해 주세요."})
         if ai_failed:

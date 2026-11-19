@@ -12,7 +12,7 @@ from .. import config
 from ..errors import ApiError
 from ..schemas.convert import ConvertResponse, ConvertResult, Provider
 from ..services import export_html, figure_describe
-from ..services.pipeline import run
+from ..services.pipeline import ai_budget_for, run
 
 log = logging.getLogger("hearing_note")
 router = APIRouter(prefix="/v1", tags=["변환"])
@@ -53,7 +53,8 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         path = _save_upload(pdf, folder)
         try:
-            raw = run(str(path), lecture)
+            # Backend가 기다리는 시간 안에 끝나도록 AI 시간 한도를 정한다
+            raw = run(str(path), lecture, ai_budget_for(config.core_timeout_seconds()))
         except Exception as e:
             log.warning("PDF 변환 실패: %s", type(e).__name__)
     # 오류 응답은 임시 폴더를 지운 뒤에 보낸다.
@@ -64,7 +65,9 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     result = ConvertResult.model_validate(raw)
     name = figure_describe.provider_name()
     html = export_html.render(result.model_dump(), name)
-    (config.output_dir() / f"{job}.html").write_text(html, encoding="utf-8")
+    folder = config.output_dir()
+    export_html.remove_old_results(folder)   # 하루가 지난 결과 HTML은 지운다 (강의자료 내용을 오래 남기지 않게)
+    (folder / f"{job}.html").write_text(html, encoding="utf-8")
     return ConvertResponse(job=job, provider=name, result=result)
 
 
@@ -75,5 +78,5 @@ def result_html(job: str):
         raise ApiError(400, "INVALID_REQUEST", "결과 번호 형식이 올바르지 않습니다.")
     path = config.output_dir() / f"{job}.html"
     if not path.exists():
-        raise ApiError(404, "NOT_FOUND", "결과 파일이 없습니다. 다시 변환해 주세요.")
+        raise ApiError(404, "NOT_FOUND", "결과 파일이 없습니다. 결과는 하루가 지나면 지워지니 다시 변환해 주세요.")
     return FileResponse(path, media_type="text/html; charset=utf-8", filename="들리는강의노트_결과.html")
