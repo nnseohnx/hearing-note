@@ -8,10 +8,8 @@ export function TopBar() {
   return (
     <header className="topbar">
       <p className="brand">들리는 강의노트</p>
-      <section className="settings" aria-labelledby="settings-title">
-        <h2 id="settings-title" className="sr-only">
-          화면 설정
-        </h2>
+      {/* 제목(h2)을 두면 본문 h1보다 앞에 나와 제목 순서가 어긋난다. 그래서 이름표로 영역 이름만 알린다 */}
+      <section className="settings" aria-label="화면 설정">
         <button type="button" id="btn-contrast" aria-pressed={contrastOn} onClick={toggleContrast}>
           고대비
         </button>

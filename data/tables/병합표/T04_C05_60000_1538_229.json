@@ -1,0 +1,25 @@
+{
+    "file_id": 1258745,
+    "file_name": "T04_C05_60000_1538_229.jpg",
+    "file_format": "jpg",
+    "img_size": 59305,
+    "table_meta": {
+        "table_meta.doc_title": "2011년 지역보건의료계획 시행",
+        "table_meta.publisher": "(재)한국건강증진재단",
+        "table_meta.publish_year": "2011",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "금연사업 진단 틀 ",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 9,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_60000_1538_229.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 총 4가지 요소 중 '투입'과 '산출'이 각각 40.7점으로 가장 높은 배점을 가지고 있다.  2. 전체 진단 항목 수는 11개이고, 이 중 '산출' 요소가 '금연교육실적', '금연홍보실적', '금연클리닉실적' 총 3개의 항목으로 가장 많다.  3. '결과' 요소의 '지역사회금연 건강수준' 항목은 가장 낮은 배점인 5.0점을 가지고 있다.",
+        "table_data.text_summary": "표는 금연사업 진단 틀 에 관한 표로 9행 4열이며 4가지 요소에 대한 진단항목 수와 그에 따른 배점을 보여주고 있다."
+    }
+}

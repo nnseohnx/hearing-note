@@ -1,0 +1,25 @@
+{
+    "file_id": 882738,
+    "file_name": "T01_C05_57000_1101_066.jpg",
+    "file_format": "jpg",
+    "img_size": 259450,
+    "table_meta": {
+        "table_meta.doc_title": "성남시 시민건강주치의제 시행 지원을 위한 빅데이터 분석용역",
+        "table_meta.publisher": "성남시",
+        "table_meta.publish_year": "2016",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "건",
+        "table_meta.table_title": "성별 질병 현황",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 27,
+        "table_meta.table_column_number": 6,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_57000_1101_066.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 가장 많은 케이스를 가진 질병은 '본태성(일차성)고혈압'으로 남성 427,586건, 여성 457,615건으로 여성의 비율이 약간 높은 51.7%이다.  2. '자궁경부의 악성 신생물'과 '유방의 악성 신생물'은 여성에서만 발생하는 질병으로 각각 15,277건, 96,518건의 여성에서 발견되었다.  3. '간 및 간내 담관의 악성 신생물'은 남성에서 많이 발생하는 질병으로 18,920건의 남성에게 발생하였고, 이는 전체 비율의 77.6%이다.",
+        "table_data.text_summary": "표는 성별 질병 현황에 관한 표로 27행 6열이며, 각종 질병에 대해 남성과 여성의 분포를 보여주고 있다. "
+    }
+}

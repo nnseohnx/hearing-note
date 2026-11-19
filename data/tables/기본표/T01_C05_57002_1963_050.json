@@ -1,0 +1,25 @@
+{
+    "file_id": 893959,
+    "file_name": "T01_C05_57002_1963_050.jpg",
+    "file_format": "jpg",
+    "img_size": 207236,
+    "table_meta": {
+        "table_meta.doc_title": "광명시 아토피 예방관리사업 연구",
+        "table_meta.publisher": "광명시",
+        "table_meta.publish_year": "2016",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "아토피피부염 교육 전/후 인지도",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 9,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_57002_1963_050.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 아토피 피부염에 대한 지식은 전반적으로 높았으며, 교육 전에 대부분의 문항에 대해 80% 이상의 참여자들이 정답을 알고 있었다.  2. 교육 후, 대부분의 문항에서 참가자들의 정답률은 약 80-86.7%였다.  3. '민간요법 등 비과학적인 치료법은 아토피 피부염을 오히려 악화시킬 수 있다'는 사실에 대해 교육 전 80.3%의 참여자들이 알고 있었고, 교육 후에는 80.0%로 기록됐다.",
+        "table_data.text_summary": "표는 아토피피부염 교육 전/후 인지도에 관한 표로 9행 4열이며 아토피 피부염에 대한 지식을 교육 전후로 테스트한 설문 결과를 보여주고 있다."
+    }
+}

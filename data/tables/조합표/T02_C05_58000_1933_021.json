@@ -1,0 +1,25 @@
+{
+    "file_id": 1578551,
+    "file_name": "T02_C05_58000_1933_021.jpg",
+    "file_format": "jpg",
+    "img_size": 54779,
+    "table_meta": {
+        "table_meta.doc_title": "중증특성화(후보)센터 의무기록평가 선별 연구용역",
+        "table_meta.publisher": "대한의무기록협회",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "의무기록 기재 시 미비사항",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_58000_1933_021.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 간호기록지에 응급실 퇴실 후 입원한 병실이 일반병실인지 중환자실인지 정확히 기재되지 않았다.  2. 재원 중인 환자의 경우에 별도로 표시가 없는 것으로 확인되었다.  3. 또한, AIS 점수를 신체부위별로 기재하지 않고 응급실퇴실 시 진단명 옆에 기재하였다.  ",
+        "table_data.text_summary": "표는 의무기록 기재 시 미비사항에 관한 표로 3행 2열이며 간호기록지 관련 정보를 요약한 것이다."
+    }
+}

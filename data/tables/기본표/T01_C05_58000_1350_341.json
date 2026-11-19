@@ -1,0 +1,25 @@
+{
+    "file_id": 1376657,
+    "file_name": "T01_C05_58000_1350_341.jpg",
+    "file_format": "jpg",
+    "img_size": 48272,
+    "table_meta": {
+        "table_meta.doc_title": "보건산업기술수준조사",
+        "table_meta.publisher": "한국보건산업진흥원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "분석대상 기술 개요",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_58000_1350_341.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 이 기술은 예방, 조기 진단, 치료제 개발, 그리고 안전성 평가를 모두 포괄하는 광범위한 접근 방식을 채택하고 있다.   2. 비만과 관련된 바이오마커를 발굴하고 이를 활용함으로써 예방 및 조기 진단에 신뢰성을 제공한다.   3. 비만 치료제 개발에서 안전성과 유효성에 중점을 둠으로써, 안전하면서도 효과적인 비만 치료를 제공하는 것을 목표로 하고 있다. ",
+        "table_data.text_summary": "표는 분석대상 기술 개요에 관한 표로 3행 2열이며 비만의 예방과 조기 진단을 위한 기술 및 세부기술을 설명하고 있다. "
+    }
+}

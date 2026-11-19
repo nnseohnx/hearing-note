@@ -29,6 +29,15 @@ def max_upload_bytes() -> int:
     return int(os.getenv("HEARING_NOTE_MAX_UPLOAD_MB") or 250) * 1024 * 1024
 
 
+def core_timeout_seconds() -> int:
+    """Backend가 Core의 응답을 기다리는 시간(초). Backend와 같은 환경변수를 읽는다. 기본 600초.
+    Core는 이 시간 안에 끝나도록 AI를 부를 시간 한도를 정한다(pipeline.ai_time_budget)."""
+    try:
+        return int(os.getenv("HEARING_NOTE_CORE_TIMEOUT_SECONDS") or 600)
+    except ValueError:   # 숫자가 아니면 Backend처럼 기본값으로
+        return 600
+
+
 def aihub_candidates() -> list[pathlib.Path]:
     """AI Hub 차트 데이터(목록.csv)가 있을 수 있는 폴더. 앞에서부터 찾는다."""
     found = []

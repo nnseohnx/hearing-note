@@ -11,8 +11,8 @@
 
 <header class="topbar">
   <p class="brand">들리는 강의노트</p>
-  <section class="settings" aria-labelledby="settings-title">
-    <h2 id="settings-title" class="sr-only">화면 설정</h2>
+  {# 제목(h2)을 두면 본문 h1보다 앞에 나와 제목 순서가 어긋난다. 그래서 이름표(aria-label)로 영역 이름만 알린다 #}
+  <section class="settings" aria-label="화면 설정">
     <button type="button" id="btn-contrast" aria-pressed="false">고대비</button>
     <div class="group" role="group" aria-label="글자 크기">
       <button type="button" data-size="-1" aria-label="글자 작게">가−</button>
