@@ -151,7 +151,8 @@ def test_ai_path_with_fake_response(monkeypatch):
     monkeypatch.setattr(fd, "_ask_claude", lambda png, prompt: fake)
     d = fd.describe(b"", {"lecture": "", "cur": "", "prev": "", "next": ""}, ["412"], "")
     assert d["kind"] == "막대그래프" and d["data"][1] == ["버블", "412"]
-    assert d["data_source"] == "label" and "seen" not in d   # seen 은 결과에 넣지 않는다
+    # seen 은 글자 없는 이미지의 숫자 대조에 쓰도록 남겨 두고, 결과에서는 pipeline 이 뺀다 (test_report 의 이미지 표 시험)
+    assert d["data_source"] == "label" and d["seen"] == ["버블", "412"]
 
 
 def test_ai_failure_falls_back_with_korean_reason(monkeypatch):

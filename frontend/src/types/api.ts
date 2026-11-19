@@ -121,8 +121,11 @@ export interface ResultFigure {
   caption: string;
   inner_text: string[];
   data: Rows;
-  /** data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값, none=값 없음 */
-  data_source: "label" | "estimate" | "none";
+  /**
+   * data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값,
+   * image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
+   */
+  data_source: "label" | "estimate" | "image" | "none";
   evidence: string[];
   /** AI를 쓰지 못했을 때의 안내 문장. 없으면 null */
   note: string | null;
