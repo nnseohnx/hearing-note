@@ -1,0 +1,25 @@
+{
+    "file_id": 1476292,
+    "file_name": "T01_C05_63002_1729_112.jpg",
+    "file_format": "jpg",
+    "img_size": 125700,
+    "table_meta": {
+        "table_meta.doc_title": "심뇌혈관질환 예방관리사업 수행 전략 및 체계 개발(3차 예방 중심으로)",
+        "table_meta.publisher": "",
+        "table_meta.publish_year": "2014",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "권역심뇌센터 평가 현황",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 4,
+        "table_meta.table_column_number": 7,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_63002_1729_112.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 첫 번째는 권역심뇌센터의 지정 및 인증기준 평가로, 보건복지부에서 실시하는데, 이 평가는 병원의 역량을 파악하기 위해 실시되며, 시설, 장비, 인력 등의 구조 영역에 대한 계량적 평가 및 서류 검토와 실사가 이루어진다.  2. 두 번째는 권역심뇌센터의 년도별 운영사업계획 평가로, 보건복지부에서 11개 권역심뇌센터에 대해 평가하는데, 이 평가는 각 센터의 년도별 사업계획 및 예산 집행 계획의 적절성을 검토하며, 이 평가는 매년 실시되며, 그 결과는 운영 사업비에 차등 반영된다.   3. 마지막으로, 질병관리본부에서 11개 권역심뇌센터의 연간 추진 실적을 보고받으며, 이는 구조 지표와 과정 지표, 결과 지표를 모니터링하여 사업 추진 현황과 환자 진료 실적을 파악하고, 매월/분기별로 실시되며, 그 결과는 분기별 보고 지표 및 운영 사업비 차등에 반영된다.",
+        "table_data.text_summary": "표는 권역심뇌센터 평가 현황에 관한 표로 4행 7열이며 심뇌센터 평가에 대한 내용을 다루고 있으며, 귄역심뇌센터 지정 및 인증 기준 평가, 권역심뇌센터 년도별 운영사업계획 평가, 권역심뇌센터 연간추진 실적보고로 나누어 각각의 내용을 설명하고 있다."
+    }
+}

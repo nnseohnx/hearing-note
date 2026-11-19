@@ -1,0 +1,25 @@
+{
+    "file_id": 1365329,
+    "file_name": "T01_C05_58002_1203_054.jpg",
+    "file_format": "jpg",
+    "img_size": 54082,
+    "table_meta": {
+        "table_meta.doc_title": "특수 ·고가 의료장비 관리방안 연구",
+        "table_meta.publisher": "(재)한국의료영상품질관리원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "의료 투시장비를 이용한 대표 검사종류의 검사건수",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 5,
+        "table_meta.table_column_number": 5,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_58002_1203_054.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 가장 많이 수행된 검사는 '위장조영'으로, 각 연도별로 152,183건, 125,574건, 101,780건, 86,516건이 수행되었다.   2. '소장조영'은 비교적 덜 수행된 검사로, 해당 기간 동안 11,239건부터 8,823건 사이에서 수행되었다.   3. 모든 검사의 수치는 매년 감소하는 추세를 보이고 있고, 가장 큰 감소추세를 보인 건 '대장조영' 검사로, 2006년에 123,584건에서 2009년에는 61,575건으로 약 절반 가량 감소하였다.",
+        "table_data.text_summary": "표는 의료 투시장비를 이용한 대표 검사종류의 검사건수에 관한 표로 5행 5열이며 2006년부터 2009년까지 4년 동안 4가지 다른 종류의 검사 (위장조영, 소장조영, 대장조영, 식도조영)에 대한 연도별 수치를 나타낸 것이다."
+    }
+}

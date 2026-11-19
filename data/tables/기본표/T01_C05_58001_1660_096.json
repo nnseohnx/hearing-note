@@ -1,0 +1,25 @@
+{
+    "file_id": 1349353,
+    "file_name": "T01_C05_58001_1660_096.jpg",
+    "file_format": "jpg",
+    "img_size": 32611,
+    "table_meta": {
+        "table_meta.doc_title": "장병의료비 적정 소요기준 산정에 관한 연구",
+        "table_meta.publisher": "한국보건사회연구원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "질환의 진단검사가 신속히 이루어지지 않는 이유 ",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 7,
+        "table_meta.table_column_number": 3,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_58001_1660_096.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 병리, 검사장비 부족이 가장 높은 비율을 차지하고 있고 이는 27명의 응답자로, 전체 응답자의 29.7%이다.  2. 그 다음으로는 방사선(진단영상) 장비 부족으로, 25명의 응답자가 이를 지적했고, 이는 전체의 27.5%이다.  3. 의료기사 부족은 전체 응답자의 18.7%인 17명이 지적했고, 그 외의 문제로는 9명(9.9%), 무응답이 13명(14.3%)이다.",
+        "table_data.text_summary": "표는 질환의 진단검사가 신속히 이루어지지 않는 이유 에 관한 표로 7행 3열이며 여러 부족 사항에 대한 응답자들의 비율을 나타낸 것이다."
+    }
+}

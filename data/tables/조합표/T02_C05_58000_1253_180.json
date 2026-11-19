@@ -1,0 +1,25 @@
+{
+    "file_id": 1549867,
+    "file_name": "T02_C05_58000_1253_180.jpg",
+    "file_format": "jpg",
+    "img_size": 149155,
+    "table_meta": {
+        "table_meta.doc_title": "식품위해성 평가방안 연구",
+        "table_meta.publisher": "한국보건사회연구원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "독일 국가식품모니터링체계의 주요사항",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 5,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_58000_1253_180.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1) 식품 유해물질에 대한 대표성 있는 반복 측정을 통한 평가를 목표로 하는 모니터링 검사를 실시하며, 이는 일반식품 검사와 구별된다. 2) 모니터링 검사는 장기간 동안 식품 중 유해물질의 함량 변화를 측정함으로써, 식이를 통한 섭취량의 변화를 예측하려는 목적을 가지고 있다. 3) 2007년, 총 4,967종의 국내 생산식품 및 수입식품 검체 검사가 원칙적으로 실시되었으며, 향후 5년 동안 총 4,720종의 검사가 계획되어 있다",
+        "table_data.text_summary": "표는 독일 국가식품모니터링체계의 주요사항에 관한 표로 5행 2열이며 정의, 목적, 참여기관, 실무지침 등을 기록한 표이다"
+    }
+}

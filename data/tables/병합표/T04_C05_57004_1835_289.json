@@ -1,0 +1,25 @@
+{
+    "file_id": 890004,
+    "file_name": "T04_C05_57004_1835_289.jpg",
+    "file_format": "jpg",
+    "img_size": 93776,
+    "table_meta": {
+        "table_meta.doc_title": "광명시 장애인 복지 중장기 발전전략",
+        "table_meta.publisher": "광명시",
+        "table_meta.publish_year": "2020",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "광명시 저소득층 의료비 경감 사업개요",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 8,
+        "table_meta.table_column_number": 6,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_57004_1835_289.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 제1차 의료기관(의원, 보건의료원)에서는, 원내 직접 조제의 경우 본인부담금은 1,500원이며, 장애인 지원금은 750원이고 그 외의 경우 본인부담금은 1,000원이며, 장애인 지원금 역시 750원이다. 2. 제2차 의료기관에서 제17조의 만성질환자는 본인부담금과 지원금의 전액이 면제고 특수장비촬영(CT, MRI, PET)의 경우 본인부담금은 특수장비 총액의 15%(차상위 14%)이며, 지원금은 전액이며 만성질환자 외의 경우 본인부담금은 의료(요양)급여비용 총액의 15%(차상위 14%)이며, 지원금은 전액이다. 3. 제3차 의료기관에서는 본인부담금이 의료급여비용 총액의 15%(차상위 14%)이며, 장애인의료비 지원금은 전액이다.",
+        "table_data.text_summary": "표는 광명시 저소득층 의료비 경감 사업개요에 관한 표로 8행 6열이며 외래 의료급여기관의 본인부담금과 장애인의료비지원 내용에 대해 설명하고 있다."
+    }
+}

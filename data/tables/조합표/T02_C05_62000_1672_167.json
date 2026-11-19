@@ -1,0 +1,25 @@
+{
+    "file_id": 1601195,
+    "file_name": "T02_C05_62000_1672_167.jpg",
+    "file_format": "jpg",
+    "img_size": 164296,
+    "table_meta": {
+        "table_meta.doc_title": "근로자 정신건강증진서비스 모델 개발",
+        "table_meta.publisher": "인제대학교 산학협력단",
+        "table_meta.publish_year": "2013",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "미국의 클라이언트 폭력 예방을 위한 물리적 환경 가이드라인",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 5,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_62000_1672_167.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 근무 환경은 편안하고 차분한 분위기여야 하며 스트레스를 최소화할 수 있어야 한다. 또한 인원이 적당히 배치되어 있어야 하며, 클라이언트 대기장소 및 상담실 등이 잘 보일 수 있도록 배치되어야 한다.  2. 안전을 위해 알람 시스템 및 보안장비, 금속 탐지기와 CCTV를 설치하였다.   3. 상담실은 사회복지사와 클라이언트가 편안한 거리를 유지할 수 있도록 구성되어 있으며, 가볍고 날카로운 가구가 최소한으로 배치되어 있다. ",
+        "table_data.text_summary": "표는 미국의 클라이언트 폭력 예방을 위한 물리적 환경 가이드라인에 관한 표로 5행 2열이며 어떤 기관의 근무 환경과 안전장비, 상담실 구성, 클라이언트 처리 방법, 그 외 다른 사항들에 대한 정보를 제공하고 있다."
+    }
+}
