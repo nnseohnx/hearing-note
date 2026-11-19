@@ -43,7 +43,8 @@ class FigureItem(BaseModel):
     # data 값을 얻은 방법 (코드가 원본과 대조해 정한다): label=원본 글자로 확인, estimate=AI 어림값,
     # image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
     data_source: Literal["label", "estimate", "image", "none"] = "none"
-    evidence: list[Text] = []
+    evidence: list[Text] = []  # AI가 든 근거 문장 중 AI에게 준 글에서 실제로 찾은 것만
+    evidence_dropped: int = 0  # AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수 → 화면에 "확인 필요"
     note: str | None = None
     warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
     checks: list[Text] = []    # 설명 글과 값 표가 서로 맞지 않는 점 → 화면에 "확인 필요"

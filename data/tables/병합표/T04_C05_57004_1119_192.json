@@ -1,0 +1,25 @@
+{
+    "file_id": 1105847,
+    "file_name": "T04_C05_57004_1119_192.jpg",
+    "file_format": "jpg",
+    "img_size": 48371,
+    "table_meta": {
+        "table_meta.doc_title": "수원시 기후변화 적응대책 세부시행계획",
+        "table_meta.publisher": "수원시",
+        "table_meta.publish_year": "2014",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "폭염에 의한 건강 취약성(현재)",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_57004_1119_192.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 등급 1에는 조원1동, 우만1동, 행궁동, 지동 네 지역이 포함되어 있고, 이들의 취약요인으로는 기후 노출과 민감도가 있다.  2. 등급 2는 파장동, 정자2동, 영화동, 구운동, 서둔동, 고등동, 우만2동, 인계동, 매교동, 매탄동, 세류동 총 11개 지역이 포함되어 있으며, 이들 역시 기후 노출 및 민감도가 취약요인으로 지정되어 있다.  3. 관리방안으로는 응급의료체계 구축, 무더위 쉼터 홍보, 폭염 시 대처요령 등 대시민 교육 프로그램 운영, 그린 인프라 조성, 방문 건강 관리 사업 확대 등이 제시되어 있다.",
+        "table_data.text_summary": "표는 폭염에 의한 건강 취약성(현재)에 관한 표로 3행 4열이며, 이 표는 특정 지역들의 취약요인과 그에 대한 관리방안을 등급별로 나타낸 것이다. "
+    }
+}

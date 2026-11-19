@@ -1,0 +1,25 @@
+{
+    "file_id": 1043130,
+    "file_name": "T01_C05_57003_1717_076.jpg",
+    "file_format": "jpg",
+    "img_size": 23241,
+    "table_meta": {
+        "table_meta.doc_title": "경기도 아토피 클러스터 조성을 위한 기본구상",
+        "table_meta.publisher": "경기도",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "경기도내 위료원 진료과목•병상수•정원 현황",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 4,
+        "table_meta.table_column_number": 5,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_57003_1717_076.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 전국적으로는 총 34개의 병원이 있으며, 이들 병원에서는 15개 과목을 진료하고 있고, 이들 병원들은 총 245개의 병상을 운영하며, 정원은 187명이다.   2. 경기지역에는 6개의 병원이 있으며, 진료 과목은 14개가 있고, 이들 병원은 전체 병상수 145개를 운영하고 있으며, 정원은 157명이다.  3. 서울 지역에는 단 1개의 병원이 있지만 병원의 규모는 크며, 22개의 진료 과목을 갖추고 있고, 이 병원은 479개의 병상을 운영하며, 정원은 459명이다.",
+        "table_data.text_summary": "표는 경기도내 위료원 진료과목•병상수•정원 현황에 관한 표로 4행 5열이며 전국, 경기, 서울의 병원 현황을 나타내고 있다."
+    }
+}

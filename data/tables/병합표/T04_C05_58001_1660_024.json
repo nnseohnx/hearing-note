@@ -1,0 +1,25 @@
+{
+    "file_id": 1349309,
+    "file_name": "T04_C05_58001_1660_024.jpg",
+    "file_format": "jpg",
+    "img_size": 36508,
+    "table_meta": {
+        "table_meta.doc_title": "장병의료비 적정 소요기준 산정에 관한 연구",
+        "table_meta.publisher": "한국보건사회연구원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "장병보건계정 생성안 ",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 5,
+        "table_meta.table_column_number": 3,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_58001_1660_024.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 일반적으로 병원의 진료지원은 4가지로 분류되고, '현역병 건강보험 부담금', '민간위탁진료 및 공무상진료비', '민간 보조의료서비스 위탁검사비', 그리고 '기타 진료 지원'이 있다.  2. 각 부분은 다시 세부적으로 분류되며, 예를 들어, '현역병 건강보험 부담금'과 '민간위탁진료 및 공무상진료비'는 '입원'과 '외래', 그리고 '의약품'으로 나누어진다.  3. '민간 보조의료서비스 위탁검사비'는 '임상병리검사(임상검사)'와 '진단영상(화상진단)'으로 나누어지고, 그러나 '기타 진료 지원'의 세부 분류는 표에 표시되어 있지 않다.",
+        "table_data.text_summary": "표는 장병보건계정 생성안 에 관한 표로 5행 3열이며 병원의 지출 비목을 분류한 표이다."
+    }
+}

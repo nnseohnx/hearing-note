@@ -1,0 +1,25 @@
+{
+    "file_id": 1286340,
+    "file_name": "T01_C05_62002_1981_214.jpg",
+    "file_format": "jpg",
+    "img_size": 100806,
+    "table_meta": {
+        "table_meta.doc_title": "『소방전문병원』건립 검토를 위한 기초 조사 연구",
+        "table_meta.publisher": "연세대학교 산학협력단",
+        "table_meta.publish_year": "2013",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "화재현장의 공상현황(2000~2008년)-서울",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 15,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_62002_1981_214.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 가장 많은 환자 수를 보이는 공상 원인은 '구조물·장애물'로, 32명으로 해당 비율이 31.4%, 전체 비율이 6.6%였다.   2. '천장·벽체·바닥붕괴에 의한 매몰'과 '열·유독가스'는 각각 14명이었으며, 이들의 해당 비율은 13.7%, 전체 비율은 2.9%로 동일했다.  3. 전체적으로 총 102명이 공상으로 인한 환자였으며, 이는 전체 비율 중 21.1%를 차지했다.",
+        "table_data.text_summary": "표는 화재현장의 공상현황(2000~2008년)-서울에 관한 표로 15행 4열이며 다양한 공상 원인에 의해 발생한 환자 수와 해당 비율, 전체 비율을 나타낸 것이다. "
+    }
+}

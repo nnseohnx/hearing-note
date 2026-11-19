@@ -1,0 +1,25 @@
+{
+    "file_id": 1272611,
+    "file_name": "T01_C05_61001_1715_249.jpg",
+    "file_format": "jpg",
+    "img_size": 38078,
+    "table_meta": {
+        "table_meta.doc_title": "화순군 고령친화산업 특화단지 구축",
+        "table_meta.publisher": "한국과학기술원",
+        "table_meta.publish_year": "2012",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "기술수준 비교",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_61001_1715_249.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1) 세계 최고국인 미국의 'u-EHR' 기술 수준은 95.4%, 한국은 78.8%로, 기술 격차는 1.8년이다.  2) '병원 의료 정보 시스템 및 설비'에서도 미국은 96.5%, 한국은 81.5%로 미국이 한국보다 더 높은 기술 수준을 보이고 있고 이 기술 분야의 기술 격차는 1.2년이다.  3) 두 기술 모두 미국이 세계 최고국이며, 우리나라의 기술 수준은 미국 수준의 약 80-82% 정도에 머무르고 있다.",
+        "table_data.text_summary": "표는 기술수준 비교에 관한 표로 3행 4열이며 'u-EHR' 기술과 '병원 의료 정보 시스템 및 설비' 기술의 세계 최고국과 한국의 기술 수준을 비교하며 기술 격차도 함께 제시하고 있다."
+    }
+}

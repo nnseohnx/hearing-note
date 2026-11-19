@@ -1,0 +1,25 @@
+{
+    "file_id": 1275613,
+    "file_name": "T04_C05_58000_1568_068.jpg",
+    "file_format": "jpg",
+    "img_size": 67658,
+    "table_meta": {
+        "table_meta.doc_title": "농식품 안전관리 시스템 평가 및 개선방안 연구",
+        "table_meta.publisher": "한국농촌경제연구원",
+        "table_meta.publish_year": "2010",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "소관법령에 근거한 농산식품 위험관리체계",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 4,
+        "table_meta.table_column_number": 7,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_58000_1568_068.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 농산물의 경우, 생산단계에서는 농산물품질관리법과 농약관리법이, 수입 및 유통단계에서는 식품위생법이 적용되며 식약청이나 농식품부, 시·도보건환경연구원이 각각 관리한다.  2. 농산가공품의 경우, 모든 단계에서 식품위생법이 적용되며 식약청 혹은 시·도보건환경연구원이 관리한다.  3. 가공단계는 농산물과 농산가공품 모두 식품위생법에 의해 식약청이 관리한다.",
+        "table_data.text_summary": "표는 소관법령에 근거한 농산식품 위험관리체계에 관한 표로 4행 7열이며 농산식품의 위험관리 단계별로 어떤 법률로 관리되고 있는지를 보여준다."
+    }
+}

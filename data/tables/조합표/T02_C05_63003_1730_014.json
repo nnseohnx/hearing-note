@@ -1,0 +1,25 @@
+{
+    "file_id": 1636875,
+    "file_name": "T02_C05_63003_1730_014.jpg",
+    "file_format": "jpg",
+    "img_size": 51716,
+    "table_meta": {
+        "table_meta.doc_title": "만성폐쇄성폐질환 예방관리 종합대책 개발",
+        "table_meta.publisher": "대한결핵및호흡기학회",
+        "table_meta.publish_year": "2014",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "Healthy people 2020 호흡기질환 프로그램 목표",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 5,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_63003_1730_014.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. RD-9는 COPD 환자의 활동 제한 완화를 목표로 한다.  2. RD-10은 성인 사망률 감소에 초점을 두고 있다.  3. 개발 중인 RD-13은 비정상 폐기능을 가진 성인들 중에서 폐쇄성 질환 진단률을 증가시키는 것을 목표로 하고 있다.",
+        "table_data.text_summary": "표는 Healthy people 2020 호흡기질환 프로그램 목표에 관한 표로 5행 2열이며 RD-9, RD-10, RD-11, RD-12, RD-13에 관한 내용을 담고 있다."
+    }
+}

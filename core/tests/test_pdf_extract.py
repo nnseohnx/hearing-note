@@ -1676,3 +1676,84 @@ def test_table_with_shaded_bands_and_segment_borders_stays_table(tmp_path):
     p = extract(_save(doc, tmp_path))[0]
     assert [t.rows for t in p.tables] == [rows]
     assert p.figures == []
+
+
+# ---------------------------------------------------------------- 그림 속 글자의 순서와 테두리에 걸친 눈금 (2026-11-19)
+
+def test_two_line_box_text_stays_together():
+    """흐름도 마름모(도형) 안의 두 줄('찾는 값과' + '같은가?')은 한 덩이로 읽는다.
+    옆 상자의 '찾음: 끝'처럼 높이만 비슷한 글자가 두 줄 사이에 끼어들지 않고, 멀리 떨어진 것은 ' · '로 잇는다."""
+    from app.services.pdf_extract import _inner_text
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    diamond = pymupdf.Rect(40, 235, 200, 315)
+    page.draw_quad(pymupdf.Quad((120, 235), (200, 275), (40, 275), (120, 315)), color=(0, 0, 0))
+    page.insert_text((60, 120), "가운데 값 고르기", fontsize=14, fontname=KOREAN)
+    page.insert_text((90, 270), "찾는 값과", fontsize=14, fontname=KOREAN)
+    page.insert_text((96, 288), "같은가?", fontsize=14, fontname=KOREAN)
+    page.insert_text((300, 280), "찾음: 끝", fontsize=14, fontname=KOREAN)
+    assert _inner_text(page, page.rect, [diamond]) == ["가운데 값 고르기", "찾는 값과 같은가? · 찾음: 끝"]
+    # 도형이 없으면 예전처럼 낱말을 같은 줄끼리 읽는다 (상자인지 알 수 없으므로 묶지 않는다)
+    assert "찾는 값과 같은가?" not in _inner_text(page, page.rect)
+
+
+def test_column_text_is_read_row_by_row():
+    """칸을 맞춰 적은 글(MATLAB 출력표처럼)은 행마다 읽는다. 위아래로 붙은 같은 열의 칸을 한 덩이로 묶지 않는다.
+    (수치해석 28쪽: 열마다 묶으면 '1 0.5 -0.999023 initial' 같은 행이 흩어진다)"""
+    from app.services.pdf_extract import _inner_text
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.draw_rect(pymupdf.Rect(40, 80, 600, 200), color=(0, 0, 0))   # 표를 두른 상자 (줄이 많아 한 덩이로 묶지 않음)
+    rows = [["1", "0.5", "-0.999023", "initial"], ["2", "0.485858", "-0.999267", "search"],
+            ["3", "0.472", "-0.999501", "search"]]
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            page.insert_text((60 + c * 130, 110 + r * 18), cell, fontsize=12)
+    assert _inner_text(page, page.rect, [pymupdf.Rect(40, 80, 600, 200)]) == [
+        "1 · 0.5 · -0.999023 · initial", "2 · 0.485858 · -0.999267 · search", "3 · 0.472 · -0.999501 · search"]
+
+
+def test_axis_title_between_two_charts_goes_to_its_own_chart(tmp_path):
+    """나란한 두 그래프 사이 틈에 놓인 축 이름은 옆 그래프로 넓혀 넣지 않는다. 넓힌 뒤에도 두 그림이 겹치지 않는다.
+    (곤충생태학 72쪽: 두 번째 그래프의 '밀도'가 첫 그래프에 들어가 서로의 축 이름이 바뀌어 읽혔다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _small_bar_chart(page, 42, 345, 206, 126, PIE_COLORS[:2])
+    _small_bar_chart(page, 253, 345, 206, 126, PIE_COLORS[:2])
+    page.insert_text((240, 340), "밀도", fontsize=12, fontname=KOREAN)   # 두 번째 그래프 위, 첫 그래프 여백에 닿음
+    figs = sorted(extract(_save(doc, tmp_path))[0].figures, key=lambda f: f.bbox[0])
+    assert len(figs) == 2
+    a, b = (pymupdf.Rect(f.bbox) for f in figs)
+    assert not a.intersects(b)
+    assert a.y0 >= 340   # 첫 그래프가 두 번째 그래프 위의 '밀도'까지 넓어지지 않는다
+
+
+def test_axis_labels_on_the_chart_edge_are_kept_whole(tmp_path):
+    """도형 그래프의 테두리에 걸친 축 눈금('600', '1천')은 영역에 넣어 잘리지 않게 한다.
+    (예전에는 '0', '천'처럼 조각나고, AI가 받는 그림에서도 잘렸다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page)                                        # 축 140~800, 120~400
+    for k, label in enumerate(["0", "600", "1,200"]):     # 세로축 눈금: 오른쪽 끝이 축에 닿음
+        page.insert_text((112, 404 - k * 56), label, fontsize=11)
+    for k, label in enumerate(["1천", "2천", "1만6천"]):   # 가로축 눈금: 위쪽이 축에 닿음
+        page.insert_text((150 + k * 250, 416), label, fontsize=11, fontname=KOREAN)
+    page.insert_text((60, 480), "이 그래프는 입력이 커질수록 실행 시간이 늘어나는 모습을 보여 준다.",
+                     fontsize=14, fontname=KOREAN)   # 떨어져 있는 본문 문장
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    for label in ("600", "1,200", "1천", "2천", "1만6천"):
+        assert label in joined
+    assert figs[0].bbox[0] < 115 and figs[0].bbox[3] > 410   # 잘라 낸 그림에도 눈금이 들어간다
+    assert "실행 시간이" not in joined
+
+
+def test_long_sentence_touching_chart_edge_is_not_pulled_in(tmp_path):
+    """그래프 테두리에 걸쳐 있어도 긴 문장은 눈금이 아니므로 그림 영역을 넓히지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_chart(page)
+    page.insert_text((300, 412), "표본은 무작위로 뽑았고 응답률은 높았다", fontsize=12, fontname=KOREAN)
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1 and figs[0].bbox[3] < 410
