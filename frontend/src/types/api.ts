@@ -123,7 +123,10 @@ export interface ResultFigure {
   data: Rows;
   /** data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값, none=값 없음 */
   data_source: "label" | "estimate" | "none";
+  /** AI가 든 근거 문장 중 AI에게 준 글에서 실제로 찾은 것만 */
   evidence: string[];
+  /** AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수. 0보다 크면 "확인 필요"로 보여 준다 */
+  evidence_dropped: number;
   /** AI를 쓰지 못했을 때의 안내 문장. 없으면 null */
   note: string | null;
   /** 설명에 나왔지만 원본 글에서 찾지 못한 숫자. 화면에 "확인 필요"로 보여 준다 */

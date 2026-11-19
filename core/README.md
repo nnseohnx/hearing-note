@@ -55,7 +55,7 @@ app/
   templates/, static/         내려받기용 HTML의 틀과 스타일
   tools/                      일괄 평가·예시 PDF 만들기
 tests/                        자동 테스트
-output/                       내려받기용 결과 HTML (깃허브에 올라가지 않음)
+output/                       내려받기용 결과 HTML (깃허브에 올라가지 않음, 하루 지난 것은 다음 변환 때 지움)
 ```
 
 ## 보조 도구

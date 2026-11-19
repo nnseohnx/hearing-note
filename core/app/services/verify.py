@@ -1,11 +1,35 @@
-"""AI 설명의 숫자 검사: 원본(쪽 글 + 그림 속 글자)에 없는 숫자는 '확인 필요'.
+"""AI 설명의 숫자 검사: 원본(쪽 글 + 그림 속 글자 + AI에게 준 앞뒤 쪽 글)에 없는 숫자는 '확인 필요'.
+AI가 든 근거 문장도 원본에 실제로 있는지 찾아본다.
 
 시각장애 사용자는 AI가 틀려도 스스로 알아채기 어렵다. 그래서 근거 없는 숫자를 표시한다.
 AI의 말을 그대로 믿지 않고, 값 표의 출처와 '설명 글 ↔ 값 표'가 서로 맞는지도 규칙으로 확인한다.
 """
 import re
+import unicodedata
 
 NUM = re.compile(r"\d+(?:[.,]\d+)*")
+MIN_EVIDENCE = 4   # 근거 문장의 최소 길이 (띄어쓰기 빼고). "매출" 같은 낱말 하나는 어디에나 있어서 근거가 되지 못한다
+
+
+def _squeeze(text: str) -> str:
+    """띄어쓰기·줄바꿈·따옴표를 빼고, 수학용 글자(𝐴)를 보통 글자로 맞춘다. (PDF에서 뽑은 글과 옮겨 적은 문장을 견주려고)"""
+    return re.sub(r"[\s\"'“”‘’]+", "", unicodedata.normalize("NFKC", text))
+
+
+def checked_evidence(evidence: list[str], *sources: str) -> tuple[list[str], int]:
+    """AI가 '근거로 옮겨 적었다'는 문장을 원본(AI에게 준 글)에서 실제로 찾아본다 → (찾은 문장들, 찾지 못해 뺀 개수).
+
+    원본에 없는 문장을 근거라고 보여 주면, 학생은 설명이 원본에 있다고 믿게 된다. 그래서 찾지 못한 문장은 빼고 개수를 알린다.
+    띄어쓰기·따옴표 차이는 같은 것으로 본다. 너무 짧은 것(네 글자 미만)은 근거로 치지 않는다."""
+    src = _squeeze(" ".join(sources))
+    kept, dropped = [], 0
+    for e in evidence:
+        quote = _squeeze(str(e))
+        if len(quote) >= MIN_EVIDENCE and quote in src:
+            kept.append(str(e).strip())
+        elif quote:   # 빈 줄은 근거도 아니고 '찾지 못한 근거'도 아니다
+            dropped += 1
+    return kept, dropped
 
 
 def _norm(n: str) -> str:

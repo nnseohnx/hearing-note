@@ -64,7 +64,9 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     result = ConvertResult.model_validate(raw)
     name = figure_describe.provider_name()
     html = export_html.render(result.model_dump(), name)
-    (config.output_dir() / f"{job}.html").write_text(html, encoding="utf-8")
+    folder = config.output_dir()
+    export_html.remove_old_results(folder)   # 하루가 지난 결과 HTML은 지운다 (강의자료 내용을 오래 남기지 않게)
+    (folder / f"{job}.html").write_text(html, encoding="utf-8")
     return ConvertResponse(job=job, provider=name, result=result)
 
 
@@ -75,5 +77,5 @@ def result_html(job: str):
         raise ApiError(400, "INVALID_REQUEST", "결과 번호 형식이 올바르지 않습니다.")
     path = config.output_dir() / f"{job}.html"
     if not path.exists():
-        raise ApiError(404, "NOT_FOUND", "결과 파일이 없습니다. 다시 변환해 주세요.")
+        raise ApiError(404, "NOT_FOUND", "결과 파일이 없습니다. 결과는 하루가 지나면 지워지니 다시 변환해 주세요.")
     return FileResponse(path, media_type="text/html; charset=utf-8", filename="들리는강의노트_결과.html")

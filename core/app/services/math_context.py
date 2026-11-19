@@ -195,6 +195,7 @@ def describe_formulas(sources: list[str], page_text: str, lecture: str = "",
 
     gave_up 은 변환 한 번(PDF 하나) 동안 pipeline 이 들고 다니는 빈 목록이다. 다시 해도 안 될 실패(GIVE_UP_ERRORS)가
     나면 여기에 이유를 적어 두고, 이유가 적혀 있으면 남은 쪽은 Claude를 부르지 않고 같은 이유로 실패를 알린다.
+    (pipeline 은 변환 시간 한도를 넘었을 때도 여기에 이유를 적는다)
     """
     formulas = [math_describe.describe(src) for src in sources]
     asks = [(f, s) for f, d in enumerate(formulas) for s in range(len(d["choices"]))]   # (수식 번호, 자리 번호)
@@ -204,7 +205,8 @@ def describe_formulas(sources: list[str], page_text: str, lecture: str = "",
         return [_with_reason(d, NO_KEY) for d in formulas], ""
     if gave_up:
         why = gave_up[0]
-        return [_with_reason(d, f"앞 쪽에서 AI 호출에 실패해 이 쪽은 다시 부르지 않았습니다. ({why})")
+        # why: 앞 쪽의 다시 해도 안 될 실패, 또는 pipeline 이 적은 변환 시간 한도 초과
+        return [_with_reason(d, f"앞에서 AI를 더 부르지 않기로 해 이 쪽은 다시 부르지 않았습니다. ({why})")
                 for d in formulas], why
     if not page_text.strip():   # 근거로 삼을 글이 없으면 어떤 답도 확인할 수 없으므로 부르지 않는다
         return [_with_reason(d, NO_TEXT) for d in formulas], ""

@@ -3,9 +3,30 @@
 인터넷이나 서버 없이도 열리도록 CSS와 JS를 HTML 안에 넣는다.
 화면(frontend)과 같은 구조를 쓴다: h1(문서) → h2(쪽) → h3(표·그림·수식), caption, th scope, details.
 """
+import pathlib
+import time
+
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..config import APP_DIR
+
+# 내려받기용 결과 HTML을 남겨 두는 시간. 결과에는 강의자료의 글과 그림이 들어 있어서 오래 남기지 않는다.
+# (원본 PDF는 변환이 끝나면 바로 지운다. 결과는 '내려받기' 단추를 누를 시간만큼만 남긴다)
+KEEP_RESULT_SECONDS = 24 * 60 * 60
+
+
+def remove_old_results(folder: pathlib.Path, keep_seconds: float = KEEP_RESULT_SECONDS) -> int:
+    """folder 안의 결과 HTML 중 keep_seconds 보다 오래된 것을 지운다 → 지운 개수.
+    지우지 못한 파일(다른 프로그램이 열어 둔 것 등)은 건너뛰고 다음에 다시 지운다. (변환을 멈추지 않는다)"""
+    limit, removed = time.time() - keep_seconds, 0
+    for path in folder.glob("*.html"):
+        try:
+            if path.stat().st_mtime < limit:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 _env = Environment(loader=FileSystemLoader(APP_DIR / "templates"),
                    autoescape=select_autoescape(["html"]))
