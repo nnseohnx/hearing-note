@@ -11,6 +11,14 @@ interface FigureItemProps {
   pageNumber: number;
 }
 
+/** 값 표의 caption에 붙이는 '값을 얻은 방법'. (내려받기 HTML의 result.html 과 같은 문장) */
+const DATA_SOURCE_TEXT: Record<ResultFigure["data_source"], string> = {
+  label: "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함",
+  image: "AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함",
+  estimate: "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함",
+  none: "숫자 없이 AI가 그림에서 읽은 글자를 정리함",
+};
+
 /** 결과 화면의 그림(그래프) 하나: 요약 제목, 접어 둔 상세 설명, 읽은 값 표 */
 export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
   const headingId = `f${figure.no}`;
@@ -19,14 +27,11 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
   const valueTable = (
     <>
       <DataTable
-        caption={`그림 ${figure.no}에서 읽은 값 (${
-          figure.data_source === "label"
-            ? "그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함"
-            : "AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함"
-        })`}
+        caption={`그림 ${figure.no}에서 읽은 값 (${DATA_SOURCE_TEXT[figure.data_source]})`}
         regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
         rows={figure.data}
         rowHeader
+        emptyHeaderText="(빈칸)"
       />
       {/* 값 표의 숫자를 음 높이로 들려준다. 추세를 귀로 느끼게 (AI를 부르지 않음) */}
       <GraphSound rows={figure.data} label={`그림 ${figure.no}`} />
@@ -64,12 +69,19 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
         </p>
       )}
       {/* 원본 글에서 찾지 못한 숫자는 숨기지 않고 "확인 필요"로 알려 준다 */}
-      {figure.warn.length > 0 && (
-        <p className="warn">
-          <strong>확인 필요:</strong> 설명에 나온 숫자 {figure.warn.join(", ")}은(는) 원본 글에서 찾지
-          못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
-        </p>
-      )}
+      {figure.warn.length > 0 &&
+        (figure.data_source === "image" ? (
+          // 글자 없는 이미지: 원본 글자가 없어 AI가 이미지에서 받아 적은 글자와 대조했다 (내려받기 result.html 과 같은 문장)
+          <p className="warn">
+            <strong>확인 필요:</strong> 설명이나 값 표에 나온 숫자 {figure.warn.join(", ")}은(는) AI가
+            이미지에서 받아 적은 글자에도 없습니다. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.
+          </p>
+        ) : (
+          <p className="warn">
+            <strong>확인 필요:</strong> 설명에 나온 숫자 {figure.warn.join(", ")}은(는) 원본 글에서 찾지
+            못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
+          </p>
+        ))}
       {figure.checks.length > 0 && (
         <div className="warn">
           <p>
@@ -81,6 +93,13 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
             ))}
           </ul>
         </div>
+      )}
+      {/* AI가 근거라고 든 문장이 원본에 없으면 빼고, 뺐다는 사실은 숨기지 않는다 */}
+      {figure.evidence_dropped > 0 && (
+        <p className="warn">
+          <strong>확인 필요:</strong> AI가 든 근거 문장 {figure.evidence_dropped}개를 원본 글에서 찾지 못해
+          뺐습니다. 설명에 원본에 없는 내용이 섞였을 수 있습니다.
+        </p>
       )}
       {figure.note && <p className="note">{figure.note}</p>}
       <SpeakButton

@@ -98,6 +98,7 @@
       <summary>표 {{ t.no }} 내용을 한 줄씩 문장으로 듣기</summary>
       <ul>{% for s in t.sentences %}<li>{{ s }}</li>{% endfor %}</ul>
     </details>
+    <p class="report"><a href="mailto:?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 표 ' ~ t.no)|urlencode }}">표 {{ t.no }} 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -113,7 +114,9 @@
     <a href="#f{{ f.based_on.no }}">{{ f.based_on.page }}쪽 그림 {{ f.based_on.no }} 처음 설명으로 가기</a></p>
     {% if f.changes %}<p class="say"><strong>달라진 점:</strong> {{ f.changes }}</p>{% endif %}
     {% endif %}
-    {% if f.warn %}
+    {% if f.warn and f.data_source == "image" %}
+    <p class="warn"><strong>확인 필요:</strong> 설명이나 값 표에 나온 숫자 {{ f.warn|join(", ") }}은(는) AI가 이미지에서 받아 적은 글자에도 없습니다. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.</p>
+    {% elif f.warn %}
     <p class="warn"><strong>확인 필요:</strong> 설명에 나온 숫자 {{ f.warn|join(", ") }}은(는) 원본 글에서 찾지 못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.</p>
     {% endif %}
     {% if f.checks %}
@@ -121,6 +124,9 @@
       <p><strong>확인 필요:</strong> 설명과 값 표가 서로 맞지 않는 곳이 있습니다.</p>
       <ul>{% for c in f.checks %}<li>{{ c }}</li>{% endfor %}</ul>
     </div>
+    {% endif %}
+    {% if f.evidence_dropped %}
+    <p class="warn"><strong>확인 필요:</strong> AI가 든 근거 문장 {{ f.evidence_dropped }}개를 원본 글에서 찾지 못해 뺐습니다. 설명에 원본에 없는 내용이 섞였을 수 있습니다.</p>
     {% endif %}
     {% if f.note %}<p class="note">{{ f.note }}</p>{% endif %}
     <button type="button" class="speak" hidden data-target="f{{ f.no }}-say">이 설명 소리로 듣기</button>
@@ -134,8 +140,8 @@
     {% if f.same_as %}<details><summary>그림 {{ f.no }}에서 읽은 값 표 다시 보기</summary>{% endif %}
     <div class="table-wrap" tabindex="0" role="region" aria-label="그림 {{ f.no }}에서 읽은 값 표">
     <table>
-      <caption>그림 {{ f.no }}에서 읽은 값 ({% if f.data_source == "label" %}그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함{% else %}AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함{% endif %})</caption>
-      <thead><tr>{% for h in f.data[0] %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+      <caption>그림 {{ f.no }}에서 읽은 값 ({% if f.data_source == "label" %}그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함{% elif f.data_source == "image" %}AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함{% elif f.data_source == "estimate" %}AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함{% else %}숫자 없이 AI가 그림에서 읽은 글자를 정리함{% endif %})</caption>
+      <thead><tr>{% for h in f.data[0] %}<th scope="col">{{ h or "(빈칸)" }}</th>{% endfor %}</tr></thead>
       <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
     </table>
     </div>

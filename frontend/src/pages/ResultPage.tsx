@@ -117,7 +117,12 @@ export function ResultPage() {
           <PageNotices notices={page.notices ?? []} />
           <PageTerms terms={page.terms ?? []} glossary={result.glossary ?? []} />
           {page.tables.map((table) => (
-            <TableItem key={table.no} table={table} />
+            <TableItem
+              key={table.no}
+              table={table}
+              lecture={result.lecture}
+              pageNumber={page.number}
+            />
           ))}
           {page.figures.map((figure) => (
             <FigureItem

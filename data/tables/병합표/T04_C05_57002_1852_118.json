@@ -1,0 +1,25 @@
+{
+    "file_id": 1072177,
+    "file_name": "T04_C05_57002_1852_118.jpg",
+    "file_format": "jpg",
+    "img_size": 351607,
+    "table_meta": {
+        "table_meta.doc_title": "경기북부 거점 종합의료기관 설립 필요성에 대한 타당성 용역",
+        "table_meta.publisher": "양주시",
+        "table_meta.publish_year": "2019",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "지역별 병원 현황",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 25,
+        "table_meta.table_column_number": 7,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "Y",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_57002_1852_118.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 병원의 설립 형태 중 가장 일반적인 것은 '특수법인'이다.   2. 관리행정기관으로는 '보건복지부', '교육부', '고용노동부', 국방부, 충청북도, 국가보훈처가 있으며 종별은 종합병원, 상급병원이 있다.   3. 병원들은 '지역센터', '지역응급', '권역센터' 등으로 응급지정되어 있다. ",
+        "table_data.text_summary": "표는 지역별 병원 현황에 관한 표로 25행 7열이며 지역별 병원명,설립 형태, 관련 법률, 관리행정기관, 병원의 종별 구분, 그리고 응급 지정 정보가 포함되어 있다. "
+    }
+}

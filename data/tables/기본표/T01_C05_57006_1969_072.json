@@ -1,0 +1,25 @@
+{
+    "file_id": 858295,
+    "file_name": "T01_C05_57006_1969_072.jpg",
+    "file_format": "jpg",
+    "img_size": 159042,
+    "table_meta": {
+        "table_meta.doc_title": "광명시 행정기구 조직진단 연구용역",
+        "table_meta.publisher": "광명시",
+        "table_meta.publish_year": "2018",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "광명시 인구밀도 분포",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 21,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "Y",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_57006_1969_072.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 전체 인구는 330,616명이며, 전체 면적은 38.5k㎡, 그리고 전체 인구밀도는 8,587.4명/1k㎡ 이다. 2. 가장 인구가 많은 동은 소하2동로 43,055명이며, 가장 넓은 동은 학온동으로 12.89 k㎡이다.  3. 가장 인구밀도가 높은 동은 광명4동로 인구밀도가 54,551.9명/1k㎡이다.",
+        "table_data.text_summary": "표는 광명시 인구밀도 분포에 관한 표로 21행 4열이며 특정 지역의 동(광명1동, 광명2동, 광명3동 등)별 인구, 면적, 인구밀도에 대한 정보를 제공하고 있다. "
+    }
+}

@@ -463,3 +463,102 @@ def test_first_decorative_figure_is_not_a_base(tmp_path, monkeypatch):
     assert calls[1][1] is None                                   # 장식 그림의 설명을 앞 설명으로 주지 않는다
     assert calls[2][1] is not None and "자세히 2." in calls[2][0]   # 두 번째(장식 아닌 처음) 그림이 기준
     assert [f["based_on"] for f in figs] == [None, {"page": 3, "no": 1}]
+
+
+# ---------------------------------------------------------------- 글자 정보가 없는 이미지(스캔·캡처한 표)
+
+def _image_table_claude(monkeypatch, data_source="label", decorative=False, extra_row=None):
+    """이미지 표를 본 가짜 Claude: 보이는 글자(seen)에 152,183 과 2006 을 적고, 설명에는 받아 적지 않은 999 를 섞는다.
+    extra_row: 값 표에 더할 줄 (값 표에만 있는 숫자 시험용). 부른 횟수를 돌려준다."""
+    import app.services.figure_describe as fd
+    calls = []
+
+    def answer(png, prompt):
+        calls.append(prompt)
+        data = [["검사종류", "2006년"], ["위장조영", "152,183"]] + ([extra_row] if extra_row else [])
+        return json.dumps({"seen": ["검사종류", "2006년", "위장조영", "152,183"], "decorative": decorative, "kind": "표",
+                           "summary": "위장조영 검사건수 표", "detail": "2006년 위장조영은 152,183건입니다. 999건도 있습니다.",
+                           "data": data, "data_source": data_source, "evidence": []}, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    return calls
+
+
+def test_image_only_table_cells_are_checked_too(tmp_path, monkeypatch):
+    """값 표에만 있고 받아 적지도 않은 숫자(777)도 '확인 필요'로 건다. 학생은 값 표를 한 칸씩 탐색하므로."""
+    _image_table_claude(monkeypatch, extra_row=["소장조영", "777"])
+    pdf = _deck(tmp_path, 1, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
+    f = run(pdf, "t")["pages"][0]["figures"][0]
+    assert f["warn"] == ["999", "777"]
+
+
+def test_image_only_repeated_and_decorative_do_not_leak_seen(tmp_path, monkeypatch):
+    """같은 이미지 표가 다시 나와도(앞 설명 재사용) seen 은 빠지고 대조·안내는 그 자리에서 다시 한다.
+    장식으로 판단한 글자 없는 이미지도 seen 이 새지 않는다."""
+    calls = _image_table_claude(monkeypatch)
+    img = _image(400, 280, seed=3)
+    pdf = _deck(tmp_path, 3, {0: [((280, 150, 680, 430), img)], 2: [((280, 150, 680, 430), img)]})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert len(calls) == 1 and figs[1]["same_as"] == {"page": 1, "no": 1}
+    for f in figs:
+        assert "seen" not in f and f["warn"] == ["999"] and f["data_source"] == "image"
+        assert "원본 글자와 대조하지 못했습니다" in f["note"]
+
+    _image_table_claude(monkeypatch, decorative=True)
+    r = run(_deck(tmp_path, 1, {0: [((280, 150, 680, 430), img)]}), "t")
+    assert r["n_decorations"] == 1
+    assert all("seen" not in d for p in r["pages"] for d in p["decorations"])
+    ConvertResult.model_validate(r)
+
+
+def test_image_only_ai_failure_stays_strict(tmp_path, monkeypatch):
+    """AI 호출이 실패하면(받아 적은 글자 없음) 느슨한 대조나 이미지 안내를 쓰지 않고 실패 안내만 남긴다."""
+    import app.services.figure_describe as fd
+
+    def boom(png, prompt):
+        raise ValueError("Claude의 답이 중간에 잘렸습니다.")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", boom)
+    pdf = _deck(tmp_path, 1, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
+    f = run(pdf, "t")["pages"][0]["figures"][0]
+    assert f["data_source"] == "none" and "seen" not in f
+    assert "AI 설명을 만들지 못해" in f["note"] and "원본 글자와 대조하지 못했습니다" not in f["note"]
+
+
+def test_image_only_table_checks_numbers_against_seen(tmp_path, monkeypatch):
+    """글자 없는 이미지 표: 받아 적은 숫자는 '확인 필요'로 걸지 않고, 받아 적지도 않은 숫자만 건다.
+    대신 원본 글자로 확인하지 못했다는 것을 data_source 와 note 로 알린다. seen 은 결과에 넣지 않는다."""
+    _image_table_claude(monkeypatch)
+    pdf = _deck(tmp_path, 1, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
+    r = run(pdf, "t")
+    f = r["pages"][0]["figures"][0]
+    assert f["warn"] == ["999"]                       # 152,183 · 2006 은 이미지에서 받아 적은 숫자라 걸지 않는다
+    assert f["data_source"] == "image"                # 원본 글자로 확인했다(label)고 하지 않는다
+    assert "원본 글자와 대조하지 못했습니다" in f["note"]
+    assert f["kind"] == "표" and f["data"][1] == ["위장조영", "152,183"]
+    assert "seen" not in f
+    ConvertResult.model_validate(r)                   # 응답 모양(schemas)에 맞는다
+    html = export_html.render(r, "Claude")             # 내려받기 HTML의 값 표 제목도 같은 말
+    assert "AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함" in html
+
+
+def test_image_only_estimate_stays_estimate(tmp_path, monkeypatch):
+    """AI가 막대 높이를 어림했다고 하면 image 로 바꾸지 않고 estimate(어림값) 그대로 둔다."""
+    _image_table_claude(monkeypatch, data_source="estimate")
+    pdf = _deck(tmp_path, 1, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
+    assert run(pdf, "t")["pages"][0]["figures"][0]["data_source"] == "estimate"
+
+
+def test_image_with_text_layer_keeps_strict_check(tmp_path, monkeypatch):
+    """그림 영역 안에 글자 정보가 있으면 예전처럼 원본 글자와만 대조한다. (AI가 받아 적은 글자로 넘어가지 않는다)"""
+    _image_table_claude(monkeypatch)
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=_image(400, 280, seed=3))
+    page.insert_text((300, 200), "위장조영 2006년", fontsize=14, fontname=KOREAN)
+    r = run(_save(doc, tmp_path), "t")
+    f = r["pages"][0]["figures"][0]
+    assert f["inner_text"]                            # 그림 안 글자가 잡혔다
+    assert "152,183" in f["warn"] and "999" in f["warn"]
+    assert f["data_source"] == "estimate" and not f.get("note")

@@ -1,0 +1,25 @@
+{
+    "file_id": 1521203,
+    "file_name": "T02_C05_61000_1298_468.jpg",
+    "file_format": "jpg",
+    "img_size": 45047,
+    "table_meta": {
+        "table_meta.doc_title": "2010년기준 OECD등 국제기구 통계 생산 및 관리",
+        "table_meta.publisher": "한국보건사회연구원",
+        "table_meta.publish_year": "2012",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "입원시설 병상이용류르 병상회전율",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 4,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_61000_1298_468.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 이 데이터는 보건복지부의 의료자원정책과에서 담당한다.  2. 이 데이터는 매년 업데이트되며, 보고 자료를 이용하여 생성된다.  3. 용어 중 '병상 이용률'은 병상수 / 가동 병상수 × 100 이고 '병상 회전율은' (급성질환 입원건수 / 급성질환 입원진료 병상수) X 100이다. ",
+        "table_data.text_summary": "표는 입원시설 병상이용류르 병상회전율에 관한 표로 4행 2열이며 담당부서, 작성주기, 작성체계, 용어정의에 관한 내용을 보여준다. "
+    }
+}
