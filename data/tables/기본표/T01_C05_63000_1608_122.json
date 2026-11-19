@@ -1,0 +1,25 @@
+{
+    "file_id": 1424616,
+    "file_name": "T01_C05_63000_1608_122.jpg",
+    "file_format": "jpg",
+    "img_size": 79381,
+    "table_meta": {
+        "table_meta.doc_title": "2014년 정기통계품질진단(통계1)",
+        "table_meta.publisher": "고려대학교 산학협력단",
+        "table_meta.publish_year": "2014",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "점겸결과 주요 문제점 및 개선의견 정리",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 3,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_63000_1608_122.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 목표 모집단과 관련해서 이는 연속조사로 이루어져야 하며, 구체적 등록인구와 예방접종등록관리 정보시스템 등록자 수의 비교가 이루어져야 하지만, 이때 수치의 차이가 발생할 수 있다는 것을 명심해야 한다.  2. 표본 추출틀에서는 접종 내역이 0인 경우나 전화번호가 등록되지 않은 경우에 대한 적절한 처리가 필요하다고 지적하고 있으며, 이런 문제로 인해 누락된 데이터가 발생할 가능성이 있음을 강조하고 있다.  3. 또한, 이러한 문제점들에 대한 구체적인 정보 제공이 필요하다고 제안하고 있으며, 이를 통해 향후 조사나 분석 에서의 정확성과 효율성을 높일 수 있음을 시사하고 있다.",
+        "table_data.text_summary": "표는 점겸결과 주요 문제점 및 개선의견 정리에 관한 표로 3행 3열이며 목표 모집단, 표본 추출 틀 등에 대한 문제와 개선의견을 포함하고 있다. "
+    }
+}

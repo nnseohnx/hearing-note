@@ -1,0 +1,25 @@
+{
+    "file_id": 1572804,
+    "file_name": "T02_C05_63000_1507_111.jpg",
+    "file_format": "jpg",
+    "img_size": 66009,
+    "table_meta": {
+        "table_meta.doc_title": "권역외상센터 중증외상환자 건강보험수가 개선 연구",
+        "table_meta.publisher": "아주대학교 산업협력단",
+        "table_meta.publish_year": "2014",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "응급실 내 중증외상환자 급성기 치료구역 입원료 분류 신설안",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 3,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_63000_1507_111.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 규정의 적용대상은 국가지정권역외상센터 의료기관과 Trauma Bay에 입원한 외상환자이다.  2. 응급실로 내원한 외상환자 중 Trauma Bay에 입실한 환자들에게는 응급실 입원료의 1.5배가 적용된다.  3. 응급실의 간호등급시에 차등 지급이 이루어진다.",
+        "table_data.text_summary": "표는 응급실 내 중증외상환자 급성기 치료구역 입원료 분류 신설안에 관한 표로 3행 2열이며 적용대상(환자), (기관), 주요 내용에 관한 평가지표를 보여준다."
+    }
+}

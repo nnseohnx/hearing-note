@@ -1,0 +1,25 @@
+{
+    "file_id": 1526836,
+    "file_name": "T02_C05_60002_1891_110.jpg",
+    "file_format": "jpg",
+    "img_size": 187856,
+    "table_meta": {
+        "table_meta.doc_title": "자살예방 상담프로그램 개발",
+        "table_meta.publisher": "한국생명의전화",
+        "table_meta.publish_year": "2011",
+        "table_meta.table_type": "조합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "자살 위험 평가의 인터뷰 주제 ",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 9,
+        "table_meta.table_column_number": 2,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T02/C05/T02_C05_60002_1891_110.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 구체적이고 상세한 자살 계획은 자살 위험성이 더 높음을 나타낸다.  2. 자살 수단에 쉽게 접근할 수 있다면, 극단적인 행동을 취할 가능성이 더 높다.  3. 정신장애나 자살 시도 혹은 자살 가족력이 있는 경우 자살 위험이 증가한다.",
+        "table_data.text_summary": "표는 자살 위험 평가의 인터뷰 주제 에 관한 표로 9행 2열이며 자살의도, 계획 및 가능성을 평가하는 다양한 요소에 대해 설명하고 있다. "
+    }
+}

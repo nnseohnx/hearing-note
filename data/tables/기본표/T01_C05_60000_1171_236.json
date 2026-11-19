@@ -1,0 +1,25 @@
+{
+    "file_id": 1461554,
+    "file_name": "T01_C05_60000_1171_236.jpg",
+    "file_format": "jpg",
+    "img_size": 88313,
+    "table_meta": {
+        "table_meta.doc_title": "강원도 기후변화 적응 세부시행계획 수립",
+        "table_meta.publisher": "(재)한국기후변화대응연구센터",
+        "table_meta.publish_year": "2011",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "강원도 보건 분야 영향전망",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 4,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_60000_1171_236.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 현재 연평균 기온은 10°C인데, 이는 2021년-2050년에는 11.34°C, 2071년-2100년에는 13.88°C로 상승할 것으로 예측된다.  2. 현재 전염병 취약지는 고성군, 화천군, 철원군이며, 이는 미래에도 변하지 않고 화천군과 철원군이 계속 취약지로 남게 될 것으로 보인다.  3. 현재 인구밀도와 차량등록대수가 많은 지역인 원주시, 춘천시, 고성군 등이 취약지로 나타나며, 미래에도 원주시, 춘천시, 양구군이 취약지로 속할 것으로 예측된다. ",
+        "table_data.text_summary": "표는 강원도 보건 분야 영향전망에 관한 표로 4행 4열이며 각 분야별 연평균기온 변화와 그에 따른 취약지역 변화를 일람하고 있다."
+    }
+}

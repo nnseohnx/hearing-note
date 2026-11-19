@@ -1,0 +1,25 @@
+{
+    "file_id": 893938,
+    "file_name": "T04_C05_57002_1963_028.jpg",
+    "file_format": "jpg",
+    "img_size": 311836,
+    "table_meta": {
+        "table_meta.doc_title": "광명시 아토피 예방관리사업 연구",
+        "table_meta.publisher": "광명시",
+        "table_meta.publish_year": "2016",
+        "table_meta.table_type": "콘텐츠 병합표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "천식 증상의 중증도 점수",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 25,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "N",
+        "table_meta.table_background": "Y",
+        "table_meta.html_path": "/원천데이터/T04/C05/T04_C05_57002_1963_028.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1. 대다수의 학생들은 천식으로 인해 활동하는 것이 '전혀 힘들지 않았다'고 응답했다. 특히 활동1에서는 68.8%(33/48)의 학생들이, 활동2에서는 72.9%(35/48)의 학생들이, 활동3에서는 88.9%(16/18)의 학생들이 이렇게 응답했다.  2. 활동을 '매우 힘들게' 느꼈다는 학생은 일주일 동안 없었다. ('매우 심했다' 응답비율이 0.0%)  3. 1인당 평균 점수를 보면, 모든 활동에서 학생들이 천식으로 인해서 큰 불편함을 느끼지 않았음을 알 수 있다. 활동 1, 2, 3부터 순서대로 4.5점, 4.6점, (활동3의 평균점수는 표에 표시되어 있지 않습니다)를 나타냈다.",
+        "table_data.text_summary": "표는 천식 증상의 중증도 점수에 관한 표로 25행 4열이며 \"지난 일주일 동안 천식 때문에 학생이 하는 일 (활동1, 활동2, 활동3)이 얼마나 심하게 힘들었는지\"에 대한 응답분포를 나타내고 있다."
+    }
+}

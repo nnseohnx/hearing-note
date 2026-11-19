@@ -1,0 +1,25 @@
+{
+    "file_id": 892307,
+    "file_name": "T01_C05_57007_1783_028.jpg",
+    "file_format": "jpg",
+    "img_size": 154643,
+    "table_meta": {
+        "table_meta.doc_title": "코로나19가 성남시 사회전반에 끼친 영향 분석 및 포스트코로나 정책 제안",
+        "table_meta.publisher": "성남시",
+        "table_meta.publish_year": "2023",
+        "table_meta.table_type": "기본표",
+        "table_meta.table_field": "보건",
+        "table_meta.table_unit": "",
+        "table_meta.table_title": "21세기 주요 감염병 발생 현황",
+        "table_meta.table_header": "Y",
+        "table_meta.table_row_number": 6,
+        "table_meta.table_column_number": 4,
+        "table_meta.table_header_bold": "Y",
+        "table_meta.table_background": "N",
+        "table_meta.html_path": "/원천데이터/T01/C05/T01_C05_57007_1783_028.html"
+    },
+    "table_data": {
+        "table_data.text_explanation": "1) 사스는 2002년 11월부터 2003년 7월까지, 신종플루는 2009년 4월부터 2010년 5월까지, MERS는 2012년 사우디아라비아와 2015년 한국에서 주요하게 발생하였다.  2) 사스의 경우, 감염자 8,096명, 사망자 774명으로 치사율이 9.6%였고 신종플루는 확진된 감염자가 163만 2258명, 공식 사망자가 1만 9633명으로 추정치사율이 0.01~0.5%였다.  3) 사스와 MERS는 모두 박쥐를 거쳐 사람에게 전염됐으며, 바이러스 종류는 각각 사스-코로나바이러스와 메르스-코로나바이러스였다. ",
+        "table_data.text_summary": "표는 21세기 주요 감염병 발생 현황에 관한 표로 6행 4열이며 중증급성호흡기증후군(사스), 신종플루(H1N1), 그리고 메르스(MERS) 각각의 집중 발생시기, 확산 지역, 감염자와 사망자 수 등에 대한 기록을 보여준 표이다"
+    }
+}
