@@ -48,6 +48,10 @@ export interface ConvertResult {
   n_decorations?: number;
   /** 규칙으로 거른 그림의 이유와 개수 (많은 순) */
   filtered?: FilterCount[];
+  /** 용어 읽기 도우미: 스크린리더가 잘못 읽기 쉬운 약어·그리스 문자 (처음 나온 순서) */
+  glossary?: GlossaryTerm[];
+  /** 용어 뜻을 AI로 찾지 못했을 때 그 이유. 없으면 null */
+  glossary_notice?: string | null;
   /** 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어 있다 */
   pages: ResultPage[];
 }
@@ -61,9 +65,23 @@ export interface FilterCount {
   pages?: number[];
 }
 
+export interface GlossaryTerm {
+  term: string;
+  /** 한글 읽는 법 (예: "알엔엔") */
+  reading: string;
+  /** 짧은 뜻. 모르면 빈 글자 */
+  meaning: string;
+  /** dict=사전, ai=AI가 강의 맥락으로 붙임, spell=글자를 하나씩 읽은 것(뜻 없음) */
+  source: "dict" | "ai" | "spell";
+  /** 나온 쪽 */
+  pages: number[];
+}
+
 export interface ResultPage {
   number: number;
   title: string;
+  /** 이 쪽에 나온 용어 (glossary의 term) */
+  terms?: string[];
   tables: ResultTable[];
   figures: ResultFigure[];
   formulas: ResultFormula[];

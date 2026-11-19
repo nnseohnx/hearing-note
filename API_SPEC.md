@@ -56,10 +56,16 @@
     "lecture": "자료구조 5주차 정렬",
     "n_pages": 3, "n_tables": 1, "n_figures": 2, "n_formulas": 1, "n_decorations": 1,
     "filtered": [ { "reason": "여러 쪽에 반복되는 배경·로고", "count": 1, "pages": [1, 2, 3] } ],
+    "glossary": [
+      { "term": "RNN", "reading": "알엔엔", "meaning": "순환 신경망", "source": "dict", "pages": [1] },
+      { "term": "σ", "reading": "시그마", "meaning": "그리스 문자", "source": "dict", "pages": [1] }
+    ],
+    "glossary_notice": null,
     "pages": [
       {
         "number": 1,
         "title": "정렬 알고리즘 비교",
+        "terms": ["RNN", "σ"],
         "tables": [
           {
             "no": 1, "title": "알고리즘별 실행 시간",
@@ -169,9 +175,15 @@
   같은 로고가 50쪽에 나오거나 글자마다 같은 무늬 이미지가 깔려 있어도 1개로 셉니다. 이유는 "작은 이미지(아이콘·로고, 작은 수식 그림일 수도 있음)", "몇 픽셀짜리 무늬를 늘려 붙인 것",
   "여러 쪽에 반복되는 배경·로고", "글을 두른 글상자", "쪽 전체를 덮는 배경 도형"입니다. 밑줄·글머리표 같은 작은 도형은 세지 않습니다.
 - `pages`에는 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어갑니다.
+- `glossary`: 용어 읽기 도우미. 스크린리더가 잘못 읽기 쉬운 영어 약어·그리스 문자의 읽는 법과 뜻입니다(문서 전체, 처음 나온 순서, 최대 60개).
+  - `source`: `dict`=규칙 사전, `ai`=사전에 없는 약어를 AI가 강의 맥락으로 붙임, `spell`=글자를 하나씩 읽은 것(뜻 없음, 3글자 이하만).
+  - AI는 사전에 없는 약어가 있을 때만 **강의 하나에 한 번** 부릅니다. 키가 없으면 부르지 않습니다.
+  - `glossary_notice`: AI 호출이 실패해 뜻을 붙이지 못했을 때 그 이유(없으면 `null`). 화면에 "확인 필요"로 보여 줍니다.
+  - 쪽의 `terms`: 그 쪽에 나온 용어(`glossary`의 `term`). 쪽 맨 앞에 "이 쪽의 용어: RNN(알엔엔)"으로 보여 줍니다.
 - `n_decorations`, `filtered`, `same_as`, `decorations`, `notices`는 2026-11 추가 항목입니다. 없으면 0, 빈 목록, `null`로 봅니다.
   그림의 `based_on`, `changes`도 2026-11 추가 항목입니다. 없으면 `null`, 빈 글자로 봅니다.
   수식의 `choices`, `chosen_by`도 2026-11 추가 항목입니다. 없으면 빈 목록, `"rule"`로 봅니다.
+  `glossary`, `glossary_notice`, 쪽의 `terms`도 2026-11 추가 항목입니다. 없으면 빈 목록, `null`, 빈 목록으로 봅니다.
 
 **DatasetList**
 

@@ -22,6 +22,7 @@ from .pdf_extract import extract
 from .table_describe import summarize
 from .figure_describe import describe
 from .math_context import describe_formulas
+from .glossary import build_glossary
 from .verify import check_data_source, consistency_checks, unsupported_numbers
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
@@ -64,6 +65,8 @@ def _check_figure(raw: dict, f, p) -> dict:
 
 def run(pdf_path: str, lecture: str) -> dict:
     pages = extract(pdf_path)
+    # 스크린리더가 잘못 읽기 쉬운 약어·그리스 문자: 사전 → (키가 있으면) 강의 하나에 AI 한 번
+    glossary = build_glossary([(p.number, p.text) for p in pages], lecture)
     out_pages, n_tab, n_fig, n_math, n_deco = [], 0, 0, 0, 0
     filtered = defaultdict(set)          # 이유 → 서로 다른 그림 열쇠 (같은 로고가 50쪽에 나와도 1개)
     filtered_pages = defaultdict(set)    # 이유 → 쪽 번호
@@ -147,11 +150,13 @@ def run(pdf_path: str, lecture: str) -> dict:
             notices.append({"level": "check", "message": BULLET_MESSAGE, "items": p.unsure_bullet})
 
         if tables or figures or formulas or decorations or notices:
-            out_pages.append({"number": p.number, "title": p.title, "tables": tables,
+            out_pages.append({"number": p.number, "title": p.title, "terms": glossary["by_page"].get(p.number, []),
+                              "tables": tables,
                               "figures": figures, "formulas": formulas,
                               "decorations": decorations, "notices": notices})
 
     return {"lecture": lecture, "pages": out_pages, "n_tables": n_tab, "n_figures": n_fig,
             "n_formulas": n_math, "n_decorations": n_deco, "n_pages": len(pages),
+            "glossary": glossary["terms"], "glossary_notice": glossary["notice"],
             "filtered": [{"reason": r, "count": len(k), "pages": sorted(filtered_pages[r])}
                          for r, k in sorted(filtered.items(), key=lambda x: -len(x[1]))]}

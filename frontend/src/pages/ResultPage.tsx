@@ -2,6 +2,7 @@ import { Navigate } from "react-router-dom";
 import { DecorationList } from "../components/DecorationList";
 import { FigureItem } from "../components/FigureItem";
 import { FormulaItem } from "../components/FormulaItem";
+import { GlossarySection, PageTerms } from "../components/GlossarySection";
 import { PageHeading } from "../components/PageHeading";
 import { PageNotices } from "../components/PageNotices";
 import { ResultActions } from "../components/ResultActions";
@@ -95,6 +96,9 @@ export function ResultPage() {
 
       <ResultActions job={job} />
 
+      {/* 약어·그리스 문자의 읽는 법과 뜻 (스크린리더가 RNN을 "런"으로 읽는 문제) */}
+      <GlossarySection glossary={result.glossary ?? []} notice={result.glossary_notice} />
+
       {hasItems ? (
         <ResultToc pages={result.pages} />
       ) : (
@@ -111,6 +115,7 @@ export function ResultPage() {
             {page.number}쪽: {page.title}
           </h2>
           <PageNotices notices={page.notices ?? []} />
+          <PageTerms terms={page.terms ?? []} glossary={result.glossary ?? []} />
           {page.tables.map((table) => (
             <TableItem key={table.no} table={table} />
           ))}

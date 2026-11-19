@@ -102,3 +102,6 @@ code { font-family: Consolas, "Courier New", monospace; overflow-wrap: anywhere;
 /* 그래프 소리로 듣기: 단추 묶음 (화면과 내려받는 결과 HTML 두 곳에 같은 내용) */
 .graph-sound { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0 1rem; }
 .graph-sound .help { flex-basis: 100%; margin: 0; }
+
+/* 용어 읽기 도우미: 쪽 맨 앞의 "이 쪽의 용어" 한 줄 (화면과 내려받는 결과 HTML 두 곳에 같은 내용) */
+.terms { background: var(--soft); border-left: 6px solid var(--accent); padding: .4rem .8rem; }
