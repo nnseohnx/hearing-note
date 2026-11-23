@@ -222,6 +222,24 @@ def _plain_math_letters(s: str) -> str:
     return "".join(out)
 
 
+def _sqrt_parens(s: str) -> str:
+    r"""'√( … )' → '\sqrt{ … }'. 안에 괄호가 또 있어도 짝을 세어 닫는 괄호를 찾는다.
+    ('√(Var(X))'의 덮개는 Var(X) 전체. 예전에는 안에 괄호가 없을 때만 바꿔 '루트 괄호 열고 …'로 읽혔다) 짝이 없으면 그대로 둔다."""
+    out, i = "", 0
+    while (j := s.find("√(", i)) != -1:
+        depth, k = 0, j + 1
+        while k < len(s):
+            depth += {"(": 1, ")": -1}.get(s[k], 0)
+            if depth == 0:
+                break
+            k += 1
+        if k >= len(s):   # 짝 없음: 그대로 둔다
+            break
+        out += s[i:j] + "\\sqrt{" + _sqrt_parens(s[j + 2:k]) + "}"
+        i = k + 1
+    return out + s[i:]
+
+
 def normalize(src: str) -> str:
     """$...$ 표시를 벗기고, 유니코드 수학 기호를 LaTeX 명령으로 바꾼다."""
     s = src.strip()
@@ -238,11 +256,12 @@ def normalize(src: str) -> str:
     s = re.sub(r"\\arg\s*\\(max|min)(?![A-Za-z])", r"\\operatorname*{arg\1}", s)
     s = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱ]+", lambda m: "^{" + m.group().translate(_SUP) + "}", s)
     s = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋ₙᵢ]+", lambda m: "_{" + m.group().translate(_SUB) + "}", s)
-    s = re.sub(r"√\(([^()]*)\)", r"\\sqrt{\1}", s)
+    # 괄호 앞 낱말(Var(X))은 근호를 \sqrt{ 로 바꾸기 전에 이름으로 묶는다. ('\sqrt{Var(X)}'의 '{' 뒤에서는 찾지 않으므로)
+    s = _WORD_CALL.sub(r"\\operatorname{\1}", s)
+    s = _sqrt_parens(s)
     s = s.replace("√", "\\sqrt ")
     s = "".join(f"\\{_UNI2CMD[c]} " if c in _UNI2CMD else c for c in s)
     s = _FUNC_WORD.sub(r"\\\1 ", s)
-    s = _WORD_CALL.sub(r"\\operatorname{\1}", s)
     s = _LONG_WORD.sub(lambda m: (f"\\operatorname{{{m.group(1)}}}"
                                   if sum(c in "aeiouAEIOU" for c in m.group(1)) >= 2 else m.group(1)), s)
     return re.sub(r"\s+", " ", s).strip()
@@ -896,6 +915,39 @@ def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
     return _spot(name, SYMBOLS[name][1], SYMBOLS[name][0])
 
 
+# 확률분포 이름 (소문자로 견줌). 'X ∼ 이름(…)' 이면 ∼ 는 '분포를 따름'으로 정한다
+DISTRIBUTIONS = {"n", "u", "normal", "norm", "bin", "binom", "binomial", "geo", "geom", "geometric", "poisson", "pois",
+                 "po", "exp", "expo", "exponential", "unif", "uniform", "ber", "bern", "bernoulli", "gamma", "beta",
+                 "mult", "multinomial", "hypergeometric", "hypergeom", "negbin", "nb", "cauchy", "weibull", "lognormal",
+                 "chisq", "laplace", "logistic", "dir", "dirichlet", "cat", "categorical"}
+
+
+def _capital_variable(node) -> bool:
+    """대문자 한 글자 변수(첨자 허용)인지. 확률변수 X, X_k, Y_{i} 처럼."""
+    if node[0] == "script" and node[3] is None:
+        node = node[1]
+    return node[0] == "var" and len(node[1]) == 1 and node[1].isupper()
+
+
+def _distribution_name(node) -> bool:
+    """분포 이름인지: Bin, Geo, Poisson (\\operatorname 포함), N, U, \\mathcal{N}, Γ(Gamma)·Beta."""
+    if node[0] == "group" and len(node[1]) == 1:   # \mathcal{N}
+        node = node[1][0]
+    if node[0] in ("var", "op", "text") and isinstance(node[1], str):
+        return node[1].lower() in DISTRIBUTIONS
+    return node[0] == "sym" and node[1] in ("Gamma", "beta", "Beta")
+
+
+def _follows_distribution(nodes: list, i: int) -> bool:
+    r"""'X \sim N(0, 1)', 'X_k \sim \operatorname{Geo}(p)' 처럼 대문자 확률변수와 분포 이름(…) 사이의 \sim 인지.
+    이 모양이면 '분포를 따름'이 분명해서 맥락(Claude)에 묻지 않는다. (실행마다 '모름'과 '따름'으로 흔들리던 것)
+    'f(n) \sim g(n)'(점근), '\triangle ABC \sim \triangle DEF'(닮음)는 왼쪽이 대문자 한 글자가 아니라서 걸리지 않는다."""
+    if not 0 < i < len(nodes) - 2 or nodes[i] != ("sym", "sim"):
+        return False
+    return (_capital_variable(nodes[i - 1]) and _distribution_name(nodes[i + 1])
+            and nodes[i + 2] == ("sym", "("))
+
+
 def _valid_pick(k, spot: dict) -> int | None:
     """고른 후보 번호가 그 자리의 후보 범위 안의 정수면 그 번호, 아니면 None(고르지 않은 것으로 본다)."""
     ok = isinstance(k, int) and not isinstance(k, bool) and 0 <= k < len(spot["candidates"])
@@ -923,6 +975,9 @@ def _resolve(node, picks: dict, spots: list, has_mod: bool):
     if kind == "group":
         out = []
         for i, n in enumerate(node[1]):
+            if _follows_distribution(node[1], i):   # 뜻이 분명한 X ∼ 분포(…): 후보를 내지 않고 규칙으로 '따름'
+                out.append(("said", dict(CHOICES["sim"])["분포를 따름"], n))
+                continue
             between = _spot_between(node[1], i, has_mod)
             out.append(put(between, n) if between is not None else go(n))
         return ("group", out)
@@ -1145,6 +1200,8 @@ def _classify_line(line: str) -> str | None:
         return "fragment"   # 관계 기호가 있어도 앞·뒤가 잘린 식(") = B/N(0)", ", N(t)= N(0)", "1. r= 0 (b= d")
     if s[0] in _REL and not has_math and any(c.isalnum() for c in s):
         return "fragment"   # 왼쪽이 잘린 식("= 3x + 2"): 조용히 버리지 않고 조각으로 알린다
+    if has_rel and s.rstrip(" ,.")[-1:] in _REL:
+        return "fragment"   # 오른쪽이 잘린 식("𝔼[𝑋_{𝑘}]=", "Event ℇ1: ℓ𝑑 >"): 관계 기호로 끝난다
     words = [w for w in re.findall(r"[A-Za-z]{3,}", s) if w.lower() not in _FUNC_NAMES]
     if len(words) >= 2:  # 영어 문장·주소 등
         return None
@@ -1167,12 +1224,61 @@ def formula_fragment(line: str) -> bool:
     return _classify_line(line) == "fragment"
 
 
+def _math_letter(c: str) -> bool:
+    """수식편집기의 수학용 글자(𝑋, 𝔼, 𝜎, ℓ)인지. 보통 글의 알파벳과 구별되는 글자라 수식이 어디서 시작하는지 알려 준다."""
+    return "\U0001D400" <= c <= "\U0001D7FF" or c in "ℓℇℎ"
+
+
+# 글 속 수식을 떼어 낼 때 칸막이로 보는 낱말: 영어 낱말(두 글자 이상)과 한글 낱말. 함수 이름(log, max …)은 수식의 일부다
+_SENTENCE_WORD = re.compile(r"[A-Za-z]{2,}|[가-힣]+")
+INLINE_MIN = 3    # 글 속에서 떼어 낸 수식의 최소 길이 (빈칸 빼고). '𝑟,' 처럼 글자 하나는 수식으로 내지 않는다
+INLINE_LONG = 10  # 관계 기호나 괄호류가 없으면 이 길이 이상이어야 낸다. ('𝑋_{𝑘}', '𝑘−1' 같은 글 속 짧은 식은 문장으로 충분하다)
+_INLINE_STRONG = set("|[⌈⌊∼∈∉∑∏∫∪∩⊂⊆") | _REL   # 이것이 있으면 짧아도 수식으로 낸다 (뜻이 갈리는 |A|, ∼ 도 여기)
+_ABBREV = re.compile(r"^(?:[A-Za-z]\.)+[A-Za-z]?\s+|^&\s*")   # 덩이 앞의 약어('r.v.s', 'i.e.')나 '&'는 수식이 아니다
+
+
+def _math_runs(line: str) -> list[str]:
+    """영어·한글 문장 속에 끼워 넣은 수식을 떼어 낸다. (예: 'If |𝐶|> 4𝑛^{3/4} then FAIL' → ['|𝐶|> 4𝑛^{3/4}'])
+    수식편집기의 수학용 글자(𝑋, 𝔼)가 든 줄에서만 한다. 보통 글자로 쓴 줄은 낱말과 변수를 가를 수 없어서 하지 않는다.
+    낱말 사이의 덩이 중 아래를 모두 만족하는 것만 수식으로 본다.
+      - 수학용 글자가 있고, 빈칸 빼고 INLINE_MIN 글자 이상
+      - 관계 기호·괄호류(| [ ⌈ ⌊)·∼·∈·∑ 같은 기호가 있거나, 없으면 INLINE_LONG 글자 이상 ('𝑃(𝑋)', '𝑘−1' 만으로는 내지 않는다)
+      - 괄호 짝이 맞고, 관계·연산 기호나 닫는 괄호로 시작하지 않는다 (잘린 조각은 내지 않는다)"""
+    if not any(_math_letter(c) for c in line):
+        return []
+    pieces, last = [], 0
+    for m in _SENTENCE_WORD.finditer(line):
+        if m.group().lower() in _FUNC_NAMES:
+            continue
+        pieces.append(line[last:m.start()])
+        last = m.end()
+    pieces.append(line[last:])
+    out = []
+    for p in pieces:
+        p = _ABBREV.sub("", p.strip(" \t,.:;–•-")).strip(" \t,.:;")
+        dense = p.replace(" ", "")
+        if len(dense) < INLINE_MIN or not any(_math_letter(c) for c in p):
+            continue
+        if not any(c in _INLINE_STRONG for c in p) and len(dense) < INLINE_LONG:
+            continue
+        if p[0] in _BAD_START or p[0] in _REL or p[0] in "−":
+            continue
+        if (p.count("(") != p.count(")") or p.count("[") != p.count("]") or p.count("{") != p.count("}")
+                or p.count("|") % 2):
+            continue
+        out.append(p)
+    return out
+
+
 def find_formulas(line: str) -> list[str]:
-    """한 줄에서 수식 원문을 찾아 돌려준다. 없으면 빈 목록."""
+    """한 줄에서 수식 원문을 찾아 돌려준다. 없으면 빈 목록.
+    줄 전체가 수식이 아니면(영어 문장 등) 글 속에 끼운 수식을 찾아본다 (_math_runs)."""
     found = [next(g for g in m.groups() if g) for m in _INLINE.finditer(line)]
     found = [f.strip() for f in found if f.strip() and _mathy(f)]
     if found:
         return found
     if _LATEX_CMD.search(line) or looks_like_formula(line):
         return [line.strip()]
+    if _classify_line(line) is None:
+        return _math_runs(line)
     return []

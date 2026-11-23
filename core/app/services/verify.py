@@ -53,17 +53,44 @@ def _value_cells(rows: list[list[str]]) -> list[str]:
     return [c for row in rows[1:] for c in row[1:]]
 
 
+def _table_numbers(rows: list[list[str]]) -> list[str]:
+    """값 표에서 머리글 행만 뺀 모든 칸(첫 열 = 가로축 값·항목 이름 포함)의 숫자."""
+    return [n for row in rows[1:] for c in row for n in NUM.findall(c)]
+
+
+def overused_numbers(rows: list[list[str]], *sources: str) -> list[str]:
+    """값 표에 원본보다 더 여러 번 나오는 숫자. 원본은 하나씩 따로 세어 가장 많이 나온 횟수를 쓴다.
+    (쪽 글과 그림 속 글자는 같은 글자를 두 번 담고 있어서 더하면 안 된다)
+
+    다른 칸의 숫자를 가져다 쓰면 숫자 하나하나는 원본에 있어서 '원본에 없는 숫자' 검사로는 잡히지 않는다.
+    예) 꺾은선그래프의 가로축(1천·2천…)을 '선형 탐색' 선의 값 2·4·8로 잘못 옮기면, 4는 원본에 한 번인데 값 표에는 두 번 나온다."""
+    have: dict[str, int] = {}
+    for s in sources:
+        counts: dict[str, int] = {}
+        for n in NUM.findall(s or ""):
+            counts[_norm(n)] = counts.get(_norm(n), 0) + 1
+        for k, v in counts.items():
+            have[k] = max(have.get(k, 0), v)
+    used: dict[str, int] = {}
+    shown: dict[str, str] = {}
+    for n in _table_numbers(rows):
+        used[_norm(n)] = used.get(_norm(n), 0) + 1
+        shown.setdefault(_norm(n), n)
+    return [shown[k] for k, v in used.items() if v > have.get(k, 0) and have.get(k, 0) > 0]
+
+
 def check_data_source(claimed: str | None, rows: list[list[str]], *sources: str) -> str:
     """AI가 말한 '값을 얻은 방법'을 그대로 믿지 않고 코드가 다시 정한다.
 
-    - "label": 값 표의 숫자가 모두 원본(쪽 글, 그림 속 글자)에 있다. → 원본으로 확인한 값
-    - "estimate": 숫자가 하나라도 원본에 없다. AI가 "그림에 적혀 있었다"고 해도 확인하지 못했으면 이쪽.
-    - "none": 값 표에 숫자가 없다.
+    - "label": 값 표의 숫자가 모두 원본(쪽 글, 그림 속 글자)에 있고, 원본보다 여러 번 쓰인 숫자가 없다. → 원본으로 확인한 값
+      첫 열(가로축 값·항목 이름)의 숫자도 본다. (가로축을 다른 선의 값으로 잘못 옮긴 표가 '확인함'으로 나가지 않게)
+    - "estimate": 위를 하나라도 못 지킨다. AI가 "그림에 적혀 있었다"고 해도 확인하지 못했으면 이쪽.
+    - "none": 값 칸(첫 열 빼고)에 숫자가 없다.
     """
-    nums = [n for c in _value_cells(rows) for n in NUM.findall(c)]
-    if not nums:
+    if not [n for c in _value_cells(rows) for n in NUM.findall(c)]:
         return "none"
-    if claimed == "label" and not unsupported_numbers(" ".join(nums), *sources):
+    nums = _table_numbers(rows)
+    if claimed == "label" and not unsupported_numbers(" ".join(nums), *sources) and not overused_numbers(rows, *sources):
         return "label"
     return "estimate"
 

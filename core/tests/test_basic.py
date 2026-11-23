@@ -37,6 +37,23 @@ def test_check_data_source():
     assert check_data_source("label", [], "") == "none"
 
 
+def test_wrongly_copied_axis_is_not_confirmed():
+    """가로축을 다른 선의 값으로 잘못 옮긴 값 표는 '원본으로 확인함'이 되지 않고, 어느 숫자가 넘치는지 알린다.
+    (자료구조_01 1쪽: 가로축 1천~1만6천을 '선형 탐색' 값 2·4·8·16·32로 옮겼다. 숫자는 모두 원본에 있어서 예전에는 통과했다)"""
+    from app.services.verify import check_data_source, overused_numbers
+    page = "1천 2천 4천 8천 1만6천 2 4 8 16 32 선형 탐색 1 1 1 2 2 이진 탐색 12 45 180 720 2,880 버블 정렬"
+    wrong = [["n", "선형", "이진", "버블"], ["2", "2", "1", "12"], ["4", "4", "1", "45"], ["8", "8", "1", "180"],
+             ["16", "16", "2", "720"], ["32", "32", "2", "2,880"]]
+    right = [["n", "선형", "이진", "버블"], ["1천", "2", "1", "12"], ["2천", "4", "1", "45"], ["4천", "8", "1", "180"],
+             ["8천", "16", "2", "720"], ["1만6천", "32", "2", "2,880"]]
+    assert check_data_source("label", wrong, page, page) == "estimate"
+    assert overused_numbers(wrong, page, page) == ["16", "32"]   # 2·4·8 은 "2천" 같은 눈금에도 있어서 넘치지 않는다
+    assert check_data_source("label", right, page, page) == "label"   # 쪽 글과 그림 속 글자가 같은 글을 담아도 두 번 세지 않는다
+    assert overused_numbers(right, page, page) == []
+    # 첫 열(항목 이름)의 숫자도 원본에 있어야 한다
+    assert check_data_source("label", [["연도", "값"], ["2019", "5"]], "2020 5") == "estimate"
+
+
 def test_consistency_checks():
     """설명 글과 값 표가 서로 맞지 않으면 알려 주는지."""
     from app.services.verify import consistency_checks

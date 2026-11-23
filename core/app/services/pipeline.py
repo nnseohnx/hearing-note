@@ -29,7 +29,7 @@ from .table_describe import summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import check_data_source, checked_evidence, consistency_checks, unsupported_numbers
+from .verify import check_data_source, checked_evidence, consistency_checks, overused_numbers, unsupported_numbers
 
 # AI 호출 하나가 최악으로 걸리는 시간(초): 그림 호출 120초 × (처음 1번 + 다시 시도 1번) + 다시 시도 전 기다림.
 # (수식 뜻 고르기는 60초 × 3번이라 이보다 짧다) 시간 한도 직전에 보낸 호출도 이 안에 끝난다.
@@ -55,6 +55,8 @@ def time_limit_message(budget: float) -> str:
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
                     "수식편집기로 만든 수식이 조각나 뽑혔을 수 있으니 원본에서 확인해 주세요.")
+BROKEN_GLYPH_MESSAGE = ("PDF 글꼴 문제로 글자가 깨져 뽑힌 곳이 있습니다. 서로 다른 글자가 같은 글자로 적혀 있어서 "
+                        "(예: 'Var'가 'VVV'로) 수식 읽기와 설명에서 그 부분이 틀리게 들릴 수 있습니다. 원본에서 확인해 주세요.")
 BULLET_MESSAGE = ("줄 앞의 '-'·'√'가 글머리표인지 수식 기호인지 판단하지 못해 마이너스·루트로 읽은 수식이 있습니다. "
                   "글머리표라면 그 기호는 빼고 들어 주세요. 원본에서 확인해 주세요.")
 
@@ -94,6 +96,10 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
     d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *own)
     d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
+    overused = overused_numbers(d.get("data", []), *own)
+    if overused:   # 다른 칸(다른 선·축)의 숫자를 옮겼을 수 있다. 숫자마다 원본에는 있어서 '원본에 없는 숫자' 검사로는 안 잡힌다
+        d["checks"].append(f"값 표에 숫자 {', '.join(overused)}이(가) 원본 글자보다 많이 들어 있습니다. "
+                           "다른 선이나 축의 숫자를 옮겼을 수 있으니 원본 그림과 대조해 주세요.")
     return d
 
 
@@ -196,6 +202,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
             notices.append({"level": "check", "message": FRAGMENT_MESSAGE, "items": p.fragments})
         if p.unsure_bullet:
             notices.append({"level": "check", "message": BULLET_MESSAGE, "items": p.unsure_bullet})
+        if p.broken_glyphs:
+            notices.append({"level": "check", "message": BROKEN_GLYPH_MESSAGE, "items": p.broken_glyphs})
 
         if tables or figures or formulas or decorations or notices:
             out_pages.append({"number": p.number, "title": p.title, "tables": tables,
