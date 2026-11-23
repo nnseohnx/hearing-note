@@ -37,6 +37,23 @@ def test_check_data_source():
     assert check_data_source("label", [], "") == "none"
 
 
+def test_wrongly_copied_axis_is_not_confirmed():
+    """가로축을 다른 선의 값으로 잘못 옮긴 값 표는 '원본으로 확인함'이 되지 않고, 어느 숫자가 넘치는지 알린다.
+    (자료구조_01 1쪽: 가로축 1천~1만6천을 '선형 탐색' 값 2·4·8·16·32로 옮겼다. 숫자는 모두 원본에 있어서 예전에는 통과했다)"""
+    from app.services.verify import check_data_source, overused_numbers
+    page = "1천 2천 4천 8천 1만6천 2 4 8 16 32 선형 탐색 1 1 1 2 2 이진 탐색 12 45 180 720 2,880 버블 정렬"
+    wrong = [["n", "선형", "이진", "버블"], ["2", "2", "1", "12"], ["4", "4", "1", "45"], ["8", "8", "1", "180"],
+             ["16", "16", "2", "720"], ["32", "32", "2", "2,880"]]
+    right = [["n", "선형", "이진", "버블"], ["1천", "2", "1", "12"], ["2천", "4", "1", "45"], ["4천", "8", "1", "180"],
+             ["8천", "16", "2", "720"], ["1만6천", "32", "2", "2,880"]]
+    assert check_data_source("label", wrong, page, page) == "estimate"
+    assert overused_numbers(wrong, page, page) == ["16", "32"]   # 2·4·8 은 "2천" 같은 눈금에도 있어서 넘치지 않는다
+    assert check_data_source("label", right, page, page) == "label"   # 쪽 글과 그림 속 글자가 같은 글을 담아도 두 번 세지 않는다
+    assert overused_numbers(right, page, page) == []
+    # 첫 열(항목 이름)의 숫자도 원본에 있어야 한다
+    assert check_data_source("label", [["연도", "값"], ["2019", "5"]], "2020 5") == "estimate"
+
+
 def test_consistency_checks():
     """설명 글과 값 표가 서로 맞지 않으면 알려 주는지."""
     from app.services.verify import consistency_checks
@@ -260,3 +277,19 @@ def test_dataset_pages(monkeypatch):
     body = c.post(f"/v1/dataset/{it['id']}/describe").json()
     assert body["error"] is None and body["ai"]["summary"] == "테스트"
     assert body["score"]["value_recall"] == 1.0
+
+
+def test_overused_warning_only_for_transcribed_tables():
+    """'원본보다 많이 쓰인 숫자' 경고는 AI가 '그림에 적힌 숫자를 옮겼다'(label)고 한 표에만 붙인다.
+    눈금을 보고 어림한 표는 같은 값(40, 40, 40)이 여럿 나오는 게 자연스럽고, 이미 어림값으로 알린다. (2026-11-23 리뷰)"""
+    from types import SimpleNamespace
+    from app.services.pipeline import _check_figure
+    rows = [["항목", "값"], ["가", "40"], ["나", "40"], ["다", "40"]]
+    f = SimpleNamespace(inner_text=["0", "20", "40", "60"], caption="", kind="vector")
+    p = SimpleNamespace(text="0 20 40 60")
+    ctx = {"prev": "", "next": ""}
+    said = {"summary": "", "detail": "", "data": rows}
+    estimated = _check_figure({**said, "data_source": "estimate"}, f, p, ctx)
+    labeled = _check_figure({**said, "data_source": "label"}, f, p, ctx)
+    assert not any("많이 들어 있습니다" in c for c in estimated["checks"])
+    assert any("많이 들어 있습니다" in c for c in labeled["checks"]) and labeled["data_source"] == "estimate"

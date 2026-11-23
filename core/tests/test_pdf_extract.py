@@ -836,9 +836,9 @@ def test_formula_written_one_glyph_at_a_time_is_found(tmp_path):
     assert p.fragments == []
 
 
-def test_fraction_with_subscripts_written_one_glyph_at_a_time_is_reported(tmp_path):
-    """분자·분모에 첨자가 있는 분수('x_{i+1} = x_i - f(x_i)/g(x_i)')는 묶지 않지만, 아무 말 없이 빠지지 않고
-    '확인 필요' 조각 하나로 알린다. 분수 앞 본 줄('x_{i+1} = x_i -')을 따로 수식으로 읽지 않는다. (수치해석 14쪽)"""
+def test_fraction_with_subscripts_written_one_glyph_at_a_time_is_rebuilt(tmp_path):
+    """분자·분모와 본 줄에 한 단계 첨자가 있는 분수('x_{i+1} = x_i - f(x_i)/g(x_i)')도 첨자를 _{ } 로 붙여 다시 묶는다.
+    (수치해석 14쪽. 2026-11-20 전에는 묶지 않고 '확인 필요' 조각 'xi+1 = xi - f(xi)/g(xi)'로만 알렸다)"""
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     size, base = 20.0, 300.0
@@ -848,8 +848,8 @@ def test_fraction_with_subscripts_written_one_glyph_at_a_time_is_reported(tmp_pa
               _scattered(page, [("g(x", "base"), ("i", "sub"), (")", "base")], x + 2, axis + 0.95 * size))
     page.draw_rect(pymupdf.Rect(x, axis - 0.6, end + 2, axis + 0.6), color=None, fill=(0, 0, 0))
     p = extract(_save(doc, tmp_path))[0]
-    assert p.formulas == []
-    assert p.fragments == ["xi+1 = xi - f(xi)/g(xi)"]
+    assert [f.latex for f in p.formulas] == [r"x_{i+1}= x_{i}- \frac{f(x_{i})}{g(x_{i})}"]
+    assert p.fragments == []
 
 
 def test_glyph_row_above_long_fraction_bar_is_reported_not_read(tmp_path):
@@ -1757,3 +1757,438 @@ def test_long_sentence_touching_chart_edge_is_not_pulled_in(tmp_path):
     page.insert_text((300, 412), "표본은 무작위로 뽑았고 응답률은 높았다", fontsize=12, fontname=KOREAN)
     figs = extract(_save(doc, tmp_path))[0].figures
     assert len(figs) == 1 and figs[0].bbox[3] < 410
+
+
+# ---------------------------------------------------------------- 도형으로 그린 막대·대괄호·천장 기호 (2026-11-19)
+# PowerPoint 수식(Cambria Math)은 절댓값 막대와 대괄호도 글자가 아니라 도형 한 쌍으로 그린다.
+# 막대가 빠지면 |C|(원소 개수)·|x|(절댓값) 같은 '뜻이 갈리는 자리'가 사라져 뜻 고르기를 하지 못한다.
+
+def _drawn_bar_pair(page, left: float, right: float, top: float, bottom: float, w: float = 1.4):
+    """절댓값 막대 한 쌍: 가늘고 긴 네모 둘을 채운 도형 하나. (AI를위한수학 10쪽 P(|X − 𝔼[X]| ≥ a)의 막대와 같은 짜임)"""
+    sh = page.new_shape()
+    sh.draw_rect(pymupdf.Rect(left, top, left + w, bottom))
+    sh.draw_rect(pymupdf.Rect(right - w, top, right, bottom))
+    sh.finish(fill=(0, 0, 0), color=None)
+    sh.commit()
+
+
+def _drawn_square_pair(page, left: float, right: float, top: float, bottom: float, kind: str = "[]",
+                       w: float = 4.3, t: float = 0.8):
+    """대괄호 '[ ]'(kind '[]'), 천장 '⌈ ⌉'('⌈⌉'), 바닥 '⌊ ⌋'('⌊⌋') 한 쌍: 직선만으로 된 닫힌 윤곽 둘을 채운 도형 하나.
+    윤곽은 세로 기둥과 위(아래) 팔로 된 다각형이다. (AI를위한수학 3쪽 𝔼[X], 18쪽 ⌈n^{3/4}⌉와 같은 짜임)"""
+    top_arm, bottom_arm = kind in "[]⌈⌉", kind in "[]⌊⌋"
+    sh = page.new_shape()
+    for x0, opening in ((left, True), (right - w, False)):
+        stem0, stem1 = (x0, x0 + 1.6) if opening else (x0 + w - 1.6, x0 + w)
+        arm_end = x0 + w if opening else x0
+        stem_out, stem_in = (stem0, stem1) if opening else (stem1, stem0)
+        pts = [(stem_out, top)]
+        pts += [(arm_end, top), (arm_end, top + t), (stem_in, top + t)] if top_arm else [(stem_in, top)]
+        pts += [(stem_in, bottom - t), (arm_end, bottom - t), (arm_end, bottom)] if bottom_arm else [(stem_in, bottom)]
+        pts += [(stem_out, bottom), (stem_out, top)]
+        sh.draw_polyline(pts)
+    sh.finish(fill=(0, 0, 0), color=None, closePath=True)
+    sh.commit()
+
+
+def _abs_line(page, base=200.0, size=24):
+    """'P(|X − E[X]| ≥ a) ≤ 1' 을 괄호·막대·대괄호만 도형으로 그려 쓴다. → 글자로는 'PX − EX ≥ a ≤ 1' 만 뽑힌다."""
+    tw = pymupdf.TextWriter(page.rect)
+    top, bottom = base - 0.75 * size, base + 0.2 * size
+    x = _write(tw, 100, base, "P", size)
+    p0 = x
+    b0 = x + 8
+    x = _write(tw, b0 + 4, base, "X − E", size)
+    s0 = x
+    x = _write(tw, s0 + 6, base, "X", size)
+    _drawn_square_pair(page, s0, x + 6, top, bottom)
+    x += 6
+    _drawn_bar_pair(page, b0, x + 4, top, bottom)
+    x = _write(tw, x + 8, base, " ≥ a", size)
+    _drawn_paren_pair(page, p0, x + 8, top, bottom)
+    _write(tw, x + 8, base, " ≤ 1", size)
+    tw.write_text(page)
+
+
+def test_drawn_bars_and_brackets_are_restored(tmp_path):
+    """도형으로 그린 괄호·막대·대괄호를 모두 알아보고 제자리에 되살린다. 바깥 괄호가 바깥에 온다(P(|…|), P|(…)| 가 아님)."""
+    doc = pymupdf.open()
+    _abs_line(doc.new_page(width=960, height=540))
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    assert sorted(p[3] for p in _drawn_parens(page.get_drawings())) == ["()", "[]", "||"]
+    p = extract(_save(doc, tmp_path, "u.pdf"))[0]
+    assert [f.latex.replace(" ", "") for f in p.formulas] == ["P(|X−E[X]|≥a)≤1"]
+
+
+@pytest.mark.parametrize("kind", ["⌈⌉", "⌊⌋"])
+def test_drawn_ceil_and_floor_are_restored(tmp_path, kind):
+    """천장·바닥 기호도 윗팔·아랫팔 모양으로 가려 되살린다. ('⌈n/2⌉', 대괄호로 잘못 넣지 않는다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    x = _write(tw, 100, 200, "k = ", 24)
+    x0 = x
+    x = _write(tw, x0 + 8, 200, "n/2", 24)
+    _drawn_square_pair(page, x0, x + 8, 182, 205, kind=kind)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex.replace(" ", "") for f in p.formulas] == [f"k={kind[0]}n/2{kind[1]}"]
+
+
+def test_two_thin_bars_without_text_between_are_not_inserted(tmp_path):
+    """막대 모양이어도 사이에 글자가 없으면(장식 선) 넣지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _drawn_bar_pair(page, 100, 140, 185, 204)
+    page.insert_text((300, 200), "x = 3", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["x = 3"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("P(ℇ_{1)}≤P(ℇ_{2)}", "P(ℇ_{1})≤P(ℇ_{2})"),     # 첨자 뒤의 닫는 괄호가 첨자 안에 들어간 것
+    ("𝔼[𝑋^{𝑘]}", "𝔼[𝑋^{𝑘}]"),
+    ("⌈𝑛^{3/4⌉}", "⌈𝑛^{3/4}⌉"),
+    ("x^{(n−1)}", "x^{(n−1)}"),                       # 첨자 안에서 짝이 맞는 괄호는 그대로
+    ("a_{)}", "a_{)}"),                                # 첨자가 괄호뿐이면 건드리지 않는다
+])
+def test_unmatched_closer_moves_out_of_script(text, expected):
+    from app.services.pdf_extract import _closers_out
+    assert _closers_out(text) == expected
+
+
+def _hbar_chart(page, x0=220, y0=115, x1=820, y1=390, items=(("파이썬", 64), ("C", 41), ("자바", 33))):
+    """가로 막대그래프: 틀(축) + 막대 + 막대 끝 값. 항목 이름은 틀 왼쪽에 8pt 떨어뜨려 쓴다. (자료구조_01 4쪽과 같은 짜임)"""
+    page.draw_line((x0, y0), (x0, y1), color=(0, 0, 0))
+    page.draw_line((x0, y1), (x1, y1), color=(0, 0, 0))
+    step = (y1 - y0) / len(items)
+    for i, (name, v) in enumerate(items):
+        top = y0 + i * step + 10
+        page.draw_rect(pymupdf.Rect(x0, top, x0 + v * 8, top + 30), color=None, fill=(0.9, 0.5, 0.1))
+        page.insert_text((x0 + v * 8 + 6, top + 20), str(v), fontsize=11)
+        w = pymupdf.get_text_length(name, fontname=KOREAN, fontsize=11)
+        page.insert_text((x0 - 8 - w, top + 20), name, fontsize=11, fontname=KOREAN)
+
+
+def test_labels_just_beside_the_chart_are_kept(tmp_path):
+    """테두리에 닿지 않아도 바로 옆(EDGE_LABEL_GAP 안)에 나란히 놓인 항목 이름과 단위는 그림에 넣는다.
+    (예전에는 가로 막대그래프의 '파이썬'이 잘려 AI가 막대 이름을 추측해야 했다)
+    옆으로 비껴 놓인 글자와 멀리 떨어진 글자는 넣지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _hbar_chart(page)
+    page.insert_text((777, 405), "(단위: %)", fontsize=10, fontname=KOREAN)           # 틀 아래 7pt
+    page.insert_text((40, 105), "학습 언어", fontsize=11, fontname=KOREAN)           # 틀 왼쪽 위로 비껴 놓인 글
+    page.insert_text((300, 440), "그림 3. 학생들이 쓰는 언어", fontsize=12, fontname=KOREAN)   # 캡션: 50pt 아래
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    joined = " ".join(figs[0].inner_text)
+    for label in ("파이썬", "자바", "64", "(단위: %)"):
+        assert label in joined
+    assert "학습 언어" not in joined and "학생들이" not in joined
+    assert figs[0].bbox[0] < 200 and figs[0].bbox[3] > 400   # 잘라 낸 그림에도 이름과 단위가 들어간다
+
+
+# ---------------------------------------------------------------- 글꼴 글자표가 잘못되어 깨져 뽑힌 글자 (2026-11-20)
+
+class _FakePage:
+    """get_texttrace(글자 모양 번호)와 get_text('rawdict')(뽑히는 글자)만 흉내 내는 쪽. chars: [(글자, 모양 번호), …] 한 줄."""
+
+    def __init__(self, chars):
+        self.chars = [(c, g, (100.0 + 10 * i, 200.0)) for i, (c, g) in enumerate(chars)]
+
+    def get_texttrace(self):
+        return [{"chars": [(ord(c), g, o, (o[0], o[1] - 10, o[0] + 9, o[1])) for c, g, o in self.chars]}]
+
+    def get_text(self, kind):
+        assert kind == "rawdict"
+        return {"blocks": [{"lines": [{"spans": [{"chars": [{"c": c, "origin": o} for c, _, o in self.chars]}]}]}]}
+
+
+@pytest.mark.parametrize("chars, expected", [
+    ([("𝑉", 1848), ("𝑉", 1853), ("𝑉", 1870), ("(", 5), ("𝑋", 9), (")", 6)], ["𝑉𝑉𝑉"]),   # 'Var' 의 세 모양이 모두 𝑉 로 적힘
+    ([("𝑥", 7), ("𝑥", 7)], []),                                                          # 같은 모양이 이어진 것은 정상 (xx)
+    ([("l", 3), ("l", 3), ("o", 4)], []),                                                  # hello 의 ll
+    ([("가", 1), ("가", 2)], []),                                                          # 영어·수학용 글자만 본다
+])
+def test_broken_glyph_runs_are_found(chars, expected):
+    """서로 다른 글자 모양이 같은 글자로 이어져 뽑힌 덩이를 찾는다. 원래 글자는 지어내지 않고 알리기만 한다."""
+    from app.services.pdf_extract import _broken_glyphs
+    assert _broken_glyphs(_FakePage(chars)) == expected
+
+
+def test_broken_glyphs_are_reported_on_the_page(tmp_path, monkeypatch):
+    """깨진 글자가 있는 쪽은 결과의 쪽 알림(확인 필요)에 그 글자 덩이와 함께 남긴다."""
+    import app.services.pdf_extract as pe
+    from app.services.pipeline import BROKEN_GLYPH_MESSAGE, run
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(pe, "_broken_glyphs", lambda page, raw=None: ["𝑉𝑉𝑉"])
+    doc = pymupdf.open()
+    doc.new_page(width=960, height=540).insert_text((100, 200), "x = 3", fontsize=20)
+    result = run(_save(doc, tmp_path), "강의")
+    notices = result["pages"][0]["notices"]
+    assert {"level": "check", "message": BROKEN_GLYPH_MESSAGE, "items": ["𝑉𝑉𝑉"]} in notices
+
+
+def test_formula_with_broken_glyphs_is_flagged_next_to_it(tmp_path, monkeypatch):
+    """깨진 글자가 든 수식은 그 수식 옆의 '확인 필요'(unknown)에도 남긴다. (쪽 알림만으로는 어느 읽기가 틀렸는지 모른다)"""
+    import app.services.pdf_extract as pe
+    from app.services.pipeline import run
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(pe, "_broken_glyphs", lambda page, raw=None: ["VVV"])
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((100, 200), "VVV(X) = 3", fontsize=20)
+    page.insert_text((100, 300), "y = 2", fontsize=20)
+    formulas = run(_save(doc, tmp_path), "강의")["pages"][0]["formulas"]
+    flagged = {f["source"]: f["unknown"] for f in formulas}
+    assert flagged["VVV(X) = 3"] == ["VVV(글꼴 문제로 깨진 글자)"] and flagged["y = 2"] == []
+
+
+def test_broken_glyph_check_failure_is_reported(tmp_path, monkeypatch):
+    """깨진 글자 찾기가 오류로 멈추면 조용히 넘기지 않고 쪽 오류 알림으로 남긴다. 나머지 결과는 그대로 만든다."""
+    import app.services.pdf_extract as pe
+
+    def boom(page, raw=None):
+        raise RuntimeError("시험용 오류")
+    monkeypatch.setattr(pe, "_broken_glyphs", boom)
+    doc = pymupdf.open()
+    doc.new_page(width=960, height=540).insert_text((100, 200), "x = 3", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["x = 3"]
+    assert any("깨진 글자 알림이 빠졌을 수 있습니다" in e for e in p.errors)
+
+
+# ---------------------------------------------------------------- 계열 색으로 쓴 값 글자 (2026-11-20)
+
+def _two_series_with_colored_labels(page):
+    """꺾은선 둘. 값 글자를 선 색(초록·파랑)으로 쓰고, 왼쪽 아래에서 두 선의 값 글자가 겹친다. 축 눈금은 검정."""
+    green, blue = (0.3, 0.65, 0.35), (0.15, 0.4, 0.8)
+    page.draw_line((140, 400), (140, 120), color=(0, 0, 0))
+    page.draw_line((140, 400), (800, 400), color=(0, 0, 0))
+    for color, ys, labels in ((green, (395, 380, 300, 150), ("12", "45", "180", "720")),
+                              (blue, (398, 396, 394, 390), ("2", "4", "8", "16"))):
+        pts = [pymupdf.Point(160 + i * 200, y) for i, y in enumerate(ys)]
+        page.draw_polyline(pts, color=color, width=2.5)
+        for p, label in zip(pts, labels):
+            page.insert_text((p.x - 6, p.y - 6), label, fontsize=10, color=color)
+    for k, tick in enumerate(("0", "600", "1,200")):
+        page.insert_text((110, 404 - k * 100), tick, fontsize=10)
+
+
+def test_colored_value_labels_are_grouped_by_color(tmp_path):
+    """계열 색으로 쓴 값 글자는 색마다 한 줄로 모은다. (겹친 '12'와 '2'가 '12 2'처럼 섞여 AI가 읽지 못하던 것)
+    검정 축 눈금은 그대로 두고, 같은 숫자를 두 번 넣지 않는다."""
+    doc = pymupdf.open()
+    _two_series_with_colored_labels(doc.new_page(width=960, height=540))
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    inner = figs[0].inner_text
+    assert "초록색 글자: 12 · 45 · 180 · 720" in inner and "파란색 글자: 2 · 4 · 8 · 16" in inner
+    joined = " ".join(inner)
+    assert "600" in joined and joined.count("45") == 1 and joined.count("720") == 1
+
+
+def test_one_colored_series_is_not_grouped(tmp_path):
+    """색 있는 값 글자가 한 가지 색뿐이면(막대 하나짜리 그래프) 묶지 않고 지금처럼 읽는다."""
+    from app.services.pdf_extract import _colored_labels
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for i, v in enumerate(("48", "35", "22")):
+        page.insert_text((200 + i * 100, 300), v, fontsize=11, color=(0.15, 0.4, 0.8))
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    assert _colored_labels(page, page.rect) == []
+
+
+# ---------------------------------------------------------------- 분수 속 첨자 · 높은 글자 상자 · 쪼개진 줄 · 근호 (2026-11-20)
+# 보내 준 수학 강의 PDF(PowerPoint 수식)의 Chebyshev 부등식 P(|X − 𝔼[X]| ≥ a) ≤ Var(X)/a² 가 '확인 필요' 조각으로만 나오던 것을 고친다.
+
+def _ch(c, x, cy, size=20.0):
+    from app.services.pdf_extract import _Char
+    return _Char(pymupdf.Rect(x, cy - 0.45 * size, x + 0.5 * size, cy + 0.45 * size), c, size)
+
+
+def test_script_join_wraps_small_raised_and_lowered_letters():
+    from app.services.pdf_extract import _script_join
+    assert _script_join([_ch("a", 100, 300), _ch("2", 110, 295, 14)]) == "a^{2}"
+    assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14)]) == "x_{i}"
+    assert _script_join([_ch("a", 100, 300), _ch("b", 112, 300)]) == "ab"
+    assert _script_join([_ch("a", 100, 300), _ch("b", 112, 340)]) is None          # 두 줄
+    assert _script_join([_ch("a", 100, 300), _ch("2", 110, 300, 14)]) is None      # 작은데 본 줄 높이: 첨자인지 모름
+
+
+def test_fraction_with_squared_denominator_is_rebuilt(tmp_path):
+    """분모에 위첨자가 있는 분수('y = 1/a²')도 첨자를 ^{ } 로 붙여 다시 묶는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    size, axis = 24, 300.0
+    x = _write(tw, 150, axis + 0.3 * size, "y = ", size)
+    page.draw_rect(pymupdf.Rect(x + 2, axis - 0.6, x + 30, axis + 0.6), color=None, fill=(0, 0, 0))
+    _write(tw, x + 11, axis - 0.35 * size, "1", size)
+    end = _write(tw, x + 6, axis + 0.95 * size, "a", size)
+    _write(tw, end, axis + 0.95 * size - 7, "2", 16)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex.replace(" ", "") for f in p.formulas] == [r"y=\frac{1}{a^{2}}"]
+
+
+def test_too_tall_glyph_box_is_rebuilt_from_baseline():
+    """글자 크기의 몇 배나 되는 상자(Cambria Math)는 바닥선에서 글자 크기만큼으로 다시 잡고, 보통 상자는 그대로 둔다."""
+    from app.services.pdf_extract import _glyph_rect
+    tall = _glyph_rect({"bbox": (100, 168, 112, 279), "origin": (100, 230)}, 20)
+    assert (tall.y0, tall.y1) == (215, 234)
+    assert tuple(_glyph_rect({"bbox": (100, 214, 112, 236), "origin": (100, 230)}, 20)) == (100, 214, 112, 236)
+
+
+def test_sentence_words_stop_a_formula_but_function_names_do_not():
+    """'For any positive r' 같은 영어 낱말(세 글자 이상)은 식의 경계지만, log·Var 같은 이름과 대문자 낱말(FAIL)은 식이다."""
+    from app.services.pdf_extract import _sentence_word_chars
+    chars, x = [], 100.0
+    for word in ("any", "r", "log", "FAIL", "dN"):
+        for c in word:
+            chars.append(_ch(c, x, 300))
+            x += 10
+        x += 15
+    words = _sentence_word_chars(chars)
+    assert "".join(c.c for c in chars if id(c) in words) == "any"
+
+
+def test_split_line_after_drawn_bracket_is_joined():
+    """같은 바닥선에서 바로 이어지는 줄은 한 줄로 잇는다. (도형 괄호 뒤의 위첨자에서 줄이 끊기던 것)
+    빈칸 조각이 올라간 자리에 있어도 기준으로 삼지 않는다. 떨어진 줄과 바닥선이 다른 줄은 잇지 않는다."""
+    from app.services.pdf_extract import _joined_lines
+
+    def line(x0, x1, spans):
+        return {"dir": (1, 0), "bbox": (x0, 190, x1, 220),
+                "spans": [{"size": sz, "origin": (x0, base), "chars": [{"c": c} for c in text]} for text, sz, base in spans]}
+    a = line(163, 351, [("𝑉𝑉𝑉𝑋= 𝔼𝑋−𝔼𝑋", 20, 212.3)])
+    b = line(366, 523, [("2", 14.6, 205.0), (" ", 20, 205.0), ("= 𝔼𝑋", 20, 212.3)])
+    far = line(700, 800, [("x", 20, 212.3)])
+    other = line(530, 600, [("y", 20, 240.0)])
+    joined = _joined_lines([a, b, far, other])
+    assert len(joined) == 3 and len(joined[0]["spans"]) == 4
+
+
+def test_small_raised_span_is_superscript_without_the_flag():
+    """위첨자 표시(flag)가 없어도 기준 조각보다 작고 바닥선이 올라간 조각은 위첨자다. ('𝔼[X²]'가 'X 2'로 읽히던 것)"""
+    from app.services.pdf_extract import _is_superscript
+    ref = {"size": 20, "origin": (0, 212.3), "flags": 4}
+    assert _is_superscript({"size": 14.6, "origin": (0, 205.0), "flags": 4}, ref, True, False)
+    assert not _is_superscript({"size": 20, "origin": (0, 212.3), "flags": 4}, ref, True, False)
+
+
+def _drawn_radical(page, x0, x1, top, bottom):
+    """근호 하나: 체크 모양 + 위쪽 덮개를 직선만으로 그린 채운 윤곽. (AI를위한수학 3쪽 √Var(X) 와 같은 짜임)"""
+    h, start = bottom - top, x0 + 12
+    pts = [(start + 2, top), (x1, top), (x1, top + 1.3), (start + 2, top + 1.3), (start + 1, top + 1.3),
+           (x0 + 7, bottom), (x0 + 6, bottom), (x0 + 2, top + 0.65 * h), (x0, top + 0.68 * h), (x0, top + 0.64 * h),
+           (x0 + 3, top + 0.6 * h), (x0 + 6.5, bottom - 2.6), (start, top), (start + 2, top)]
+    sh = page.new_shape()
+    sh.draw_polyline(pts)
+    sh.finish(fill=(0, 0, 0), color=None, closePath=True)
+    sh.commit()
+
+
+def test_drawn_radical_is_restored(tmp_path):
+    """도형으로 그린 근호를 알아보고 덮개 아래 글자를 √( ) 로 감싼다. (빠진 채로 두면 'σ = Var'라는 틀린 식이 된다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    x = _write(tw, 100, 200, "s = ", 20)
+    end = _write(tw, x + 14, 200, "v + 1", 20)
+    _drawn_radical(page, x, end + 2, 180, 205)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex.replace(" ", "") for f in p.formulas] == ["s=√(v+1)"]
+    from app.services.math_describe import describe
+    assert "루트 시작" in describe(p.formulas[0].latex)["reading"]
+
+
+def test_mismapped_big_sum_glyph_is_read_as_sum():
+    """수식 글꼴이 큰 ∑ 에 싱할라 문자 '෍'(U+0DCD)를 적어 둔 것은 ∑ 로 읽는다."""
+    from app.services.pdf_extract import MISMAPPED
+    assert MISMAPPED["෍"] == "∑"
+
+
+def test_continued_fraction_line_is_reported_not_read(tmp_path):
+    """앞 줄에서 이어지는 분수 식 줄('≤ 1/2 + x')은 따로 수식으로 읽지 않고 '확인 필요' 조각 하나로 알린다.
+    (그냥 두면 그 자리의 쪼개진 조각들이 하나씩 수식으로 읽혔다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    size, axis = 24, 300.0
+    x = _write(tw, 150, axis + 0.3 * size, "≤ ", size)
+    page.draw_rect(pymupdf.Rect(x + 2, axis - 0.6, x + 22, axis + 0.6), color=None, fill=(0, 0, 0))
+    _write(tw, x + 6, axis - 0.35 * size, "1", size)
+    _write(tw, x + 6, axis + 0.95 * size, "2", size)
+    _write(tw, x + 26, axis + 0.3 * size, "+ x", size)
+    tw.write_text(page)
+    p = extract(_save(doc, tmp_path))[0]
+    assert p.formulas == []
+    assert [f.replace(" ", "") for f in p.fragments] == [r"≤\frac{1}{2}+x"]
+
+
+def _drawn_brace_pair(page, left: float, right: float, top: float, bottom: float, w: float = 7.0):
+    """중괄호 한 쌍: 곡선 조각이 많은 닫힌 윤곽 둘을 채운 도형 하나. 가운데 높이에 바깥으로 뾰족한 끝이 있다.
+    (AI를위한수학 18쪽 C = {x ∈ S | …} 의 중괄호와 같은 짜임)"""
+    h, mid = bottom - top, (top + bottom) / 2
+    sh = page.new_shape()
+    for x0, sign in ((left, 1), (right - w, -1)):
+        def X(f):   # 왼쪽 중괄호 기준 가로 자리 f(0=뾰족한 끝 쪽, 1=끝) → 실제 x
+            return x0 + f * w if sign == 1 else x0 + w - f * w
+        outer = [(1, 0), (0.5, 0.05), (0.45, 0.2), (0.45, 0.4), (0, 0.5), (0.45, 0.6), (0.45, 0.8), (0.5, 0.95), (1, 1)]
+        inner = [(1, 0.97), (0.7, 0.94), (0.65, 0.8), (0.65, 0.6), (0.3, 0.5), (0.65, 0.4), (0.65, 0.2), (0.7, 0.06),
+                 (1, 0.03), (1, 0)]
+        pts = [(X(f), top + g * h) for f, g in outer + inner]
+        for a, b in zip(pts, pts[1:]):   # 조절점을 살짝 비켜 진짜 곡선으로 (일직선 곡선은 PyMuPDF가 직선으로 바꾼다)
+            c1 = (a[0] + (b[0] - a[0]) / 3 + 0.3, a[1] + (b[1] - a[1]) / 3)
+            c2 = (a[0] + 2 * (b[0] - a[0]) / 3 + 0.3, a[1] + 2 * (b[1] - a[1]) / 3)
+            sh.draw_bezier(a, c1, c2, b)
+    sh.finish(fill=(0, 0, 0), color=None)
+    sh.commit()
+
+
+def test_drawn_braces_are_restored(tmp_path):
+    r"""도형으로 그린 중괄호를 알아보고 \{ \} 로 되살린다. ('중괄호 열고 … 중괄호 닫고'로 읽힌다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    tw = pymupdf.TextWriter(page.rect)
+    x = _write(tw, 100, 200, "C = ", 20)
+    end = _write(tw, x + 10, 200, "a, b", 20)
+    _drawn_brace_pair(page, x, end + 10, 182, 206)
+    tw.write_text(page)
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    assert [p[3] for p in _drawn_parens(page.get_drawings())] == [(r"\{", r"\}")]
+    p = extract(_save(doc, tmp_path, "u.pdf"))[0]
+    assert [f.latex.replace(" ", "") for f in p.formulas] == [r"C=\{a,b\}"]
+    from app.services.math_describe import describe
+    assert "중괄호 열고" in describe(p.formulas[0].latex)["reading"]
+
+
+def test_similar_series_colors_are_not_merged(tmp_path):
+    """이름이 같은 비슷한 색(남색·파란색)의 두 계열은 섞지 않고 '파란색 1', '파란색 2'로 가른다."""
+    from app.services.pdf_extract import _colored_labels
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for i, (v, w) in enumerate((("10", "70"), ("20", "80"))):
+        page.insert_text((200 + i * 100, 300), v, fontsize=11, color=(0.1, 0.2, 0.6))
+        page.insert_text((200 + i * 100, 320), w, fontsize=11, color=(0.2, 0.45, 0.95))
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    groups = {}
+    for _, text, name in _colored_labels(page, page.rect):
+        groups.setdefault(name, []).append(text)
+    assert sorted(groups.values()) == [["10", "20"], ["70", "80"]] and all(n.startswith("파란색 ") for n in groups)
+
+
+def test_stacked_scripts_are_not_joined_wrongly():
+    """위아래로 겹쳐 쓴 첨자(E_{t,i}² 가 'E t 2 ,i' 순서로 뽑힌 것)는 묶지 않는다. 이으면 겹아래첨자가 되어 t 가 빠진 채 읽혔다.
+    (수치해석 15쪽, 2026-11-23 리뷰) 흔한 x_i² (아래 다음 위)와 본 글자를 사이에 둔 첨자는 그대로 묶는다."""
+    from app.services.pdf_extract import _script_join
+    e_t2i = [_ch("E", 100, 300), _ch("t", 112, 306, 14), _ch("2", 118, 294, 14), _ch(",", 124, 306, 14), _ch("i", 128, 306, 14)]
+    assert _script_join(e_t2i) is None
+    assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14), _ch("2", 116, 294, 14)]) == "x_{i}^{2}"
+    assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14), _ch("+", 118, 300), _ch("y", 130, 300),
+                         _ch("j", 140, 306, 14)]) == "x_{i}+y_{j}"
+    # 분수 바로 뒤의 위첨자 하나: 본 줄 글자 크기(big)로 재면 위첨자다 (그 덩이의 가장 큰 글자를 본 글자로 보지 않게)
+    assert _script_join([_ch("2", 100, 294, 14)], mid=300, big=20) == "^{2}"

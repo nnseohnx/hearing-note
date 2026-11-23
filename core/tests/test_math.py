@@ -11,6 +11,12 @@ import pytest
 from app.services.math_describe import describe, find_formulas, formula_fragment, has_math_signs, normalize, to_korean
 
 READING_CASES = [
+    # 글자로 쓴 함수 호출 (괄호 앞 낱말을 이름으로 묶을 때 sin·log 가 '\sin'으로 읽히지 않게, 2026-11-23 리뷰)
+    ("f(x) = sin(x)", "f 괄호 열고 x 괄호 닫고 이퀄 사인 괄호 열고 x 괄호 닫고"),
+    ("T(n) = O(n log(n))", "T 괄호 열고 n 괄호 닫고 이퀄 O 괄호 열고 n 로그 괄호 열고 n 괄호 닫고 괄호 닫고"),
+    ("max(a, b)", "맥스 괄호 열고 a 쉼표 b 괄호 닫고"),
+    ("exp(-x)", "익스포넨셜 괄호 열고 마이너스 x 괄호 닫고"),
+    ("√(exp(x))", "루트 시작, 익스포넨셜 괄호 열고 x 괄호 닫고, 루트 끝"),
     # 분수
     (r"\frac{a}{b}", "b 분의 a"),
     (r"\frac12", "2 분의 1"),
@@ -185,7 +191,7 @@ READING_CASES = [
     (r"\binom{n}{k} = \frac{n!}{k!(n-k)!}",
      "n C k 이퀄 분수 시작, k 팩토리얼 괄호 열고 n 마이너스 k 괄호 닫고 팩토리얼 분의 n 팩토리얼, 분수 끝"),
     # 통계 기호
-    (r"X \sim N(\mu, \sigma^{2})", "X 물결 N 괄호 열고 뮤 쉼표 시그마 제곱 괄호 닫고"),
+    (r"X \sim N(\mu, \sigma^{2})", "X 따름 N 괄호 열고 뮤 쉼표 시그마 제곱 괄호 닫고"),   # 확률변수 ∼ 분포(…)는 규칙으로 "따름"
     (r"\bar{x} \pm z_{\alpha/2} \frac{\sigma}{\sqrt{n}}",
      "x 바 플러스 마이너스 z 아래첨자 알파 나누기 2 분수 시작, 루트 n 분의 시그마, 분수 끝"),
     (r"\hat{p} = \frac{x}{n}", "p 햇 이퀄 n 분의 x"),
@@ -480,3 +486,60 @@ def test_cut_lines_with_relation_are_fragments(line):
 def test_numbered_formulas_are_formulas(line):
     """번호 '1)', 'a)', '가)' 가 붙은 식은 닫는 괄호 하나 때문에 잘린 조각으로 보지 않는다."""
     assert find_formulas(line) == [line]
+
+
+# ---------------------------------------------------------------- 문장 속에 끼운 수식 (2026-11-19)
+# 수식편집기의 수학용 글자(𝑋, 𝔼)가 든 줄은, 영어·한글 문장 사이에 끼운 수식만 떼어 낸다.
+# (AI를위한수학 PDF: 'If |𝐶| > 4𝑛^{3/4} then FAIL' 의 |C| 가 수식으로 잡히지 않아 뜻 고르기를 하지 못했다)
+
+@pytest.mark.parametrize("line, expected", [
+    ("6. If |𝐶|> 4𝑛^{3/4} then FAIL", ["|𝐶|> 4𝑛^{3/4}"]),
+    ("– Normal distribution 𝑋∼𝑁(𝜇, 𝜎^{2})", ["𝑋∼𝑁(𝜇, 𝜎^{2})"]),
+    ("Remark: r.v.s 𝑋_{𝑘} are independent & 𝑋_{𝑘}∼𝐺𝑒𝑜(𝑝)", ["𝑋_{𝑘}∼𝐺𝑒𝑜(𝑝)"]),   # 약어·& 는 빼고, 짧은 𝑋_{𝑘} 는 내지 않는다
+    ("따라서 𝑁(𝑡)= 𝑁(0)𝑒^{𝑟𝑡} 이다", ["𝑁(𝑡)= 𝑁(0)𝑒^{𝑟𝑡}"]),
+    ("Let 𝑋 be a random variable and 𝑘−1 cards", []),     # 글자 하나, 짧은 식은 문장으로 충분하다
+    ("Goal: bound the probability of 2𝔼[𝑋", []),           # 괄호 짝이 안 맞는 조각은 내지 않는다
+    ("If x > 3 then stop here", []),                       # 수학용 글자가 없는 보통 문장은 전과 같다
+])
+def test_formulas_inside_sentences(line, expected):
+    assert find_formulas(line) == expected
+
+
+def test_formula_from_sentence_keeps_meaning_choices():
+    """문장에서 떼어 낸 |𝐶| 도 '뜻이 갈리는 자리'(절댓값·원소 개수·행렬식)로 후보를 낸다."""
+    d = describe("|𝐶|> 4𝑛^{3/4}")
+    assert [c["meaning"] for c in d["choices"][0]["candidates"]] == ["절댓값", "원소 개수", "행렬식"]
+
+
+@pytest.mark.parametrize("src, reading, spots", [
+    (r"X \sim N(0, 1)", "X 따름 N 괄호 열고 0 쉼표 1 괄호 닫고", 0),
+    (r"X_k \sim \operatorname{Geo}(p)", "X 아래첨자 k 따름 Geo 괄호 열고 p 괄호 닫고", 0),
+    ("𝑋∼𝐵𝑖𝑛(𝑛, 𝑝)", "X 따름 Bin 괄호 열고 n 쉼표 p 괄호 닫고", 0),   # 수식편집기 글자
+    (r"X \sim \mathcal{N}(0, 1)", "X 따름 N 괄호 열고 0 쉼표 1 괄호 닫고", 0),
+    (r"f(n) \sim g(n)", "f 괄호 열고 n 괄호 닫고 물결 g 괄호 열고 n 괄호 닫고", 1),   # 점근: 맥락으로 고른다
+    (r"x \sim N(0, 1)", "x 물결 N 괄호 열고 0 쉼표 1 괄호 닫고", 1),       # 소문자는 확률변수로 단정하지 않는다
+    (r"X \sim Y", "X 물결 Y", 1),                                       # 오른쪽이 분포 이름(…)이 아니다
+    (r"R \sim N(t)", "R 물결 N 괄호 열고 t 괄호 닫고", 1),               # 한 글자 이름에 모수 하나: N(t)는 개체 수일 수 있다
+    (r"F \sim \Gamma(x+1)", "F 물결 대문자 감마 괄호 열고 x 플러스 1 괄호 닫고", 1),   # 감마 함수
+    (r"S \sim N(t+1)/N(t)", "S 물결 N 괄호 열고 t 플러스 1 괄호 닫고 나누기 N 괄호 열고 t 괄호 닫고", 1),   # 뒤에 식이 이어짐
+    (r"N \sim n(\log n)", "N 물결 n 괄호 열고 로그 n 괄호 닫고", 1),      # 소문자 n 은 분포 이름이 아니다
+    (r"X \sim N(0,1), Y \sim U(0,1)", "X 따름 N 괄호 열고 0 쉼표 1 괄호 닫고 쉼표 Y 따름 U 괄호 열고 0 쉼표 1 괄호 닫고", 0),
+])
+def test_random_variable_follows_distribution_by_rule(src, reading, spots):
+    """'확률변수 ∼ 분포 이름(…)'은 규칙으로 '따름'이라 읽고 AI에게 묻지 않는다. 아닌 모양은 지금처럼 맥락으로 고른다."""
+    d = describe(src)
+    assert d["reading"] == reading and len(d["choices"]) == spots
+
+
+@pytest.mark.parametrize("line", ["𝔼[𝑋_{𝑘}]=", "• Event ℇ_{1}: ℓ_{𝑑}>", "x + y ="])
+def test_formula_ending_with_relation_is_a_fragment(line):
+    """관계 기호로 끝나는 줄은 오른쪽이 잘린 식이라 수식으로 읽지 않고 '확인 필요' 조각으로 알린다."""
+    assert find_formulas(line) == [] and formula_fragment(line)
+
+
+@pytest.mark.parametrize("src", [c[0] for c in READING_CASES])
+def test_no_backslash_is_read_aloud(src):
+    r"""읽기 문장과 MathML 설명(alttext)에 LaTeX 명령('\sin')이 그대로 남지 않는다. 학생에게 '역슬래시 사인'으로 들린다."""
+    d = describe(src)
+    alt = d["mathml"].split('alttext="', 1)[-1].split('"', 1)[0]
+    assert "\\" not in d["reading"] and "\\" not in alt, src

@@ -69,6 +69,16 @@ py -3.11 -m poetry run python -m app.tools.run_testset
 다른 폴더로 돌리려면 `--pdfs (PDF 폴더) --out (결과 폴더)`를, 다른 정답표를 쓰려면 `--answers (정답표 csv)`를 붙입니다. 정답표 적는 법과 수식 짝짓기·성공 기준은 `data/README.md`에 있습니다.
 
 ```bash
+py -3.11 -m poetry run python -m app.tools.review_run (PDF 또는 PDF 폴더) --out (결과 폴더) --effort high
+```
+
+PDF를 실제로 변환하고 `(PDF 이름)_비교.html`을 만듭니다. 쪽마다 원본(AI가 받은 그림, 수식이 있던 자리, 쪽 전체 이미지) 옆에
+요약·자세히·값 표·읽기 문장·뜻 고르기 결과와 그 항목의 Claude 호출 시간·토큰·비용을 나란히 보여 줘서, 사람이 맞는지 틀린지 대조할 수 있습니다.
+맨 위 '먼저 확인할 것'에 확인 필요 숫자, 설명과 값 표가 맞지 않는 곳, 뜻을 고르지 못한 수식, 오류 알림을 모읍니다.
+`--effort`를 주면 모든 Claude 호출을 그 effort로 부릅니다(주지 않으면 코드에 적힌 값). 호출마다 기록은 `호출기록.csv`, PDF별 합계는 `요약.json`.
+결과에는 강의자료 내용이 들어 있으니 커밋하지 않습니다.
+
+```bash
 py -3.11 -m poetry run python -m app.tools.eval_aihub 10
 ```
 

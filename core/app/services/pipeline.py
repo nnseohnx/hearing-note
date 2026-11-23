@@ -29,7 +29,7 @@ from .table_describe import summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import NUM, check_data_source, checked_evidence, consistency_checks, unsupported_numbers
+from .verify import NUM, check_data_source, checked_evidence, consistency_checks, overused_numbers, unsupported_numbers
 
 IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설명과 값 표의 글자·숫자를 원본 글자와 대조하지 못했습니다. "
                    "AI가 이미지를 보고 읽은 것이니 중요한 값은 원본 이미지로 확인해 주세요.")
@@ -58,6 +58,8 @@ def time_limit_message(budget: float) -> str:
 
 FRAGMENT_MESSAGE = ("수식처럼 보이지만 잘린 조각이라 읽지 않은 줄이 있습니다. "
                     "수식편집기로 만든 수식이 조각나 뽑혔을 수 있으니 원본에서 확인해 주세요.")
+BROKEN_GLYPH_MESSAGE = ("PDF 글꼴 문제로 글자가 깨져 뽑힌 곳이 있습니다. 서로 다른 글자가 같은 글자로 적혀 있어서 "
+                        "(예: 'Var'가 'VVV'로) 수식 읽기와 설명에서 그 부분이 틀리게 들릴 수 있습니다. 원본에서 확인해 주세요.")
 BULLET_MESSAGE = ("줄 앞의 '-'·'√'가 글머리표인지 수식 기호인지 판단하지 못해 마이너스·루트로 읽은 수식이 있습니다. "
                   "글머리표라면 그 기호는 빼고 들어 주세요. 원본에서 확인해 주세요.")
 
@@ -117,6 +119,12 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     if image_only and (len(data) > 1 or NUM.search(said)):
         d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
     d["checks"] = consistency_checks(d.get("kind", ""), said, data)
+    # AI가 '그림에 적힌 숫자를 옮겼다'고 한 표만 본다. 어림값 표(눈금으로 어림)는 같은 값이 여럿 나오는 게 자연스럽고 이미 어림값으로 알린다.
+    # 글자 없는 이미지는 대조할 원본 글자가 없어서 보지 않는다 (위에서 따로 알린다)
+    overused = overused_numbers(data, *own) if raw.get("data_source") == "label" and not image_only else []
+    if overused:   # 다른 칸(다른 선·축)의 숫자를 옮겼을 수 있다. 숫자마다 원본에는 있어서 '원본에 없는 숫자' 검사로는 안 잡힌다
+        d["checks"].append(f"값 표에 숫자 {', '.join(overused)}이(가) 원본 글자보다 많이 들어 있습니다. "
+                           "다른 선이나 축의 숫자를 옮겼을 수 있으니 원본 그림과 대조해 주세요.")
     return d
 
 
@@ -200,6 +208,10 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
         formulas = []
         for m, d in zip(p.formulas, described):
             n_math += 1
+            # 글꼴 문제로 깨진 글자가 든 수식은 그 수식 옆에도 '확인 필요'로 알린다 (쪽 알림만으로는 어느 읽기가 틀렸는지 모른다)
+            broken = [f"{b}(글꼴 문제로 깨진 글자)" for b in p.broken_glyphs if b in m.latex or b in m.source]
+            if broken:
+                d = {**d, "unknown": list(d.get("unknown", [])) + broken}
             formulas.append({"no": n_math, "source": m.source, **d})
 
         notices = [{"level": "error", "message": e, "items": []} for e in p.errors]
@@ -219,6 +231,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
             notices.append({"level": "check", "message": FRAGMENT_MESSAGE, "items": p.fragments})
         if p.unsure_bullet:
             notices.append({"level": "check", "message": BULLET_MESSAGE, "items": p.unsure_bullet})
+        if p.broken_glyphs:
+            notices.append({"level": "check", "message": BROKEN_GLYPH_MESSAGE, "items": p.broken_glyphs})
 
         if tables or figures or formulas or decorations or notices:
             out_pages.append({"number": p.number, "title": p.title, "tables": tables,
