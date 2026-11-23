@@ -96,7 +96,8 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
     d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *own)
     d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
-    overused = overused_numbers(d.get("data", []), *own)
+    # AI가 '그림에 적힌 숫자를 옮겼다'고 한 표만 본다. 어림값 표(눈금으로 어림)는 같은 값이 여럿 나오는 게 자연스럽고 이미 어림값으로 알린다
+    overused = overused_numbers(d.get("data", []), *own) if raw.get("data_source") == "label" else []
     if overused:   # 다른 칸(다른 선·축)의 숫자를 옮겼을 수 있다. 숫자마다 원본에는 있어서 '원본에 없는 숫자' 검사로는 안 잡힌다
         d["checks"].append(f"값 표에 숫자 {', '.join(overused)}이(가) 원본 글자보다 많이 들어 있습니다. "
                            "다른 선이나 축의 숫자를 옮겼을 수 있으니 원본 그림과 대조해 주세요.")
@@ -183,6 +184,10 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
         formulas = []
         for m, d in zip(p.formulas, described):
             n_math += 1
+            # 글꼴 문제로 깨진 글자가 든 수식은 그 수식 옆에도 '확인 필요'로 알린다 (쪽 알림만으로는 어느 읽기가 틀렸는지 모른다)
+            broken = [f"{b}(글꼴 문제로 깨진 글자)" for b in p.broken_glyphs if b in m.latex or b in m.source]
+            if broken:
+                d = {**d, "unknown": list(d.get("unknown", [])) + broken}
             formulas.append({"no": n_math, "source": m.source, **d})
 
         notices = [{"level": "error", "message": e, "items": []} for e in p.errors]

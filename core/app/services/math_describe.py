@@ -257,7 +257,9 @@ def normalize(src: str) -> str:
     s = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿⁱ]+", lambda m: "^{" + m.group().translate(_SUP) + "}", s)
     s = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋ₙᵢ]+", lambda m: "_{" + m.group().translate(_SUB) + "}", s)
     # 괄호 앞 낱말(Var(X))은 근호를 \sqrt{ 로 바꾸기 전에 이름으로 묶는다. ('\sqrt{Var(X)}'의 '{' 뒤에서는 찾지 않으므로)
-    s = _WORD_CALL.sub(r"\\operatorname{\1}", s)
+    # sin·log 처럼 _FUNC_WORD 가 맡는 이름은 건드리지 않는다. (먼저 \operatorname{sin} 으로 묶으면 뒤에서 '\sin'이 그대로 읽혔다)
+    s = _WORD_CALL.sub(lambda m: m.group(0) if _FUNC_WORD.fullmatch(m.group(1))
+                       else f"\\operatorname{{{m.group(1)}}}", s)
     s = _sqrt_parens(s)
     s = s.replace("√", "\\sqrt ")
     s = "".join(f"\\{_UNI2CMD[c]} " if c in _UNI2CMD else c for c in s)
@@ -916,10 +918,15 @@ def _spot_between(nodes: list, i: int, has_mod: bool) -> dict | None:
 
 
 # 확률분포 이름 (소문자로 견줌). 'X ∼ 이름(…)' 이면 ∼ 는 '분포를 따름'으로 정한다
-DISTRIBUTIONS = {"n", "u", "normal", "norm", "bin", "binom", "binomial", "geo", "geom", "geometric", "poisson", "pois",
-                 "po", "exp", "expo", "exponential", "unif", "uniform", "ber", "bern", "bernoulli", "gamma", "beta",
-                 "mult", "multinomial", "hypergeometric", "hypergeom", "negbin", "nb", "cauchy", "weibull", "lognormal",
-                 "chisq", "laplace", "logistic", "dir", "dirichlet", "cat", "categorical"}
+# 확률분포 이름 (대소문자 그대로 견줌). 'X ∼ 이름(…)' 이면 ∼ 는 '분포를 따름'으로 정한다
+# 한 글자 이름(N, U)은 모수가 둘 이상일 때만 분포로 본다: 'N(μ, σ²)', 'U(0, 1)'. 'R ∼ N(t)'의 N(t)는 개체 수 같은 함수일 수 있다
+DISTRIBUTIONS = {"Normal", "Norm", "Bin", "Binom", "Binomial", "Geo", "Geom", "Geometric", "Poisson", "Pois", "Po",
+                 "Exp", "Expo", "Exponential", "Unif", "Uniform", "Ber", "Bern", "Bernoulli", "Gamma", "Beta",
+                 "Mult", "Multinomial", "Hypergeometric", "HyperGeom", "NegBin", "NB", "Cauchy", "Weibull", "Lognormal",
+                 "LogNormal", "Laplace", "Logistic", "Dir", "Dirichlet", "Cat", "Categorical"}
+ONE_LETTER_DISTRIBUTIONS = {"N", "U"}
+_RELATIONS_AFTER = {("sym", ","), ("char", ";"), ("sym", "="), ("sym", "<"), ("sym", ">"), ("sym", "le"), ("sym", "leq"),
+                    ("sym", "ge"), ("sym", "geq"), ("sym", "neq"), ("sym", "approx")}
 
 
 def _capital_variable(node) -> bool:
@@ -929,23 +936,43 @@ def _capital_variable(node) -> bool:
     return node[0] == "var" and len(node[1]) == 1 and node[1].isupper()
 
 
-def _distribution_name(node) -> bool:
-    """분포 이름인지: Bin, Geo, Poisson (\\operatorname 포함), N, U, \\mathcal{N}, Γ(Gamma)·Beta."""
+def _distribution_name(node) -> str | None:
+    r"""분포 이름이면 그 이름(N, Bin, Geo, \mathcal{N} 의 N …), 아니면 None. 감마 함수 Γ 같은 기호는 보지 않는다."""
     if node[0] == "group" and len(node[1]) == 1:   # \mathcal{N}
         node = node[1][0]
     if node[0] in ("var", "op", "text") and isinstance(node[1], str):
-        return node[1].lower() in DISTRIBUTIONS
-    return node[0] == "sym" and node[1] in ("Gamma", "beta", "Beta")
+        if node[1] in DISTRIBUTIONS or node[1] in ONE_LETTER_DISTRIBUTIONS:
+            return node[1]
+    return None
 
 
 def _follows_distribution(nodes: list, i: int) -> bool:
     r"""'X \sim N(0, 1)', 'X_k \sim \operatorname{Geo}(p)' 처럼 대문자 확률변수와 분포 이름(…) 사이의 \sim 인지.
     이 모양이면 '분포를 따름'이 분명해서 맥락(Claude)에 묻지 않는다. (실행마다 '모름'과 '따름'으로 흔들리던 것)
-    'f(n) \sim g(n)'(점근), '\triangle ABC \sim \triangle DEF'(닮음)는 왼쪽이 대문자 한 글자가 아니라서 걸리지 않는다."""
+    아래는 걸리지 않는다 (지금처럼 맥락으로 고르거나 중립으로 읽는다).
+      - 'f(n) \sim g(n)'(점근), '\triangle ABC \sim \triangle DEF'(닮음): 왼쪽이 대문자 한 글자가 아니다
+      - 'R \sim N(t)', 'F \sim \Gamma(x+1)': 한 글자 이름에 모수가 하나뿐이거나, 분포 이름이 아니다
+      - 'S \sim N(t+1)/N(t)': 분포 이름(…) 뒤에 식이 더 이어진다 (괄호 뒤는 끝이거나 쉼표·관계 기호여야 한다)"""
     if not 0 < i < len(nodes) - 2 or nodes[i] != ("sym", "sim"):
         return False
-    return (_capital_variable(nodes[i - 1]) and _distribution_name(nodes[i + 1])
-            and nodes[i + 2] == ("sym", "("))
+    name = _distribution_name(nodes[i + 1])
+    if not (_capital_variable(nodes[i - 1]) and name and nodes[i + 2] == ("sym", "(")):
+        return False
+    depth, commas = 0, 0
+    for j in range(i + 2, len(nodes)):
+        if nodes[j] == ("sym", "("):
+            depth += 1
+        elif nodes[j] == ("sym", ")"):
+            depth -= 1
+            if depth == 0:
+                break
+        elif nodes[j] == ("sym", ",") and depth == 1:
+            commas += 1
+    else:
+        return False   # 닫는 괄호가 없다
+    if j + 1 < len(nodes) and nodes[j + 1] not in _RELATIONS_AFTER:
+        return False
+    return name not in ONE_LETTER_DISTRIBUTIONS or commas >= 1
 
 
 def _valid_pick(k, spot: dict) -> int | None:
@@ -1150,6 +1177,7 @@ _UNIT_ONLY = re.compile(r"[\d.,\s]*(?:[kcmμµn]?m|kg|g|m?s|m?L|k?Hz|°C)(?:²|�
 _SCALE_ONLY = re.compile(r"10(?:[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+|\^\{?[-−]?\d+\}?)")             # 축 배율: "× 10³"
 _FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and len(n) >= 3 and n.isascii()}
                | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
+FUNC_NAMES = _FUNC_NAMES   # pdf_extract 가 분수 식 옆 영어 낱말을 가를 때도 쓴다
 
 
 # 줄 앞 번호표: 1) a) 가) iv) Step 1). 뒤에 빈칸이 오고 그다음이 관계 기호가 아니어야 한다

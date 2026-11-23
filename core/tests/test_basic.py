@@ -276,3 +276,19 @@ def test_dataset_pages(monkeypatch):
     body = c.post(f"/v1/dataset/{it['id']}/describe").json()
     assert body["error"] is None and body["ai"]["summary"] == "테스트"
     assert body["score"]["value_recall"] == 1.0
+
+
+def test_overused_warning_only_for_transcribed_tables():
+    """'원본보다 많이 쓰인 숫자' 경고는 AI가 '그림에 적힌 숫자를 옮겼다'(label)고 한 표에만 붙인다.
+    눈금을 보고 어림한 표는 같은 값(40, 40, 40)이 여럿 나오는 게 자연스럽고, 이미 어림값으로 알린다. (2026-11-23 리뷰)"""
+    from types import SimpleNamespace
+    from app.services.pipeline import _check_figure
+    rows = [["항목", "값"], ["가", "40"], ["나", "40"], ["다", "40"]]
+    f = SimpleNamespace(inner_text=["0", "20", "40", "60"], caption="")
+    p = SimpleNamespace(text="0 20 40 60")
+    ctx = {"prev": "", "next": ""}
+    said = {"summary": "", "detail": "", "data": rows}
+    estimated = _check_figure({**said, "data_source": "estimate"}, f, p, ctx)
+    labeled = _check_figure({**said, "data_source": "label"}, f, p, ctx)
+    assert not any("많이 들어 있습니다" in c for c in estimated["checks"])
+    assert any("많이 들어 있습니다" in c for c in labeled["checks"]) and labeled["data_source"] == "estimate"

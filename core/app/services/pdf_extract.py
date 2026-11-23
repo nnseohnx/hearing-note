@@ -71,7 +71,7 @@ import re
 import struct
 from typing import NamedTuple
 import pymupdf
-from .math_describe import _FUNC_NAMES, find_formulas, formula_fragment, has_math_signs
+from .math_describe import FUNC_NAMES, find_formulas, formula_fragment, has_math_signs
 
 MIN_SIZE = 80          # 이보다 작은 그림(아이콘·로고)은 장식으로 보고 건너뜀 (pt 단위)
 MIN_PIXELS = 10        # 가로나 세로가 이보다 적은 픽셀인 이미지는 늘려 붙인 무늬로 보고 건너뜀
@@ -293,19 +293,27 @@ def _colored_labels(page, rect) -> list[tuple[pymupdf.Rect, str, str]]:
     """그래프 안에서 계열 색으로 쓴 숫자 글자 → [(자리, 글자, 색 이름)].
     꺾은선이 여럿이면 선마다 값 글자의 색이 다르고, 아래쪽에서 값 글자끼리 겹쳐 그림만 보고는 읽기 어렵다.
     (자료구조_01 1쪽: 초록 '12'와 파랑 '2', 주황 '1'이 겹침) 색이 둘 이상이고 색마다 둘 이상일 때만 돌려준다."""
-    found = []
+    found = []   # (자리, 글자, 정확한 색값)
     for b in page.get_text("dict", clip=rect)["blocks"]:
         for line in b.get("lines", []):
             for sp in line["spans"]:
                 text = sp["text"].strip()
-                name = _color_name(sp.get("color", 0)) if any(c.isdigit() for c in text) else None
-                if name:
-                    found.append((pymupdf.Rect(sp["bbox"]), text, name))
-    counts: dict[str, int] = {}
-    for _, _, name in found:
-        counts[name] = counts.get(name, 0) + 1
-    keep = {name for name, n in counts.items() if n >= COLOR_LABELS_MIN}
-    return [f for f in found if f[2] in keep] if len(keep) >= 2 else []
+                color = sp.get("color", 0)
+                if any(c.isdigit() for c in text) and _color_name(color):
+                    found.append((pymupdf.Rect(sp["bbox"]), text, color))
+    counts: dict[int, int] = {}
+    for _, _, color in found:
+        counts[color] = counts.get(color, 0) + 1
+    keep = [color for color, n in counts.items() if n >= COLOR_LABELS_MIN]
+    if len(keep) < 2:
+        return []
+    # 정확한 색값으로 묶는다 (남색과 파란색은 이름이 같아도 다른 계열). 이름이 겹치면 '파란색 1', '파란색 2'로 가른다
+    names: dict[int, str] = {}
+    for color in keep:
+        base = _color_name(color)
+        same = [c for c in keep if _color_name(c) == base]
+        names[color] = base if len(same) == 1 else f"{base} {same.index(color) + 1}"
+    return [(r, t, names[color]) for r, t, color in found if color in names]
 
 
 def _inner_text(page, rect, shapes=()) -> list[str]:
@@ -789,17 +797,25 @@ def _one_row(chars: list[_Char]) -> bool:
 SCRIPT_SHIFT = 0.15   # 작은 글자의 가운데가 본 글자 줄에서 글자 크기의 이만큼 넘게 위(아래)면 위(아래)첨자
 
 
-def _script_join(chars: list[_Char], mid: float | None = None, gap: float = 0.25) -> str | None:
+def _script_join(chars: list[_Char], mid: float | None = None, gap: float = 0.25,
+                 big: float | None = None) -> str | None:
     """분자·분모·본 줄의 글자를 왼쪽부터 잇되, 작은 글자는 위첨자 ^{ } 나 아래첨자 _{ } 로 감싼다. ('a²' → 'a^{2}')
-    본 글자(가장 큰 글자의 85% 이상)가 한 줄에 있지 않거나(두 줄 이상), 작은 글자가 위인지 아래인지 가를 수 없으면 None.
-    mid: 본 줄 가운데 높이 (없으면 본 글자 가운데의 가운데값). gap: 이 비율(글자 크기)보다 벌어지면 한 칸 띄운다."""
-    big = max(c.size for c in chars)
+    아래를 만나면 묶지 않도록 None 을 돌려준다. (틀리게 묶으면 학생에게 틀린 식이 들린다)
+      - 본 글자(가장 큰 글자의 85% 이상)가 한 줄에 있지 않다 (두 줄 이상)
+      - 작은 글자가 본 줄 높이에 있어 위첨자인지 아래첨자인지 가를 수 없다
+      - 본 글자 없이 첨자 덩이가 셋 이상 이어지거나, 같은 종류가 다시 나온다 ('E_t^2_{,i}': 위아래로 겹쳐 쓴 E_{t,i}^2.
+        그대로 이으면 겹아래첨자가 되어 t 가 빠진 채 읽혔다. 수치해석 15쪽)
+    mid: 본 줄 가운데 높이 (없으면 본 글자 가운데의 가운데값). gap: 이 비율(글자 크기)보다 벌어지면 한 칸 띄운다.
+    big: 본 글자 크기 (없으면 이 글자들 중 가장 큰 것). 분수 바로 뒤의 위첨자처럼 작은 글자만 있는 덩이를 잴 때 준다."""
+    big = big or max(c.size for c in chars)
     base = [c for c in chars if c.size >= 0.85 * big]
-    if max(c.cy for c in base) - min(c.cy for c in base) > 0.3 * big:
+    if base and max(c.cy for c in base) - min(c.cy for c in base) > 0.3 * big:
         return None
     if mid is None:
+        if not base:
+            return None
         mid = sorted(c.cy for c in base)[len(base) // 2]
-    out, mode, prev = "", "base", None
+    out, mode, prev, scripts = "", "base", None, []   # scripts: 본 글자 뒤로 이어진 첨자 덩이의 종류들
     for c in sorted(chars, key=lambda c: c.rect.x0):
         kind = "base"
         if c.size < 0.85 * big:
@@ -810,6 +826,12 @@ def _script_join(chars: list[_Char], mid: float | None = None, gap: float = 0.25
         if kind != mode:
             out += "}" if mode != "base" else ""
             out += {"sup": "^{", "sub": "_{", "base": ""}[kind]
+            if kind == "base":
+                scripts = []
+            else:
+                if kind in scripts or len(scripts) >= 2:
+                    return None   # 겹쳐 쓴 첨자: 위아래 순서를 알 수 없다
+                scripts.append(kind)
             mode = kind
         elif prev is not None and c.rect.x0 - prev.rect.x1 > gap * c.size and not out.endswith((" ", "{")):
             out += " "
@@ -833,7 +855,7 @@ def _sentence_word_chars(chars: list[_Char]) -> set[int]:
             word.append(c)
             continue
         text = "".join(w.c for w in word)
-        if len(text) >= SENTENCE_WORD_MIN and text.lower() not in _FUNC_NAMES and not text.isupper():
+        if len(text) >= SENTENCE_WORD_MIN and text.lower() not in FUNC_NAMES and not text.isupper():
             out |= {id(w) for w in word}
         word = [c] if c is not None and c.c.isascii() and c.c.isalpha() else []
     return out
@@ -973,7 +995,9 @@ def _editor_fractions(page, drawings, parens=(), raw=None) -> tuple[list[tuple[s
         if any(fracs[i][4] for i in run_fracs):
             miss()
             continue   # 분자·분모에 첨자가 섞이거나 두 줄 이상 (한 줄로 이으면 x₁−x₀ 가 x1−x0 이 된다)
-        if run_chars and _script_join(run_chars, mid=axis) is None:
+        # 본 글자 크기는 이 식에 묶인 글자로 잰다 (같은 높이의 다른 큰 글자로 재면 식의 보통 글자까지 '작은 글자'가 된다. 수치해석 21쪽)
+        run_big = max((c.size for c in run_chars), default=0) or None
+        if run_chars and _script_join(run_chars, mid=axis, big=run_big) is None:
             miss()
             continue   # 본 줄의 작은 글자가 첨자인지 가를 수 없음
         bar_rects = [fracs[i][0] for i in run_fracs]
@@ -986,22 +1010,30 @@ def _editor_fractions(page, drawings, parens=(), raw=None) -> tuple[list[tuple[s
             continue   # 묶지 못한 글자가 근처에 남음 (첨자, 겹친 분수 등. 식을 둘러싼 한글 문장은 괜찮다)
         latex, prev, group = "", None, []
 
-        def flush():   # 이어진 본 줄 글자 덩이: 첨자는 ^{ } _{ } 로 (위에서 가를 수 있는지 이미 봤다)
-            nonlocal latex
+        pieces = []   # ("space"|"frac"|"chars", 값): 분수와, 그 사이 본 줄 글자 덩이
+        def close():
             if group:
-                latex += _script_join(group, mid=axis, gap=0.15)
+                pieces.append(("chars", list(group)))
                 group.clear()
         for x0, x1, (kind, v) in run:   # 사이가 글자 크기의 0.15배보다 벌어진 곳만 띄운다
             if prev is not None and x0 - prev > 0.15 * size and (kind == "frac" or not group):
-                flush()
-                latex += " "
+                close()
+                pieces.append(("space", None))
             if kind == "frac":
-                flush()
-                latex += "\\frac{" + _script_join(fracs[v][1]) + "}{" + _script_join(fracs[v][2]) + "}"
+                close()
+                pieces.append(("frac", v))
             else:
                 group.append(v)
             prev = x1
-        flush()
+        close()
+        # 본 줄 덩이의 첨자는 식 전체의 본 글자 크기로 잰다 (분수 바로 뒤의 위첨자 하나만 있는 덩이도 본 글자로 보지 않게)
+        texts = [" " if kind == "space" else
+                 "\\frac{" + _script_join(fracs[v][1]) + "}{" + _script_join(fracs[v][2]) + "}" if kind == "frac" else
+                 _script_join(v, mid=axis, gap=0.15, big=run_big) for kind, v in pieces]
+        if None in texts:
+            miss()
+            continue   # 덩이 하나의 첨자를 가를 수 없음 (겹쳐 쓴 첨자 등)
+        latex = "".join(texts)
         # 문장에서 끊고 남은 앞뒤 문장 부호와 약어 조각(', i.e., 𝔼[X] = …', ': P(…) ≤ 2/3', '… = n/(n−k+1) ,')은 뗀다
         latex = _SENTENCE_EDGE.sub("", latex).rstrip(" ,;:")
         out.append((latex, area))
@@ -1163,7 +1195,7 @@ def _line_formulas(line: Line, context: list[Line]) -> tuple[str | None, str, li
     return kind, body, latexes
 
 
-def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], list[str]]:
+def _formulas(page, skip_rects, drawings=(), raw=None) -> tuple[list[Formula], list[str], list[str]]:
     """표·그림 영역 밖의 줄에서 수식을 찾는다. 수식처럼 보이지만 잘린 조각과,
     줄 앞 '-'·'√'를 기호로 읽었지만 글머리표일 수도 있는 줄은 따로 모은다.
     수식편집기 분수를 다시 묶은 식은 그 식을 이루던 줄들 대신 넣는다.
@@ -1173,7 +1205,7 @@ def _formulas(page, skip_rects, drawings=()) -> tuple[list[Formula], list[str], 
     found, seen, fragments, unsure = [], set(), [], []
     parens = _drawn_parens(drawings)
     # 쪽의 글자 정보는 한 번만 읽어 나눠 쓴다 (읽기가 수식 찾기 시간의 대부분이다. 줄 읽기가 조각에 덧붙이는 "text" 말고는 고치지 않는다)
-    raw = page.get_text("rawdict")
+    raw = page.get_text("rawdict") if raw is None else raw
     lines = _lines_with_scripts(page, parens, raw)
     rebuilt, continued = [], []
     fraction_shapes, missed = _editor_fractions(page, drawings, parens, raw)
@@ -1812,34 +1844,42 @@ def _iou(a, b) -> float:
 BROKEN_GLYPH_MIN = 2   # 같은 글자가 서로 다른 모양으로 이만큼 이상 이어지면 글자표가 잘못된 것으로 본다
 
 
-def _broken_glyphs(page) -> list[str]:
+def _broken_glyphs(page, raw=None) -> list[str]:
     """PDF 글꼴의 글자표(ToUnicode)가 잘못되어, 서로 다른 모양(글리프)이 같은 글자로 뽑힌 덩이를 찾는다. → ['𝑉𝑉𝑉', …]
 
     PowerPoint 수식(Cambria Math)에서 'Var'가 '𝑉𝑉𝑉', 'Cov'가 '𝐶𝐶𝐶', 'Bin'이 '𝐵𝐵𝐵'로 뽑혔다.
     글자 모양 번호는 셋 다 다른데 글자표가 모두 첫 글자로 적혀 있어서, 원래 글자가 무엇인지는 알 수 없다.
     그래서 고치지 않고(지어내지 않고) 찾아서 알리기만 한다. 같은 글자가 같은 모양으로 이어진 것('𝑥𝑥', 'll')은 정상이다.
-    영어·수학용 글자만 본다. (아랍 문자처럼 자리에 따라 모양이 바뀌는 글자는 정상적으로도 이렇게 보인다)"""
-    # 글자 모양 번호는 get_texttrace 에만 있다. 그런데 거기서는 글자 조각이 다르게 나뉘고 글자도 다르게 뽑힐 수 있어서,
-    # 우리가 실제로 뽑는 글(rawdict)을 기준으로 보고 모양 번호만 글자 자리(origin)로 맞춰 가져온다
+    영어·수학용 글자만, 한 글꼴 조각(span) 안에서만 본다. (굵은 l 옆의 보통 l 처럼 글꼴이 다르면 모양 번호도 다르다.
+    아랍 문자처럼 자리에 따라 모양이 바뀌는 글자는 정상적으로도 이렇게 보인다)
+    raw: 이미 읽은 page.get_text("rawdict") (쪽 글자 읽기를 두 번 하지 않게)"""
+    # 1) 같은 글자가 이어진 덩이 후보 (rawdict 만으로). 없으면 글자 모양 번호를 읽지 않는다 (대부분의 쪽)
+    runs = []
+    for block in (page.get_text("rawdict") if raw is None else raw)["blocks"]:
+        for line in block.get("lines", []):
+            for sp in line["spans"]:
+                run = []
+                for ch in list(sp["chars"]) + [None]:
+                    if ch is not None and run and ch["c"] == run[-1]["c"]:
+                        run.append(ch)
+                        continue
+                    if len(run) >= BROKEN_GLYPH_MIN and _latin_or_math(run[0]["c"]):
+                        runs.append(run)
+                    run = [ch] if ch is not None else []
+    if not runs:
+        return []
+    # 2) 글자 모양 번호는 get_texttrace 에만 있다. 거기서는 글자 조각이 다르게 나뉘고 글자도 다르게 뽑힐 수 있어서,
+    #    우리가 실제로 뽑는 글(rawdict)을 기준으로 보고 모양 번호만 글자 자리(origin)로 맞춰 가져온다
     gid = {}
     for span in page.get_texttrace():
         for c in span.get("chars", ()):
             gid[(round(c[2][0], 1), round(c[2][1], 1))] = c[1]
     out = []
-    for block in page.get_text("rawdict")["blocks"]:
-        for line in block.get("lines", []):
-            chars = [(ch["c"], gid.get((round(ch["origin"][0], 1), round(ch["origin"][1], 1))))
-                     for sp in line["spans"] for ch in sp["chars"]]
-            run = []
-            for c in chars + [None]:
-                if c is not None and run and c[0] == run[-1][0]:
-                    run.append(c)
-                    continue
-                glyphs = [g for _, g in run]
-                if (len(run) >= BROKEN_GLYPH_MIN and None not in glyphs and len(set(glyphs)) == len(glyphs)
-                        and _latin_or_math(run[0][0]) and run[0][0] * len(run) not in out):
-                    out.append(run[0][0] * len(run))
-                run = [c] if c is not None else []
+    for run in runs:
+        glyphs = [gid.get((round(ch["origin"][0], 1), round(ch["origin"][1], 1))) for ch in run]
+        text = run[0]["c"] * len(run)
+        if None not in glyphs and len(set(glyphs)) == len(glyphs) and text not in out:
+            out.append(text)
     return out
 
 
@@ -2008,14 +2048,16 @@ def _extract_doc(doc) -> list[Page]:
             p.errors.append(f"그림 {render_failed}개를 이미지로 잘라 내지 못해 설명하지 못했습니다. " + CHECK_ORIGINAL)
 
         # ---- 수식 (표·그림 안의 글자는 제외) ----
+        raw = None
         try:
-            p.formulas, p.fragments, p.unsure_bullet = _formulas(page, table_rects + [k[0] for k in kept], drawings)
+            raw = page.get_text("rawdict")   # 쪽 글자는 한 번만 읽어 수식 찾기와 깨진 글자 찾기가 나눠 쓴다
+            p.formulas, p.fragments, p.unsure_bullet = _formulas(page, table_rects + [k[0] for k in kept], drawings, raw)
         except Exception:
             p.errors.append("수식을 찾는 중에 오류가 나서 이 쪽의 수식을 찾지 못했습니다. " + CHECK_ORIGINAL)
         try:
-            p.broken_glyphs = _broken_glyphs(page)
-        except Exception:   # 못 찾아도 나머지 결과는 그대로 둔다 (알림만 빠진다)
-            pass
+            p.broken_glyphs = _broken_glyphs(page, raw)
+        except Exception:   # 못 찾아도 나머지 결과는 그대로 둔다. 알림이 빠졌을 수 있다는 것은 알린다
+            p.errors.append("글꼴 문제로 깨진 글자를 찾는 중에 오류가 나서, 깨진 글자 알림이 빠졌을 수 있습니다. " + CHECK_ORIGINAL)
         p.filtered = dict(filtered)
         pages.append(p)
     return pages

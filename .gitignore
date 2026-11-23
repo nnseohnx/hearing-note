@@ -42,6 +42,8 @@ data/raw/*
 data/testset/pdfs/*
 !data/testset/pdfs/.gitkeep
 data/results/*.json
+# 비교 화면 도구(app/tools/review_run.py) 같은 결과 폴더: 강의자료 내용과 이미지가 들어 있다
+data/results/*/
 
 # Claude Code가 내 컴퓨터에서 서버를 켤 때 쓰는 설정 (컴퓨터마다 경로가 다름)
 .claude/launch.json

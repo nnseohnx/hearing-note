@@ -11,6 +11,12 @@ import pytest
 from app.services.math_describe import describe, find_formulas, formula_fragment, has_math_signs, normalize, to_korean
 
 READING_CASES = [
+    # 글자로 쓴 함수 호출 (괄호 앞 낱말을 이름으로 묶을 때 sin·log 가 '\sin'으로 읽히지 않게, 2026-11-23 리뷰)
+    ("f(x) = sin(x)", "f 괄호 열고 x 괄호 닫고 이퀄 사인 괄호 열고 x 괄호 닫고"),
+    ("T(n) = O(n log(n))", "T 괄호 열고 n 괄호 닫고 이퀄 O 괄호 열고 n 로그 괄호 열고 n 괄호 닫고 괄호 닫고"),
+    ("max(a, b)", "맥스 괄호 열고 a 쉼표 b 괄호 닫고"),
+    ("exp(-x)", "익스포넨셜 괄호 열고 마이너스 x 괄호 닫고"),
+    ("√(exp(x))", "루트 시작, 익스포넨셜 괄호 열고 x 괄호 닫고, 루트 끝"),
     # 분수
     (r"\frac{a}{b}", "b 분의 a"),
     (r"\frac12", "2 분의 1"),
@@ -513,6 +519,11 @@ def test_formula_from_sentence_keeps_meaning_choices():
     (r"f(n) \sim g(n)", "f 괄호 열고 n 괄호 닫고 물결 g 괄호 열고 n 괄호 닫고", 1),   # 점근: 맥락으로 고른다
     (r"x \sim N(0, 1)", "x 물결 N 괄호 열고 0 쉼표 1 괄호 닫고", 1),       # 소문자는 확률변수로 단정하지 않는다
     (r"X \sim Y", "X 물결 Y", 1),                                       # 오른쪽이 분포 이름(…)이 아니다
+    (r"R \sim N(t)", "R 물결 N 괄호 열고 t 괄호 닫고", 1),               # 한 글자 이름에 모수 하나: N(t)는 개체 수일 수 있다
+    (r"F \sim \Gamma(x+1)", "F 물결 대문자 감마 괄호 열고 x 플러스 1 괄호 닫고", 1),   # 감마 함수
+    (r"S \sim N(t+1)/N(t)", "S 물결 N 괄호 열고 t 플러스 1 괄호 닫고 나누기 N 괄호 열고 t 괄호 닫고", 1),   # 뒤에 식이 이어짐
+    (r"N \sim n(\log n)", "N 물결 n 괄호 열고 로그 n 괄호 닫고", 1),      # 소문자 n 은 분포 이름이 아니다
+    (r"X \sim N(0,1), Y \sim U(0,1)", "X 따름 N 괄호 열고 0 쉼표 1 괄호 닫고 쉼표 Y 따름 U 괄호 열고 0 쉼표 1 괄호 닫고", 0),
 ])
 def test_random_variable_follows_distribution_by_rule(src, reading, spots):
     """'확률변수 ∼ 분포 이름(…)'은 규칙으로 '따름'이라 읽고 AI에게 묻지 않는다. 아닌 모양은 지금처럼 맥락으로 고른다."""
@@ -524,3 +535,11 @@ def test_random_variable_follows_distribution_by_rule(src, reading, spots):
 def test_formula_ending_with_relation_is_a_fragment(line):
     """관계 기호로 끝나는 줄은 오른쪽이 잘린 식이라 수식으로 읽지 않고 '확인 필요' 조각으로 알린다."""
     assert find_formulas(line) == [] and formula_fragment(line)
+
+
+@pytest.mark.parametrize("src", [c[0] for c in READING_CASES])
+def test_no_backslash_is_read_aloud(src):
+    r"""읽기 문장과 MathML 설명(alttext)에 LaTeX 명령('\sin')이 그대로 남지 않는다. 학생에게 '역슬래시 사인'으로 들린다."""
+    d = describe(src)
+    alt = d["mathml"].split('alttext="', 1)[-1].split('"', 1)[0]
+    assert "\\" not in d["reading"] and "\\" not in alt, src

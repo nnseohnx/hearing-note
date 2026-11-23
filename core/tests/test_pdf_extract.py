@@ -1922,12 +1922,41 @@ def test_broken_glyphs_are_reported_on_the_page(tmp_path, monkeypatch):
     import app.services.pdf_extract as pe
     from app.services.pipeline import BROKEN_GLYPH_MESSAGE, run
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(pe, "_broken_glyphs", lambda page: ["𝑉𝑉𝑉"])
+    monkeypatch.setattr(pe, "_broken_glyphs", lambda page, raw=None: ["𝑉𝑉𝑉"])
     doc = pymupdf.open()
     doc.new_page(width=960, height=540).insert_text((100, 200), "x = 3", fontsize=20)
     result = run(_save(doc, tmp_path), "강의")
     notices = result["pages"][0]["notices"]
     assert {"level": "check", "message": BROKEN_GLYPH_MESSAGE, "items": ["𝑉𝑉𝑉"]} in notices
+
+
+def test_formula_with_broken_glyphs_is_flagged_next_to_it(tmp_path, monkeypatch):
+    """깨진 글자가 든 수식은 그 수식 옆의 '확인 필요'(unknown)에도 남긴다. (쪽 알림만으로는 어느 읽기가 틀렸는지 모른다)"""
+    import app.services.pdf_extract as pe
+    from app.services.pipeline import run
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(pe, "_broken_glyphs", lambda page, raw=None: ["VVV"])
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((100, 200), "VVV(X) = 3", fontsize=20)
+    page.insert_text((100, 300), "y = 2", fontsize=20)
+    formulas = run(_save(doc, tmp_path), "강의")["pages"][0]["formulas"]
+    flagged = {f["source"]: f["unknown"] for f in formulas}
+    assert flagged["VVV(X) = 3"] == ["VVV(글꼴 문제로 깨진 글자)"] and flagged["y = 2"] == []
+
+
+def test_broken_glyph_check_failure_is_reported(tmp_path, monkeypatch):
+    """깨진 글자 찾기가 오류로 멈추면 조용히 넘기지 않고 쪽 오류 알림으로 남긴다. 나머지 결과는 그대로 만든다."""
+    import app.services.pdf_extract as pe
+
+    def boom(page, raw=None):
+        raise RuntimeError("시험용 오류")
+    monkeypatch.setattr(pe, "_broken_glyphs", boom)
+    doc = pymupdf.open()
+    doc.new_page(width=960, height=540).insert_text((100, 200), "x = 3", fontsize=20)
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["x = 3"]
+    assert any("깨진 글자 알림이 빠졌을 수 있습니다" in e for e in p.errors)
 
 
 # ---------------------------------------------------------------- 계열 색으로 쓴 값 글자 (2026-11-20)
@@ -2135,3 +2164,31 @@ def test_drawn_braces_are_restored(tmp_path):
     assert [f.latex.replace(" ", "") for f in p.formulas] == [r"C=\{a,b\}"]
     from app.services.math_describe import describe
     assert "중괄호 열고" in describe(p.formulas[0].latex)["reading"]
+
+
+def test_similar_series_colors_are_not_merged(tmp_path):
+    """이름이 같은 비슷한 색(남색·파란색)의 두 계열은 섞지 않고 '파란색 1', '파란색 2'로 가른다."""
+    from app.services.pdf_extract import _colored_labels
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    for i, (v, w) in enumerate((("10", "70"), ("20", "80"))):
+        page.insert_text((200 + i * 100, 300), v, fontsize=11, color=(0.1, 0.2, 0.6))
+        page.insert_text((200 + i * 100, 320), w, fontsize=11, color=(0.2, 0.45, 0.95))
+    page = pymupdf.open(_save(doc, tmp_path))[0]
+    groups = {}
+    for _, text, name in _colored_labels(page, page.rect):
+        groups.setdefault(name, []).append(text)
+    assert sorted(groups.values()) == [["10", "20"], ["70", "80"]] and all(n.startswith("파란색 ") for n in groups)
+
+
+def test_stacked_scripts_are_not_joined_wrongly():
+    """위아래로 겹쳐 쓴 첨자(E_{t,i}² 가 'E t 2 ,i' 순서로 뽑힌 것)는 묶지 않는다. 이으면 겹아래첨자가 되어 t 가 빠진 채 읽혔다.
+    (수치해석 15쪽, 2026-11-23 리뷰) 흔한 x_i² (아래 다음 위)와 본 글자를 사이에 둔 첨자는 그대로 묶는다."""
+    from app.services.pdf_extract import _script_join
+    e_t2i = [_ch("E", 100, 300), _ch("t", 112, 306, 14), _ch("2", 118, 294, 14), _ch(",", 124, 306, 14), _ch("i", 128, 306, 14)]
+    assert _script_join(e_t2i) is None
+    assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14), _ch("2", 116, 294, 14)]) == "x_{i}^{2}"
+    assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14), _ch("+", 118, 300), _ch("y", 130, 300),
+                         _ch("j", 140, 306, 14)]) == "x_{i}+y_{j}"
+    # 분수 바로 뒤의 위첨자 하나: 본 줄 글자 크기(big)로 재면 위첨자다 (그 덩이의 가장 큰 글자를 본 글자로 보지 않게)
+    assert _script_join([_ch("2", 100, 294, 14)], mid=300, big=20) == "^{2}"
