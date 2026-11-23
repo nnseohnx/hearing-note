@@ -29,7 +29,10 @@ from .table_describe import summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import check_data_source, checked_evidence, consistency_checks, overused_numbers, unsupported_numbers
+from .verify import NUM, check_data_source, checked_evidence, consistency_checks, overused_numbers, unsupported_numbers
+
+IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설명과 값 표의 글자·숫자를 원본 글자와 대조하지 못했습니다. "
+                   "AI가 이미지를 보고 읽은 것이니 중요한 값은 원본 이미지로 확인해 주세요.")
 
 # AI 호출 하나가 최악으로 걸리는 시간(초): 그림 호출 120초 × (처음 1번 + 다시 시도 1번) + 다시 시도 전 기다림.
 # (수식 뜻 고르기는 60초 × 3번이라 이보다 짧다) 시간 한도 직전에 보낸 호출도 이 안에 끝난다.
@@ -88,16 +91,37 @@ def _ask_figure(f, ctx: dict, previous: dict | None = None, gave_up: list[str] |
 def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     """설명을 원본과 대조한다: 원본에 없는 숫자, 값 표의 출처, 설명과 값 표의 어긋남.
     원본은 그 쪽의 글, 그림 속 글자, 캡션, 그리고 AI에게 준 앞뒤 쪽 글이다. (앞뒤 쪽에서 가져온 맞는 숫자를 잘못 걸지 않게)
-    달라진 점(changes)도 설명으로 보고 숫자를 대조한다."""
-    d = dict(raw)
+    달라진 점(changes)도 설명으로 보고 숫자를 대조한다.
+
+    글자 정보가 없는 이미지(스캔·캡처한 표나 그래프)는 대조할 원본 글자가 없어서, 그대로 두면 맞게 읽은 숫자까지
+    모두 '확인 필요'가 된다. 거짓 경고가 많으면 진짜 경고도 믿지 않게 되므로, 이때는
+      - AI가 먼저 받아 적은 '보이는 글자'(seen)에 있는 숫자는 넘어가고, 받아 적지도 않은 숫자만 '확인 필요'로 알린다.
+        설명 글뿐 아니라 값 표의 칸도 같이 본다. (이미지 표에서는 학생이 값 표를 한 칸씩 탐색한다)
+      - 대신 원본 글자로 확인하지 못했다는 것을 data_source="image"(AI가 어림했으면 "estimate")와 note 로 알린다.
+    한계: seen 은 설명과 같은 답에서 나온다. 그래서 이 대조가 잡는 것은 'AI가 받아 적지도 않은 숫자'(앞뒤가 안 맞는 숫자)뿐이고,
+    잘못 읽은 숫자(152,183 을 152,188 로)는 seen 에도 똑같이 적혀 잡지 못한다. "image"는 '확인함'이 아니다.
+    그림 영역 안에 글자가 하나라도 있으면(쪽 번호 등) 글자 없는 이미지로 보지 않고 예전처럼 원본 글자와만 대조한다."""
+    d = {k: v for k, v in raw.items() if k != "seen"}   # seen 은 대조에만 쓰고 결과에는 넣지 않는다
     said = f"{d.get('summary', '')} {d.get('detail', '')} {d.get('changes', '')}"
     own = (p.text, " ".join(f.inner_text), f.caption)
-    d["warn"] = unsupported_numbers(said, *own, ctx["prev"], ctx["next"])
-    # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
-    d["data_source"] = check_data_source(raw.get("data_source"), d.get("data", []), *own)
-    d["checks"] = consistency_checks(d.get("kind", ""), said, d.get("data", []))
-    # AI가 '그림에 적힌 숫자를 옮겼다'고 한 표만 본다. 어림값 표(눈금으로 어림)는 같은 값이 여럿 나오는 게 자연스럽고 이미 어림값으로 알린다
-    overused = overused_numbers(d.get("data", []), *own) if raw.get("data_source") == "label" else []
+    data = d.get("data", [])
+    image_only = f.kind == "image" and not f.inner_text and "seen" in raw   # AI가 답한 글자 없는 이미지
+    transcript = " ".join(raw.get("seen") or []) if image_only else ""
+    d["warn"] = unsupported_numbers(said, *own, ctx["prev"], ctx["next"], transcript)
+    if image_only:
+        cells = " ".join(str(c) for row in data for c in row)
+        d["warn"] += [n for n in unsupported_numbers(cells, *own, transcript) if n not in d["warn"]]
+    if image_only and len(data) > 1:
+        d["data_source"] = "estimate" if raw.get("data_source") == "estimate" else "image"
+    else:
+        # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
+        d["data_source"] = check_data_source(raw.get("data_source"), data, *own)
+    if image_only and (len(data) > 1 or NUM.search(said)):
+        d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
+    d["checks"] = consistency_checks(d.get("kind", ""), said, data)
+    # AI가 '그림에 적힌 숫자를 옮겼다'고 한 표만 본다. 어림값 표(눈금으로 어림)는 같은 값이 여럿 나오는 게 자연스럽고 이미 어림값으로 알린다.
+    # 글자 없는 이미지는 대조할 원본 글자가 없어서 보지 않는다 (위에서 따로 알린다)
+    overused = overused_numbers(data, *own) if raw.get("data_source") == "label" and not image_only else []
     if overused:   # 다른 칸(다른 선·축)의 숫자를 옮겼을 수 있다. 숫자마다 원본에는 있어서 '원본에 없는 숫자' 검사로는 안 잡힌다
         d["checks"].append(f"값 표에 숫자 {', '.join(overused)}이(가) 원본 글자보다 많이 들어 있습니다. "
                            "다른 선이나 축의 숫자를 옮겼을 수 있으니 원본 그림과 대조해 주세요.")
@@ -114,7 +138,7 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
     filtered_pages = defaultdict(set)    # 이유 → 쪽 번호
     # 그림 지문 → {"raw": AI 설명(대조 전), "fig": 그림으로 처음 나온 곳, "deco": 장식으로 처음 나온 곳}
     # AI 설명이 실패한 결과는 넣지 않는다 (같은 그림이 다시 나오면 다시 시도)
-    seen: dict[str, dict] = {}
+    cache: dict[str, dict] = {}
     # 원본 이미지 지문 → 그 원본으로 처음 설명한 (장식이 아닌) 그림 {"key": 잘라 낸 그림 지문, "page", "no", "summary", "detail"}
     # AI 설명이 실패한 그림은 넣지 않는다 (실패한 설명을 앞 설명으로 주지 않게)
     origins: dict[str, dict] = {}
@@ -143,7 +167,7 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
         figures, decorations, ai_failed = [], [], []
         for f in p.figures:
             key = hashlib.sha256(f.png).hexdigest()
-            entry = seen.get(key)
+            entry = cache.get(key)
             origin = origins.get(f.source_digest) if f.source_digest else None
             if origin is not None and origin["key"] == key:
                 origin = None   # 처음 그림과 똑같은 그림: same_as 로 알린다
@@ -154,7 +178,7 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
             failed = raw.get("failed_reason")
             d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p, ctx)
             if entry is None and not failed:
-                entry = seen[key] = {"raw": raw, "fig": None, "deco": None}
+                entry = cache[key] = {"raw": raw, "fig": None, "deco": None}
             if d.get("decorative"):
                 n_deco += 1
                 first = entry["deco"] if entry else None

@@ -83,6 +83,14 @@ py -3.11 -m poetry run python -m app.tools.eval_aihub 10
 ```
 
 ```bash
+py -3.11 -m poetry run python -m app.tools.eval_tables
+```
+
+AI Hub 표 표본(`data/tables/`)으로 표 인식을 채점해 `data/results/표인식_평가.csv`를 만듭니다(키 필요 없음). 정답 데이터 자체의 실수도 찾아 표시합니다.
+`--image 5`를 붙이면 표 이미지 5개를 Claude로 설명하게 해서 `data/results/표이미지_평가.csv`를 만듭니다(키 필요, 요금 발생).
+채점 기준과 한계는 `data/README.md`의 "표 표본 채점"에 있습니다.
+
+```bash
 py -3.11 -m poetry run python -m app.tools.make_samples
 ```
 
