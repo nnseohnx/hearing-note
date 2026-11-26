@@ -2357,3 +2357,29 @@ def test_drawn_bars_in_table_header_become_absolute_value(tmp_path):
     rows = extract(_save(doc, tmp_path))[0].tables[0].rows
     assert rows[0] == ["i", "|εt| (%)", "x"]
     assert rows[1] == ["0", "100.000", "0.5"]
+
+
+
+def _spaceless_line(page, words, y, size=24, gap=0.37):
+    """빈칸 글자 없이 낱말을 자리로만 띄워 쓴 줄 (iPhone으로 저장한 PDF 모양: 낱말 사이 틈이 글자 크기의 35~39%)"""
+    font, x = pymupdf.Font(KOREAN), 60
+    tw = pymupdf.TextWriter(page.rect)
+    for w in words:
+        tw.append((x, y), w, font=font, fontsize=size)
+        x += font.text_length(w, fontsize=size) + gap * size
+    tw.write_text(page)
+
+
+def test_spaces_are_restored_where_words_are_only_set_apart(tmp_path):
+    """빈칸 글자 없이 낱말을 자리로만 띄운 한글 줄은 띄어쓰기를 되살린다. 쪽 제목·쪽 글 모두.
+    (DX 3 자료의 '운동부터운동화까지데이터로고객경험을통합하다'). 원래 빈칸이 있는 쪽은 그대로 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _spaceless_line(page, ["운동부터", "운동화까지", "데이터로", "통합하다"], 60, size=28)
+    _spaceless_line(page, ["스포츠", "신발,", "의류를", "판매함"], 140)
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((60, 60), "보통 쪽의 제목", fontsize=28, fontname=KOREAN)
+    pages = extract(_save(doc, tmp_path))
+    assert pages[0].title == "운동부터 운동화까지 데이터로 통합하다"
+    assert "스포츠 신발, 의류를 판매함" in pages[0].text
+    assert pages[1].title == "보통 쪽의 제목"
