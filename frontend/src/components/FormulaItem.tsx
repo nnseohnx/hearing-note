@@ -40,8 +40,8 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
       {long && <p className="say">{formula.reading}</p>}
       {formula.unknown.length > 0 && (
         <p className="warn">
-          <strong>확인 필요:</strong> 읽기 규칙에 없는 기호 {formula.unknown.join(", ")}이(가) 있어
-          읽기가 정확하지 않을 수 있습니다.
+          <strong>확인 필요:</strong> 읽기 규칙에 없는 기호가 있어 읽기가 정확하지 않을 수 있습니다:{" "}
+          {formula.unknown.join(", ")}.
         </p>
       )}
       {!formula.ok && (
@@ -53,23 +53,23 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
       {picked.map((c, i) => (
         <p className="picked" key={i}>
           {/* 기호(≡ ∘ 등)는 스크린리더가 소리 내지 않을 수 있어서 기본 읽기를 말로 같이 적는다 */}
-          <strong>맥락으로 고름:</strong> 기호 <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”)은(는)
-          뜻이 여러 가지라서, 이 쪽의 글을 보고 AI가 “{c.candidates[c.chosen ?? 0]?.meaning}” 뜻으로
+          <strong>맥락으로 고름:</strong> 뜻이 여러 가지인 기호{" "}
+          <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”). 이 쪽의 글을 보고 AI가 “{c.candidates[c.chosen ?? 0]?.meaning}” 뜻으로
           골랐습니다. 근거로 삼은 구절: “{c.evidence}”. AI의 판단은 틀릴 수 있습니다.
         </p>
       ))}
       {unsure.length > 0 && (
         <div className="warn">
           <p>
-            <strong>확인 필요:</strong> 뜻이 여러 가지인 기호{" "}
+            <strong>확인 필요:</strong> 뜻이 여러 가지인 기호의 뜻을 고르지 못해 기본 읽기로
+            읽었습니다:{" "}
             {unsure.map((c, i) => (
               <span key={i}>
                 {i > 0 && ", "}
                 <code>{c.symbol}</code>(기본 읽기 “{c.neutral}”)
               </span>
             ))}
-            이(가) 있는데, 뜻을 고르지 못해 기본 읽기로 읽었습니다. 다른 뜻으로 읽은 문장은 아래
-            “다른 읽기 후보”에 있습니다.
+            . 다른 뜻으로 읽은 문장은 아래 “다른 읽기 후보”에 있습니다.
           </p>
           {reasons.length > 0 && (
             <ul>
@@ -123,7 +123,7 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
         </p>
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject, reportTo)}>수식 {formula.no} 읽기 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo, formula.reading)}>수식 {formula.no} 읽기 오류 신고</a>
       </p>
     </article>
   );

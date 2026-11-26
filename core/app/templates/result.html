@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ r.lecture }} - 표·그래프 설명{% endblock %}
 {% block main %}
+{# 오류 신고 메일 본문: '틀린 곳:' 칸 + 화면에 나온 내용(300자까지). 빈 메일이 열리면 무엇을 적을지, 받는 쪽은 무엇이 틀렸는지 모른다
+   (화면의 reportMailto 와 같은 모양) #}
+{% macro report_body(shown) %}{{ ('틀린 곳: \n\n화면에 나온 내용: ' ~ shown|truncate(300))|urlencode }}{% endmacro %}
 {# 숫자 뒤 조사: 끝자리가 2·4·5·9(이·사·오·구)면 '와', 아니면 '과' #}
 {% macro gwa(n) %}{{ '와' if n % 10 in [2, 4, 5, 9] else '과' }}{% endmacro %}
 <h1>{{ r.lecture }}: 표·그래프 설명</h1>
@@ -44,6 +47,9 @@
   </ol>
   {% if n_toc > 12 %}</details>{% endif %}
 </nav>
+{% if not r.report_to %}
+<p class="help">표·그림·수식마다 있는 "오류 신고" 링크를 누르면 받는 사람 칸이 빈 메일이 열립니다. 강의 담당자나 장애학생지원센터의 주소를 적어 보내 주세요. 메일에는 화면에 나온 내용이 미리 적혀 있습니다.</p>
+{% endif %}
 {% else %}
 <p class="error">이 PDF에서는 표, 그래프, 수식을 찾지 못했습니다. 스캔한 PDF이거나 그림이 아주 작을 수 있습니다.</p>
 {% endif %}
@@ -90,7 +96,7 @@
       <summary>표 {{ t.no }} 내용을 한 줄씩 문장으로 듣기</summary>
       <ul>{% for s in t.sentences %}<li>{{ s }}</li>{% endfor %}</ul>
     </details>
-    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 표 ' ~ t.no)|urlencode }}">표 {{ t.no }} 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 표 ' ~ t.no)|urlencode }}&amp;body={{ report_body(t.summary) }}">표 {{ t.no }} 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -107,9 +113,9 @@
     {% if f.changes %}<p class="say"><strong>달라진 점:</strong> {{ f.changes }}</p>{% endif %}
     {% endif %}
     {% if f.warn and f.data_source == "image" %}
-    <p class="warn"><strong>확인 필요:</strong> 설명이나 값 표에 나온 숫자 {{ f.warn|join(", ") }}은(는) AI가 이미지에서 받아 적은 글자에도 없습니다. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.</p>
+    <p class="warn"><strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에 있습니다: {{ f.warn|join(", ") }}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.</p>
     {% elif f.warn %}
-    <p class="warn"><strong>확인 필요:</strong> 설명에 나온 숫자 {{ f.warn|join(", ") }}은(는) 원본 글에서 찾지 못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.</p>
+    <p class="warn"><strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다: {{ f.warn|join(", ") }}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.</p>
     {% endif %}
     {% if f.checks %}
     <div class="warn">
@@ -156,7 +162,7 @@
       <summary>그림 {{ f.no }} 원본 이미지 보기 (저시력 사용자용)</summary>
       <img src="{{ f.img }}" alt="그림 {{ f.no }} 원본. 내용은 위 설명과 같습니다.">
     </details>
-    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 그림 ' ~ f.no)|urlencode }}">그림 {{ f.no }} 설명 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 그림 ' ~ f.no)|urlencode }}&amp;body={{ report_body(f.summary) }}">그림 {{ f.no }} 설명 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -174,18 +180,18 @@
     <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.reading }}</h3>
     {% endif %}
     {% if m.unknown %}
-    <p class="warn"><strong>확인 필요:</strong> 읽기 규칙에 없는 기호 {{ m.unknown|join(", ") }}이(가) 있어 읽기가 정확하지 않을 수 있습니다.</p>
+    <p class="warn"><strong>확인 필요:</strong> 읽기 규칙에 없는 기호가 있어 읽기가 정확하지 않을 수 있습니다: {{ m.unknown|join(", ") }}.</p>
     {% endif %}
     {% if not m.ok %}
     <p class="warn"><strong>자동 변환 실패:</strong> 이 수식은 규칙으로 읽지 못했습니다. 아래 원문을 확인해 주세요.</p>
     {% endif %}
     {% for c in picked %}
     {# 기호(≡ ∘ 등)는 스크린리더가 소리 내지 않을 수 있어서 기본 읽기를 말로 같이 적는다 #}
-    <p class="picked"><strong>맥락으로 고름:</strong> 기호 <code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”)은(는) 뜻이 여러 가지라서, 이 쪽의 글을 보고 AI가 “{{ c.candidates[c.chosen].meaning }}” 뜻으로 골랐습니다. 근거로 삼은 구절: “{{ c.evidence }}”. AI의 판단은 틀릴 수 있습니다.</p>
+    <p class="picked"><strong>맥락으로 고름:</strong> 뜻이 여러 가지인 기호 <code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”). 이 쪽의 글을 보고 AI가 “{{ c.candidates[c.chosen].meaning }}” 뜻으로 골랐습니다. 근거로 삼은 구절: “{{ c.evidence }}”. AI의 판단은 틀릴 수 있습니다.</p>
     {% endfor %}
     {% if unsure %}
     <div class="warn">
-      <p><strong>확인 필요:</strong> 뜻이 여러 가지인 기호 {% for c in unsure %}<code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”){% if not loop.last %}, {% endif %}{% endfor %}이(가) 있는데, 뜻을 고르지 못해 기본 읽기로 읽었습니다. 다른 뜻으로 읽은 문장은 아래 “다른 읽기 후보”에 있습니다.</p>
+      <p><strong>확인 필요:</strong> 뜻이 여러 가지인 기호의 뜻을 고르지 못해 기본 읽기로 읽었습니다: {% for c in unsure %}<code>{{ c.symbol }}</code>(기본 읽기 “{{ c.neutral }}”){% if not loop.last %}, {% endif %}{% endfor %}. 다른 뜻으로 읽은 문장은 아래 “다른 읽기 후보”에 있습니다.</p>
       <ul>{% for why in unsure|map(attribute="reason")|select|unique %}<li>{{ why }}</li>{% endfor %}</ul>
     </div>
     {% endif %}
@@ -216,7 +222,7 @@
       <summary>수식 {{ m.no }} 원문</summary>
       <p><code>{{ m.source }}</code></p>
     </details>
-    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 수식 ' ~ m.no)|urlencode }}">수식 {{ m.no }} 읽기 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 수식 ' ~ m.no)|urlencode }}&amp;body={{ report_body(m.reading) }}">수식 {{ m.no }} 읽기 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -228,7 +234,7 @@
     {% for d in p.decorations %}
       <li>장식 그림 {{ d.no }} ({{ d.kind }}): {{ d.summary }}
         {% if d.same_as %}({{ d.same_as.page }}쪽 장식 그림 {{ d.same_as.no }}{{ gwa(d.same_as.no) }} 같은 그림){% endif %}
-        {% if d.warn %}<p class="warn"><strong>확인 필요:</strong> 설명에 나온 숫자 {{ d.warn|join(", ") }}은(는) 원본 글에서 찾지 못했습니다.</p>{% endif %}
+        {% if d.warn %}<p class="warn"><strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다: {{ d.warn|join(", ") }}.</p>{% endif %}
         {% if d.detail %}
         <details>
           <summary>장식 그림 {{ d.no }} 자세한 설명 (장식 판단이 틀렸을 수 있어 남겨 둠)</summary>

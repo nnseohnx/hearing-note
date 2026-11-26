@@ -383,5 +383,5 @@ def test_overused_warning_only_for_transcribed_tables():
     said = {"summary": "", "detail": "", "data": rows}
     estimated = _check_figure({**said, "data_source": "estimate"}, f, p, ctx)
     labeled = _check_figure({**said, "data_source": "label"}, f, p, ctx)
-    assert not any("많이 들어 있습니다" in c for c in estimated["checks"])
-    assert any("많이 들어 있습니다" in c for c in labeled["checks"]) and labeled["data_source"] == "estimate"
+    assert not any("많이 들어 있는 숫자" in c for c in estimated["checks"])
+    assert any("많이 들어 있는 숫자" in c for c in labeled["checks"]) and labeled["data_source"] == "estimate"

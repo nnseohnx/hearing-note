@@ -167,7 +167,7 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     # 글자 없는 이미지는 대조할 원본 글자가 없어서 보지 않는다 (위에서 따로 알린다)
     overused = overused_numbers(data, *own) if raw.get("data_source") == "label" and not image_only else []
     if overused:   # 다른 칸(다른 선·축)의 숫자를 옮겼을 수 있다. 숫자마다 원본에는 있어서 '원본에 없는 숫자' 검사로는 안 잡힌다
-        d["checks"].append(f"값 표에 숫자 {', '.join(overused)}이(가) 원본 글자보다 많이 들어 있습니다. "
+        d["checks"].append(f"값 표에 원본 글자보다 많이 들어 있는 숫자가 있습니다: {', '.join(overused)}. "
                            "다른 선이나 축의 숫자를 옮겼을 수 있으니 원본 그림과 대조해 주세요.")
     return d
 

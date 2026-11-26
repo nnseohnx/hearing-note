@@ -32,11 +32,21 @@ export function pageRanges(pages: number[]): string {
   return parts.join(", ");
 }
 
+/** 오류 신고 메일 본문에 옮겨 둘 화면 글의 최대 길이 (메일 링크가 너무 길면 열리지 않는 메일 앱이 있다) */
+const REPORT_SHOWN_MAX = 300;
+
 /**
  * 오류 신고 메일 링크를 만든다. 받는 사람(to)은 서버 설정(HEARING_NOTE_REPORT_EMAIL)에서 온 주소이고,
  * 비어 있으면 받는 사람 없이 열려 사용자가 정한다. '@'는 메일 앱이 알아보도록 그대로 둔다.
+ * shown: 화면에 나온 설명·읽기. 본문에 "틀린 곳:" 칸과 함께 옮겨 둔다. (빈 메일이 열리면 무엇을 적을지,
+ * 받는 쪽은 무엇이 틀렸는지 알 수 없다. 내려받기 HTML의 report_body 와 같은 모양)
  */
-export function reportMailto(subject: string, to = ""): string {
+export function reportMailto(subject: string, to = "", shown = ""): string {
   const recipient = encodeURIComponent(to).replace(/%40/g, "@");
-  return `mailto:${recipient}?subject=` + encodeURIComponent(subject);
+  const body = shown ? `틀린 곳: \n\n화면에 나온 내용: ${shorten(shown, REPORT_SHOWN_MAX)}` : "";
+  return (
+    `mailto:${recipient}?subject=` +
+    encodeURIComponent(subject) +
+    (body ? "&body=" + encodeURIComponent(body) : "")
+  );
 }

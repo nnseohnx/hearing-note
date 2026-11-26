@@ -189,7 +189,7 @@ def _extreme_mismatch(text: str, values: dict[str, float], words: tuple, biggest
             continue
         named = [k for k in values if k in sentence]
         if named and winners[0] not in named:
-            out.append(f"설명에서 '{named[0]}'을(를) 가장 {word} 값처럼 말했지만, "
+            out.append(f"설명에서 '{named[0]}' 항목을 가장 {word} 값처럼 말했지만, "
                        f"값 표에서 가장 {word} 항목은 '{winners[0]}'입니다.")
     return out
 

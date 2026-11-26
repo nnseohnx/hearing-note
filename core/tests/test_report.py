@@ -214,6 +214,23 @@ def test_download_html_shows_time_limit_once():
     assert "처리하지 못한 곳이 있습니다" not in html and "처리하지 못함" not in html
 
 
+def test_download_html_report_mail_and_particles():
+    """오류 신고 메일에는 '틀린 곳:' 칸과 화면에 나온 내용을 미리 적는다. 받는 주소가 없으면 맨 위에 한 번 알린다.
+    숫자 목록 뒤에 '은(는)'처럼 조사 두 가지를 다 붙이지 않는다 (듣기 어렵다)."""
+    from urllib.parse import quote
+    r = {"lecture": "강의", "n_pages": 1, "n_tables": 0, "n_figures": 1, "n_formulas": 0,
+         "pages": [{"number": 1, "title": "가", "figures": [
+             {"no": 1, "summary": "히드라 개체 수 그래프", "img": "data:,", "warn": ["20", "17"], "data_source": "estimate"}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "Claude")
+    assert "&amp;body=" + quote("틀린 곳: \n\n화면에 나온 내용: 히드라 개체 수 그래프") in html
+    assert "받는 사람 칸이 빈 메일이 열립니다" in html
+    assert "찾지 못한 숫자가 설명에 있습니다: 20, 17." in html
+    for double in ("은(는)", "이(가)", "을(를)"):
+        assert double not in html
+    html2 = export_html.render(ConvertResult.model_validate({**r, "report_to": "help@example.ac.kr"}).model_dump(), "C")
+    assert "받는 사람 칸이 빈 메일이 열립니다" not in html2
+
+
 # ---------------------------------------------------------------- 코드 리뷰에서 나온 경우
 
 def _fake_claude_with(monkeypatch, make):

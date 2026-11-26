@@ -109,6 +109,13 @@ export function ResultPage() {
       )}
 
       <ResultActions job={job} lecture={result.lecture} />
+      {!result.report_to && hasItems && (
+        // 받는 주소를 정하지 않은 서버에서는 오류 신고 메일이 받는 사람 없이 열린다. 그림마다 적지 않고 여기서 한 번만 알린다
+        <p className="help">
+          표·그림·수식마다 있는 "오류 신고" 링크를 누르면 받는 사람 칸이 빈 메일이 열립니다. 강의 담당자나
+          장애학생지원센터의 주소를 적어 보내 주세요. 메일에는 화면에 나온 내용이 미리 적혀 있습니다.
+        </p>
+      )}
 
       {hasItems ? (
         <ResultToc pages={result.pages} />

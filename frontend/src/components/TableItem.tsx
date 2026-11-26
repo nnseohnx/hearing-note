@@ -41,7 +41,7 @@ export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableIt
         </ul>
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject, reportTo)}>표 {table.no} 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo, table.summary)}>표 {table.no} 오류 신고</a>
       </p>
     </article>
   );

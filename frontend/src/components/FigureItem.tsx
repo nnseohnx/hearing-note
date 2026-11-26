@@ -68,14 +68,15 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
       {figure.warn.length > 0 &&
         (figure.data_source === "image" ? (
           // 글자 없는 이미지: 원본 글자가 없어 AI가 이미지에서 받아 적은 글자와 대조했다 (내려받기 result.html 과 같은 문장)
+          // 숫자 목록 뒤에 조사를 붙이지 않는다. '17은(는)'처럼 두 가지를 다 읽으면 듣기 어렵다
           <p className="warn">
-            <strong>확인 필요:</strong> 설명이나 값 표에 나온 숫자 {figure.warn.join(", ")}은(는) AI가
-            이미지에서 받아 적은 글자에도 없습니다. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.
+            <strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에
+            있습니다: {figure.warn.join(", ")}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.
           </p>
         ) : (
           <p className="warn">
-            <strong>확인 필요:</strong> 설명에 나온 숫자 {figure.warn.join(", ")}은(는) 원본 글에서 찾지
-            못했습니다. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
+            <strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다:{" "}
+            {figure.warn.join(", ")}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
           </p>
         ))}
       {figure.checks.length > 0 && (
@@ -148,7 +149,7 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
         <img src={figure.img} alt={`그림 ${figure.no} 원본. 내용은 위 설명과 같습니다.`} />
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject, reportTo)}>그림 {figure.no} 설명 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo, figure.summary)}>그림 {figure.no} 설명 오류 신고</a>
       </p>
     </article>
   );

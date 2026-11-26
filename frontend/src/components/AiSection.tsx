@@ -38,12 +38,16 @@ export function AiSection({ id, provider }: AiSectionProps) {
     announce(BUSY_MESSAGE);
     try {
       const response = await describeDataset(id);
+      // 끝나면 알림 영역의 "처리 중입니다"를 지운다. 성공하면 AI 설명 제목으로 초점이 옮겨져 읽히고,
+      // 실패하면 role="alert" 문단이 읽어 준다 (그대로 두면 끝난 뒤에도 처리 중이라고 들린다)
+      announce("");
       setResult(response);
       if (!response.ai) {
         // AI 키가 없으면 서버가 안내 문장(error)을 보내 준다
         setError(response.error || "AI 설명을 받지 못했습니다.");
       }
     } catch (caught) {
+      announce("");
       setError(errorMessage(caught));
     } finally {
       setBusy(false);
