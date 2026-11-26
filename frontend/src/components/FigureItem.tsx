@@ -8,6 +8,8 @@ interface FigureItemProps {
   /** 오류 신고 메일 제목에 넣을 강의 제목과 쪽 번호 */
   lecture: string;
   pageNumber: number;
+  /** 오류 신고 메일을 받을 주소 (비어 있으면 받는 사람 없이 열림) */
+  reportTo?: string;
 }
 
 /** 값 표의 caption에 붙이는 '값을 얻은 방법'. (내려받기 HTML의 result.html 과 같은 문장) */
@@ -19,7 +21,7 @@ const DATA_SOURCE_TEXT: Record<ResultFigure["data_source"], string> = {
 };
 
 /** 결과 화면의 그림(그래프) 하나: 요약 제목, 접어 둔 상세 설명, 읽은 값 표 */
-export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
+export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: FigureItemProps) {
   const headingId = `f${figure.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
@@ -147,7 +149,7 @@ export function FigureItem({ figure, lecture, pageNumber }: FigureItemProps) {
         <img src={figure.img} alt={`그림 ${figure.no} 원본. 내용은 위 설명과 같습니다.`} />
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject)}>그림 {figure.no} 설명 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo)}>그림 {figure.no} 설명 오류 신고</a>
       </p>
     </article>
   );

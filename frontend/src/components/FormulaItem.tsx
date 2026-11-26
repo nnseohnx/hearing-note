@@ -7,6 +7,8 @@ interface FormulaItemProps {
   /** 오류 신고 메일 제목에 넣을 강의 제목과 쪽 번호 */
   lecture: string;
   pageNumber: number;
+  /** 오류 신고 메일을 받을 주소 (비어 있으면 받는 사람 없이 열림) */
+  reportTo?: string;
 }
 
 /**
@@ -14,7 +16,7 @@ interface FormulaItemProps {
  * 뜻이 여러 가지인 기호가 있으면 "맥락으로 고름"(AI가 쪽 글을 보고 후보 중에서 고름) 또는
  * "확인 필요"(고르지 못해 기본 읽기)를 읽기 문장 앞에 알리고, 다른 후보는 접어 둔다.
  */
-export function FormulaItem({ formula, lecture, pageNumber }: FormulaItemProps) {
+export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: FormulaItemProps) {
   const headingId = `m${formula.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 수식 ${formula.no}`;
   // 뜻이 갈리는 기호: 맥락으로 고른 것(picked)과 고르지 못한 것(unsure)을 따로 알린다
@@ -110,7 +112,7 @@ export function FormulaItem({ formula, lecture, pageNumber }: FormulaItemProps) 
         </p>
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject)}>수식 {formula.no} 읽기 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo)}>수식 {formula.no} 읽기 오류 신고</a>
       </p>
     </article>
   );

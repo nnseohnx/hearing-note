@@ -8,10 +8,12 @@ interface TableItemProps {
   /** 오류 신고 메일 제목에 넣을 강의 제목과 쪽 번호 */
   lecture: string;
   pageNumber: number;
+  /** 오류 신고 메일을 받을 주소 (비어 있으면 받는 사람 없이 열림) */
+  reportTo?: string;
 }
 
 /** 결과 화면의 표 하나: 요약을 먼저, 원본 표, 그리고 한 줄씩 듣기는 접어 둔다 */
-export function TableItem({ table, lecture, pageNumber }: TableItemProps) {
+export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableItemProps) {
   const headingId = `t${table.no}`;
   const rowCount = Math.max(table.rows.length - 1, 0);
   const columnCount = table.rows[0]?.length ?? 0;
@@ -40,7 +42,7 @@ export function TableItem({ table, lecture, pageNumber }: TableItemProps) {
         </ul>
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject)}>표 {table.no} 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo)}>표 {table.no} 오류 신고</a>
       </p>
     </article>
   );

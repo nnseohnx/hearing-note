@@ -50,6 +50,8 @@ export interface ConvertResult {
   filtered?: FilterCount[];
   /** 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어 있다 */
   pages: ResultPage[];
+  /** 오류 신고 메일을 받을 주소. 비어 있으면 받는 사람 없이 메일 창이 열린다 */
+  report_to?: string;
 }
 
 export interface FilterCount {

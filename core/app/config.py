@@ -3,8 +3,10 @@
 비밀값(API 키)과 주소는 코드에 직접 쓰지 않고 환경변수(.env)에서 읽는다.
 값을 쓸 때마다 읽도록 함수로 만들었다. (테스트에서 환경변수를 바꿔 볼 수 있게)
 """
+import logging
 import os
 import pathlib
+import re
 
 from dotenv import load_dotenv
 
@@ -27,6 +29,22 @@ def output_dir() -> pathlib.Path:
 def max_upload_bytes() -> int:
     """올릴 수 있는 PDF의 최대 크기(바이트). 기본 250MB."""
     return int(os.getenv("HEARING_NOTE_MAX_UPLOAD_MB") or 250) * 1024 * 1024
+
+
+# 오류 신고 받는 주소로 쓸 수 있는 모양: 이름@도메인.끝. 메일 링크(mailto:)를 깨뜨리는 글자(공백, ?, &, #, %, 따옴표, <>, 쉼표 등)는 받지 않는다.
+_REPORT_EMAIL = re.compile(r"[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+
+
+def report_email() -> str:
+    """오류 신고 메일을 받을 주소. 환경변수 HEARING_NOTE_REPORT_EMAIL 에서 읽는다.
+    비어 있으면 빈 글자: 신고 링크는 받는 사람 없이 열려 사용자가 직접 정한다.
+    모양이 틀리면 쓰지 않고 기록에 경고를 남긴다. (주소 값은 기록하지 않는다)"""
+    value = (os.getenv("HEARING_NOTE_REPORT_EMAIL") or "").strip()
+    if value and not _REPORT_EMAIL.fullmatch(value):
+        logging.getLogger("hearing_note").warning(
+            "HEARING_NOTE_REPORT_EMAIL 의 모양이 메일 주소가 아니라서 쓰지 않습니다. (예: help@example.ac.kr)")
+        return ""
+    return value
 
 
 def core_timeout_seconds() -> int:

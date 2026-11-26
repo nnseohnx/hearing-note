@@ -15,6 +15,7 @@
 | `HEARING_NOTE_CORE_TIMEOUT_SECONDS` | Backend가 Core를 기다리는 시간(초, Backend와 같은 값). Core는 이 값에서 250초를 뺀 시간까지만 AI를 부름. 없으면 600 | 숫자 |
 | `HEARING_NOTE_MAX_UPLOAD_MB` | 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |
 | `HEARING_NOTE_AIHUB_DIR` | AI Hub 차트 데이터(`목록.csv`)가 있는 폴더. 없으면 `data/charts`, `data/aihub`, 저장소 맨 위 폴더 순서로 찾음 | 폴더 경로 |
+| `HEARING_NOTE_REPORT_EMAIL` | 결과 화면과 내려받기 HTML의 "오류 신고" 메일을 받을 주소(예: 장애학생지원센터 공용 주소). 없거나 메일 주소 모양이 아니면 받는 사람 없이 메일 창이 열림 | `이름@도메인` |
 
 ## Backend (Spring Boot)
 

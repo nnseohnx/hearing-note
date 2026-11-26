@@ -130,6 +130,8 @@ class ConvertResult(BaseModel):
     n_decorations: int = 0
     filtered: list[FilterCount] = []
     pages: list[PageItem] = []
+    # 오류 신고 메일을 받을 주소(환경변수 HEARING_NOTE_REPORT_EMAIL). 비어 있으면 받는 사람 없이 메일 창이 열린다
+    report_to: str = ""
 
 
 class ConvertResponse(BaseModel):

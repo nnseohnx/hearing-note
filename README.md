@@ -125,6 +125,7 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 | `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | 모델 이름 |
 | `HEARING_NOTE_CORE_URL` | (Backend) Core 서버 주소 | `http://호스트:포트` |
 | `HEARING_NOTE_CORE_TIMEOUT_SECONDS` | (Backend, Core) Backend가 Core를 기다리는 시간(초, 기본 600). Core는 이 값 − 250초까지만 AI를 부르므로 두 곳에 같은 값을 넣기 | 숫자 |
+| `HEARING_NOTE_REPORT_EMAIL` | (Core) 결과의 "오류 신고" 메일을 받을 주소. 없으면 받는 사람 없이 메일 창이 열림 | `이름@도메인` |
 | `HEARING_NOTE_REQUIRE_AUTH` | (Backend) `true`이면 Bearer 토큰이 없는 요청을 막음 | `true` 또는 `false` |
 | `VITE_API_BASE_PATH` | (Frontend) 화면이 부르는 Backend 주소의 앞부분 | `/api/...` |
 
