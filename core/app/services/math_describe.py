@@ -603,9 +603,30 @@ def _is_func_head(node) -> bool:
     return node is not None and node[0] == "sym" and node[1] in _FUNC_SYMS
 
 
+def _big_o_arg(nodes: list, at: int) -> bool:
+    """nodes[at] 의 '(' 부터 짝이 맞는 ')' 까지가 빅오의 인자로 보이는지. 맨 바깥에 쉼표가 있거나('O(0, 0)')
+    숫자만 있으면('O(0)') 원점 O 의 좌표로 보고 빅오로 읽지 않는다. 'O(1)'만은 빅오로 본다. (코드 리뷰 2026-11-26)"""
+    depth, inner = 0, []
+    for n in nodes[at:]:
+        if n == ("sym", "("):
+            depth += 1
+            if depth == 1:
+                continue
+        elif n == ("sym", ")"):
+            depth -= 1
+            if depth == 0:
+                break
+        if depth == 1 and n == ("sym", ","):
+            return False
+        inner.append(n)
+    if inner and all(m[0] == "num" for m in inner) and inner != [("num", "1")]:
+        return False
+    return True
+
+
 def _read_seq(nodes: list, unknown: list) -> str:
     """나란히 놓인 노드를 차례로 읽는다. 듣기만 해서는 다른 식으로 들리는 자리에 말을 더한다 (NVDA 테스트 2026-11-26).
-    - 빅오: 'O(' 의 대문자 O 는 '빅오'. 영문자 '오'로 읽으면 숫자 0 과 헷갈리고, 교과서식 읽기도 아니다
+    - 빅오: 'O(' 의 대문자 O 는 '빅오'(원점 좌표 'O(0, 0)'은 빼고). 영문자 '오'로 읽으면 숫자 0 과 헷갈리고, 교과서식 읽기도 아니다
     - 함수 인자의 끝: 'log_2 n + 1' 처럼 함수 이름 + 글자 하나 뒤에 +·− 가 이어지면 '로그 n 끝,' 으로 끊는다
       ('밑이 2 인 로그 n 플러스 1'은 log_2(n + 1)과 같은 소리였다)
     - 계수 뒤 거듭제곱: 'n x^{n−1}' 처럼 글자 뒤에 지수가 긴 거듭제곱이 오면 '곱하기'를 넣는다
@@ -614,7 +635,7 @@ def _read_seq(nodes: list, unknown: list) -> str:
     parts = []
     for k, n in enumerate(nodes):
         nxt = nodes[k + 1] if k + 1 < len(nodes) else None
-        if n == ("var", "O") and nxt == ("sym", "("):
+        if n == ("var", "O") and nxt == ("sym", "(") and _big_o_arg(nodes, k + 1):
             parts.append("빅오")
             continue
         p = _read(n, unknown)

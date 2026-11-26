@@ -71,6 +71,7 @@ import re
 import struct
 from typing import NamedTuple
 import pymupdf
+from .verify import ARROWS
 from .math_describe import FUNC_NAMES, find_formulas, formula_fragment, has_math_signs
 
 MIN_SIZE = 80          # 이보다 작은 그림(아이콘·로고)은 장식으로 보고 건너뜀 (pt 단위)
@@ -184,7 +185,7 @@ EDGE_LABEL_GAP = 14   # 테두리에 닿지 않아도 이만큼 안에 나란히
 EDGE_LABEL_WORDS = 3  # 떨어진 글자는 낱말이 이만큼 이하인 이름표만 넣는다 ('(단위: 억 달러)'). 그래프 바로 아래 본문 문장은 넣지 않는다
 ARROW_NOTE_GAP = 60   # 화살표로 시작·끝나는 짧은 글('← 다시 가운데 값 고르기')은 이만큼(pt) 떨어져 있어도 그림의 것으로 본다
 ARROW_NOTE_MAX = 30   # 그런 글의 최대 길이 (띄어쓰기 빼고)
-ARROW_MARKS = "←→↑↓⇐⇒↖↗↘↙↺↻⟵⟶"
+ARROW_MARKS = ARROWS   # verify.ARROWS 와 같은 목록 (한 곳에서만 정한다)
 
 
 def _gap(a, b) -> float:
@@ -222,8 +223,11 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
                        or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
         # 흐름도 옆에 따로 적은 화살표 글('← 다시 가운데 값 고르기'): 선 없이 글만으로 되돌아가기를 나타낸다.
         # 빠지면 '반복'이 설명에서 사라진다 (NVDA 테스트 2026-11-26 문제 3, 자료구조_01 2쪽은 34pt 떨어져 있었다)
-        arrow = (text.strip()[:1] in ARROW_MARKS or text.strip()[-1:] in ARROW_MARKS)             and len(re.sub(r"\s", "", text)) <= ARROW_NOTE_MAX             and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= ARROW_NOTE_GAP)
-                 or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= ARROW_NOTE_GAP))
+        note = text.strip()
+        arrow = ((note[:1] in ARROW_MARKS or note[-1:] in ARROW_MARKS)
+                 and len(re.sub(r"\s", "", text)) <= ARROW_NOTE_MAX
+                 and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= ARROW_NOTE_GAP)
+                      or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= ARROW_NOTE_GAP)))
         if not (touching or beside or arrow):
             continue
         if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX and not arrow:
@@ -1517,13 +1521,21 @@ def _formulas(page, skip_rects, drawings=(), raw=None) -> tuple[list[Formula], l
 FORMULA_LABEL_MAX = 30    # 수식 이름으로 볼 글줄의 최대 길이 (띄어쓰기 빼고). 긴 문장은 이름이 아니다
 FORMULA_LABEL_GAP = 1.0   # 이름 줄 아래 끝과 수식 위 끝 사이가 이름 글자 높이의 이만큼 안이어야 한다
 FORMULA_LABEL_SIDE = 40   # 이름 줄이 수식보다 이만큼(pt) 넘게 왼쪽·오른쪽으로 비껴 있으면 이름으로 보지 않는다
-_SENTENCE_END = ("다", "요", ".", "?", "!", "。")
+_SENTENCE_END = ("다", "요", ".", "?", "!", "。", "음", "함", "임", "됨", "보자", "성립", "같이")
+# 식을 가리키는 앞말이 든 줄 ('다음과 같이', '아래 식에서 n은 …')은 이름이 아니라 식을 소개하는 문장이다
+_POINTER = re.compile(r"다음|아래|위의?\s*식")
 # 이어지는 말로 끝나는 줄('다음과 같이 정의하면', '공식은')은 이름이 아니라 식으로 이어지는 문장의 앞부분이다
 _LEAD_IN_END = ("면", "은", "는", "해서", "어서", "아서", "여서", "위해", "하고", "하며", "하여", ",", "，")
 # 조사로 시작하는 줄('는 나이', '이면 → 오차 ↓')은 앞의 수식 기호가 빠진 문장 조각이다
 _JOSA_START = re.compile(r"^(?:는|은|이|가|을|를|의|에|로|으로|이면|면|와|과|란|이란)(?:\s|$|[→,])")
 _NOT_LABEL_WORDS = {"또는", "그리고", "즉", "따라서", "단", "풀이", "예", "예시", "여기서", "이때", "그러면", "증명"}
 _LABEL_MATH = re.compile(r"[=<>≤≥≈≠→←↑↓⇒⇔∝±×÷√∑∫∂∞𝐀-𝟿]")
+
+
+def _bullet_start(text: str) -> bool:
+    """줄 앞이 글머리표인지. PowerPoint 장식 글머리표는 글꼴 전용 자리('')나 Wingdings 글자('Ø', '§')로 뽑힌다."""
+    c = text[:1]
+    return bool(c) and (c in "-–•·▪●◦*Ø§➢➤✓✔■□◆◇○" or "\ue000" <= c <= "\uf8ff")
 
 
 def _formula_labels(formulas: list[Formula], lines, title: str, skip_rects=()) -> None:
@@ -1552,7 +1564,7 @@ def _formula_labels(formulas: list[Formula], lines, title: str, skip_rects=()) -
             bare = text.rstrip(":：)").strip()
             if (j in used or not text or short > FORMULA_LABEL_MAX or text == title
                     or not re.search(r"[가-힣]{2}|[A-Za-z]{3}", text) or bare.endswith(_SENTENCE_END + _LEAD_IN_END)
-                    or bare in _NOT_LABEL_WORDS or text[:1] in "-–•·▪●◦*" or _JOSA_START.match(text)
+                    or bare in _NOT_LABEL_WORDS or _bullet_start(text) or _JOSA_START.match(text) or _POINTER.search(text)
                     or _LABEL_MATH.search(text) or find_formulas(text)
                     or any(_overlaps(lr, o, 0.3) for o in skip_rects)):
                 continue

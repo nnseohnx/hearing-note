@@ -581,7 +581,9 @@ def test_script_on_closing_paren_covers_whole_group(src, base):
     ("AA^{-1} = I", "A A 의 역 이퀄 I"),                                # 글자 없는 지수는 그대로
     ("log_{2} n + 1", "밑이 2 인 로그 n 끝, 플러스 1"),                  # log₂(n + 1) 로 들리지 않게
     ("log_{2} (n + 1)", "밑이 2 인 로그 괄호 열고 n 플러스 1 괄호 닫고"),  # 괄호가 있으면 그대로
-    ("\sin x", "사인 x"),
+    (r"\sin x", "사인 x"),
+    ("O(0, 0)", "O 괄호 열고 0 쉼표 0 괄호 닫고"),        # 원점 좌표는 빅오가 아니다 (리뷰)
+    ("O(0)", "O 괄호 열고 0 괄호 닫고"),
 ])
 def test_ambiguous_when_heard_nvda_2026_11_26(src, expected):
     """NVDA 테스트(2026-11-26) 문제 5: 소리로만 들으면 다른 식으로 들리던 읽기."""

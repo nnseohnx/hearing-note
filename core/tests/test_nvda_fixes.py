@@ -186,3 +186,32 @@ def test_number_warning_shows_the_sentence(tmp_path, monkeypatch):
     html = export_html.render(r, "Claude")
     warn = html[html.index('<div class="warn">'):]
     assert "확인 필요:" in warn and "<li>오른쪽은 7단계입니다.</li>" in warn[:warn.index("</div>")]
+
+
+# ---------------------------------------------------------------- 코드 리뷰(2026-11-26)에서 나온 경우
+
+def test_lead_in_lines_and_deco_bullets_are_not_formula_labels(tmp_path):
+    """'다음과 같이', '정리하면 다음과 같음', '아래 식에서 …', 장식 글머리표 줄은 수식 이름이 아니다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=700)
+    lines = ["다음과 같이", "정리하면 다음과 같음", "식으로 나타내 보자", "따라서 다음이 성립",
+             "아래 식에서 n은 데이터 개수", "Ø 평균의 정의"]
+    for i, t in enumerate(lines):
+        y = 60 + i * 100
+        page.insert_text((61, y), t, fontsize=17, fontname=KOREAN)
+        page.insert_text((91, y + 34), f"y = {i + 2}x + 1", fontsize=24)
+    p = extract(_save(doc, tmp_path))[0]
+    assert len(p.formulas) == len(lines)
+    assert [f.label for f in p.formulas] == [""] * len(lines)
+
+
+def test_missed_text_ignores_case_and_noun_endings():
+    told = "스택에 push 로 넣고 pop 으로 꺼냅니다. 입력을 받아 계산합니다."
+    assert missed_inner_text(["Stack", "Push", "Pop", "입력 받기"], "다이어그램", told) == ["Stack"]
+
+
+def test_evidence_without_letters_or_with_changed_decimals_is_not_found():
+    src = "성장률은 3.5%이다. (1)과 (2)를 비교한다. 12개"
+    kept, dropped = checked_evidence_detail(["→ → → →", "[캡션] ……", "성장률은 35%", "성장률은 3.5%"], src)
+    assert kept == ["성장률은 3.5%"]
+    assert dropped == ["→ → → →", "[캡션] ……", "성장률은 35%"]

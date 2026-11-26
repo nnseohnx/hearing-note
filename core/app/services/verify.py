@@ -19,8 +19,11 @@ def _squeeze(text: str) -> str:
 
 def _letters(text: str) -> str:
     """글자(한글·영문·숫자)만 남긴다. 문장 부호·괄호·화살표 차이는 같은 것으로 본다.
-    (AI가 '← 다시 가운데 값 고르기'를 '다시 가운데 값 고르기'로, 'n(n−1)/2'를 'n(n-1)/2'로 옮겨 적어도 같은 문장이다)"""
-    return "".join(c for c in unicodedata.normalize("NFKC", text) if c.isalnum())
+    (AI가 '← 다시 가운데 값 고르기'를 '다시 가운데 값 고르기'로, 'n(n−1)/2'를 'n(n-1)/2'로 옮겨 적어도 같은 문장이다)
+    영문은 대소문자를 가리지 않고('Push'와 'push'), 숫자 사이의 소수점·자릿점은 남긴다('3.5'와 '35'는 다른 숫자다)."""
+    s = unicodedata.normalize("NFKC", text).casefold()
+    return "".join(c for i, c in enumerate(s)
+                   if c.isalnum() or (c in ".," and 0 < i < len(s) - 1 and s[i - 1].isdigit() and s[i + 1].isdigit()))
 
 
 ELLIPSIS = re.compile(r"\s*(?:…|\.{3,})\s*")
@@ -31,7 +34,9 @@ def evidence_found(quote: str, srcs: list[str]) -> bool:
     """근거 문장 하나가 원본(글자만 남긴 것) 중 하나에 들어 있는지. 줄임표(…)로 가운데를 줄였으면
     조각마다 같은 원본에 차례로 있어야 한다. 조각이 MIN_EVIDENCE 글자보다 짧으면 그 조각은 보지 않는다."""
     pieces = [_letters(x) for x in ELLIPSIS.split(quote)]
-    pieces = [x for x in pieces if len(x) >= MIN_EVIDENCE] or [_letters(quote)]
+    pieces = [x for x in pieces if len(x) >= MIN_EVIDENCE]
+    if not pieces:   # 글자가 없거나('→ → →', '[캡션] ……') 조각이 모두 짧으면 근거가 아니다
+        return False
     for src in srcs:
         at = 0
         for piece in pieces:
@@ -60,7 +65,7 @@ def checked_evidence_detail(evidence: list[str], *sources: str) -> tuple[list[st
         # AI가 프롬프트의 자료 이름표('[이 쪽의 글]', '[캡션]')를 문장 앞에 붙여 옮기기도 한다. 이름표는 떼고 찾는다
         # (자료구조_01 그림 3: '[이 쪽의 글] 수업에서 사용하는 프로그래밍 언어'를 못 찾았다고 뺐다. 재테스트 2026-11-26)
         body = SOURCE_TAG.sub("", str(e))
-        if MIN_EVIDENCE <= len(quote) <= MAX_EVIDENCE and evidence_found(body, srcs):
+        if MIN_EVIDENCE <= len(_letters(body)) and len(quote) <= MAX_EVIDENCE and evidence_found(body, srcs):
             kept.append(str(e).strip())
         elif quote:   # 빈 줄은 근거도 아니고 '찾지 못한 근거'도 아니다
             dropped.append(str(e).strip())
@@ -110,8 +115,10 @@ def _word_in(word: str, text: str) -> bool:
     """낱말이 설명에 (끝말을 바꿔서라도) 있는지. 한글 낱말은 첫 글자와 둘째 글자의 첫소리로 견준다.
     설명은 '고르기'를 '고릅니다', '찾음'을 '찾았으면'처럼 끝을 바꿔 쓰기 때문이다. ('고르기'와 '고릅'은 '고'+ㄹ 로 같다)
     한글이 아닌 낱말은 앞 두 글자를 그대로 찾는다."""
-    if _initial(word[0]) is None or len(word) < 2 or _initial(word[1]) is None:
-        return word[:2] in text
+    if len(word) >= 2 and word[-1] in "기음" and _initial(word[0]) is not None:
+        word = word[:-1]   # 명사형 끝('받기', '찾음')은 떼고 본다: 설명은 '받아', '찾았으면'으로 쓴다
+    if len(word) < 2 or _initial(word[0]) is None or _initial(word[1]) is None:
+        return word[:2].casefold() in text
     want = _initial(word[1])
     at = text.find(word[0])
     while at >= 0:
