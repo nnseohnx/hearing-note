@@ -136,7 +136,8 @@ def summarize(rows: list[list[str]], caption: str = "", page_title: str = "") ->
     for i, r in enumerate(body, 1):
         if row_head:
             cells = [f"{header[c]} {r[c]}" for c in range(1, min(len(r), n_cols)) if r[c]]
-            sentences.append(f"{r[0] if r else ''}: " + ", ".join(cells))
+            # 첫 칸이 빈 행은 화면의 행 머리글처럼 '(빈칸)'으로 읽는다 (콜론만 들리지 않게)
+            sentences.append(f"{(r[0] if r else '') or '(빈칸)'}: " + ", ".join(cells))
         elif key_col and r:
             cells = [f"{header[c]} {r[c]}" for c in range(1, min(len(r), n_cols)) if r[c]]
             sentences.append(f"{header[0]} {r[0]}: " + ", ".join(cells))
@@ -151,4 +152,3 @@ def summarize(rows: list[list[str]], caption: str = "", page_title: str = "") ->
         "is_large": n_rows >= 6 or n_cols >= 5,
         "sentences": sentences,
     }
-

@@ -385,3 +385,10 @@ def test_overused_warning_only_for_transcribed_tables():
     labeled = _check_figure({**said, "data_source": "label"}, f, p, ctx)
     assert not any("많이 들어 있는 숫자" in c for c in estimated["checks"])
     assert any("많이 들어 있는 숫자" in c for c in labeled["checks"]) and labeled["data_source"] == "estimate"
+
+
+def test_empty_row_header_is_read_as_blank_in_sentences():
+    """첫 칸이 빈 행의 한 줄 문장은 화면의 행 머리글처럼 '(빈칸)'으로 시작한다 ('표 전체 듣기'에서 콜론만 들리지 않게)."""
+    info = summarize([["분반", "평균", "최고"], ["1분반", "71.5", "95"], ["2분반", "68.2", "90"], ["", "70.0", "92"]])
+    assert info["row_header"] and info["sentences"][2] == "(빈칸): 평균 70.0, 최고 92"
+

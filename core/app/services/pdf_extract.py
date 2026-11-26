@@ -664,11 +664,16 @@ def _chars_text(page, cell, bars) -> str:
 
 def _cell_text(page, cell, drawings=()) -> str:
     """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)
-    선으로 그린 절댓값 막대가 짝으로 있는 칸만 낱자 단위로 다시 읽는다(_chars_text). 다른 칸은 예전과 같다."""
-    bars = _cell_bars(drawings, cell)
-    if bars and len(bars) % 2 == 0:
+    선으로 그린 절댓값 막대가 짝으로 있는 칸만 낱자 단위로 다시 읽는다(_chars_text). 다른 칸은 예전과 같다.
+    짝마다 두 막대 사이(가로)에 가운데가 오고 막대 높이에 걸친 글자가 있어야 막대로 본다.
+    (글자 없이 칸 안에 그은 짧은 구분선 두 개를 '|'로 넣지 않게)"""
+    bars = sorted(_cell_bars(drawings, cell), key=lambda b: b[0])
+    words = _cell_words(page, cell)
+    if bars and len(bars) % 2 == 0 and all(
+            any(left[0] < (w[0] + w[2]) / 2 < right[0] and w[1] < left[3] and w[3] > left[1] for w in words)
+            for left, right in zip(bars[::2], bars[1::2])):
         return _chars_text(page, cell, bars)
-    return " ".join(w[4] for line in _word_lines(_cell_words(page, cell)) for w in line)
+    return " ".join(w[4] for line in _word_lines(words) for w in line)
 
 
 STACKED_MIN_LINES = 3      # 한 행 안에 글자 줄이 이만큼 이상 쌓여야 '여러 행이 한 칸에 모인 것'으로 본다
