@@ -29,8 +29,8 @@ from .table_describe import summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import (NUM, check_data_source, checked_evidence, confirm_printed_values, consistency_checks,
-                     overused_numbers, unsupported_numbers)
+from .verify import (DOUBT_CHECK, NUM, check_data_source, checked_evidence, confirm_printed_values,
+                     consistency_checks, overused_numbers, unsupported_numbers)
 
 IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설명과 값 표의 글자·숫자를 원본 글자와 대조하지 못했습니다. "
                    "AI가 이미지를 보고 읽은 것이니 중요한 값은 원본 이미지로 확인해 주세요.")
@@ -129,16 +129,22 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     if image_only:
         cells = " ".join(str(c) for row in data for c in row)
         d["warn"] += [n for n in unsupported_numbers(cells, *own, transcript) if n not in d["warn"]]
+    doubted = False
     if image_only and len(data) > 1:
         d["data_source"] = "estimate" if raw.get("data_source") == "estimate" else "image"
     else:
         # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
         d["data_source"] = check_data_source(raw.get("data_source"), data, *own)
         # 그림에 적힌 숫자를 옮긴 표는 AI가 '어림'이라 했어도 확인한 값으로 보고 '약'을 뗀다 (verify.confirm_printed_values)
-        d["data_source"], d["data"] = confirm_printed_values(d["data_source"], data, f.inner_text)
+        # AI가 설명에서 스스로 '확인 필요'라고 했으면 값 표도 확인함으로 두지 않는다 (설명과 값 표가 서로 다른 말을 하지 않게)
+        before = d["data_source"]
+        d["data_source"], d["data"] = confirm_printed_values(d["data_source"], data, f.inner_text, said)
+        doubted = before == "label" and d["data_source"] == "estimate"
     if image_only and (len(data) > 1 or NUM.search(said)):
         d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
     d["checks"] = consistency_checks(d.get("kind", ""), said, data)
+    if doubted:
+        d["checks"].append(DOUBT_CHECK)
     # AI가 '그림에 적힌 숫자를 옮겼다'고 한 표만 본다. 어림값 표(눈금으로 어림)는 같은 값이 여럿 나오는 게 자연스럽고 이미 어림값으로 알린다.
     # 글자 없는 이미지는 대조할 원본 글자가 없어서 보지 않는다 (위에서 따로 알린다)
     overused = overused_numbers(data, *own) if raw.get("data_source") == "label" and not image_only else []

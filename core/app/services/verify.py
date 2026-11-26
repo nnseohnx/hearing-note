@@ -121,8 +121,22 @@ def _value_label_text(lines: list[str]) -> str:
     return " ".join(out)
 
 
-def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str]) -> tuple[str, list[list[str]]]:
+# AI가 설명에서 스스로 값이 불확실하다고 한 말 ('원본과 대조해 확인이 필요합니다', '잘려 2만 보입니다')
+DOUBT = re.compile(r"확인(?:이|을)?\s*필요|대조(?:해|가|할)|잘려|잘린|불분명|흐릿|읽기\s*어렵|정확하지\s*않")
+DOUBT_CHECK = ("AI가 설명에서 값 일부를 확인이 필요하다고 했습니다. 그래서 값 표도 원본으로 확인한 값으로 보지 않았습니다. "
+               "원본 그림과 대조해 주세요.")
+
+
+def doubts_values(said: str) -> bool:
+    """AI 설명이 값에 대해 스스로 의심을 말했는지."""
+    return bool(DOUBT.search(said or ""))
+
+
+def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str],
+                           said: str = "") -> tuple[str, list[list[str]]]:
     """그림에 적힌 숫자를 옮긴 값 표는 AI가 '어림'이라고 해도 '원본으로 확인함'(label)으로 보고 '약'을 뗀다.
+    단, AI가 설명(said)에서 스스로 '확인 필요'라고 한 그림은 확인함으로 올리지 않고, 확인함(label)이었어도 어림값(estimate)으로 내린다.
+    (경제학원론 1쪽: 설명은 '2025년 값은 확인이 필요합니다', 값 표 제목은 '원본 글자로 확인함'이라 서로 다른 말을 했다)
 
     AI는 일부 값에만 '약'을 붙이곤 한다(그림에 0·1·4·9가 적혀 있는데 '약 0, 약 1, 약 4, 9'). 정확한 값을 어림값처럼 보여 주면
     학생이 믿지 못하므로, 코드가 다시 본다. 확인했다고 보는 조건(모두 맞아야 함):
@@ -133,6 +147,8 @@ def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[
     이미 확인한 표(label)는 '약'만 뗀다. 숫자가 없는 표(none)와 글자 없는 이미지(image)는 건드리지 않는다."""
     if source not in ("label", "estimate"):
         return source, rows
+    if doubts_values(said):
+        return "estimate", rows
     text = " ".join(inner_text)
     if source == "estimate":
         values = [_norm(n) for c in _value_cells(rows) for n in NUM.findall(c)]

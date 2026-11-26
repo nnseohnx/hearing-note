@@ -280,6 +280,18 @@ def test_values_printed_in_figure_are_confirmed():
     assert [r[1] for r in rows[1:]] == ["0", "1", "4", "9", "16", "25"]
 
 
+def test_values_doubted_in_description_are_not_confirmed():
+    """AI가 설명에서 스스로 '확인 필요'라고 한 그림은 값 표를 '원본 글자로 확인함'으로 두지 않는다.
+    (경제학원론 1쪽: 설명은 '2025년 값은 원본과 대조해 확인이 필요합니다', 값 표 제목은 '원본 글자로 확인함'이었다)"""
+    from app.services.verify import confirm_printed_values, doubts_values
+    said = "2025년 값은 그림 끝에서 잘려 '2'만 보이므로 원본과 대조해 확인이 필요합니다."
+    assert doubts_values(said) and not doubts_values("2022년에 가장 높습니다.")
+    rows = [["연도", "상승률"], ["2024", "2.3"], ["2025", "2"]]
+    assert confirm_printed_values("label", rows, ["2.3", "2"], said) == ("estimate", rows)
+    assert confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT, said)[0] == "estimate"
+    assert confirm_printed_values("label", rows, ["2.3", "2"], "2022년에 가장 높습니다.")[0] == "label"
+
+
 def test_values_matching_only_axis_ticks_stay_estimates():
     """값이 모두 눈금 숫자(0·10·20…)와 겹치면, 막대 높이를 보고 눈금으로 어림했을 수 있으므로 어림값 그대로 둔다."""
     from app.services.verify import confirm_printed_values

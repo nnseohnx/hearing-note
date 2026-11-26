@@ -195,7 +195,7 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
     테두리(여백 6pt 포함)에 걸쳐 있는 짧은 글자 줄은 그래프의 것으로 보고 영역을 넓힌다.
     (잘린 채로 두면 AI가 받는 그림에서 눈금이 잘리고, '그림 속 글자'도 '0', '천'처럼 조각난다)
     테두리에 닿지 않아도 EDGE_LABEL_GAP 안에서 그래프 옆에 나란히 놓인 짧은 이름표(낱말 EDGE_LABEL_WORDS 개 이하)도 넣는다.
-    '나란히'는 왼쪽·오른쪽 글자면 세로 자리가, 위·아래 글자면 가로 자리가 그래프 안에 다 들어온다는 뜻이다.
+    '나란히'는 왼쪽·오른쪽 글자면 세로 가운데가, 위·아래 글자면 가로 가운데가 그래프 범위 안에 있다는 뜻이다.
     (가로 막대그래프의 항목 이름이 빠지면 AI가 막대 이름을 추측해야 한다)
 
     넣지 않는 것 (본문이나 옆 그림의 글이 섞이지 않게)
@@ -209,9 +209,12 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
         if pad.contains(r):
             continue
         touching = pad.intersects(r) and not (r & pad).is_empty
+        # '나란히': 글자의 가운데가 그래프 범위 안. (맨 끝 눈금 '2025'는 축 끝을 가운데로 찍혀 절반이 범위 밖으로 나가므로,
+        # 글자 전체가 범위 안이어야 한다고 하면 그 눈금만 빠져 잘린 그림에서 '202'로 보였다)
+        mid_x, mid_y = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
         beside = (len(text.split()) <= EDGE_LABEL_WORDS
-                  and ((r.y0 >= rect.y0 and r.y1 <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= EDGE_LABEL_GAP)
-                       or (r.x0 >= rect.x0 and r.x1 <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
+                  and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= EDGE_LABEL_GAP)
+                       or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
         if not (touching or beside):
             continue
         if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX:

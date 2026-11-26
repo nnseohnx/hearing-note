@@ -1975,6 +1975,26 @@ def test_labels_just_beside_the_chart_are_kept(tmp_path):
     assert figs[0].bbox[0] < 200 and figs[0].bbox[3] > 400   # 잘라 낸 그림에도 이름과 단위가 들어간다
 
 
+def test_last_tick_label_centered_on_axis_end_is_kept(tmp_path):
+    """맨 끝 눈금 글자는 축 끝을 가운데로 두고 찍혀 절반이 그래프 가로 범위 밖으로 나간다. 그래도 그림에 넣는다.
+    (경제학원론 1쪽: '2025'가 잘린 그림에서 '202'로 보여, AI가 '잘려서 확인이 필요하다'고 설명했다)
+    글자 가운데가 그래프 범위 밖에 있는 글자는 예전처럼 넣지 않는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _line_chart(page)                     # x 140~800, 아래 축 y=400
+    for i, year in enumerate(range(2020, 2026)):
+        x = 140 + i * (800 - 140) / 5
+        w = pymupdf.get_text_length(str(year), fontsize=11)
+        page.insert_text((x - w / 2, 418), str(year), fontsize=11)   # 축 아래 7pt쯤, 점 아래 가운데
+    page.insert_text((870, 440), "far", fontsize=11)   # 그래프 오른쪽 아래로 멀리 떨어진 글자
+    figs = extract(_save(doc, tmp_path))[0].figures
+    assert len(figs) == 1
+    w2025 = pymupdf.get_text_length("2025", fontsize=11)
+    assert figs[0].bbox[2] >= 800 + w2025 / 2 - 0.5   # 잘라 낸 그림에 '2025'가 다 들어간다
+    assert figs[0].bbox[2] < 860                       # 멀리 떨어진 글자는 넣지 않는다
+    assert "2025" in " ".join(figs[0].inner_text)
+
+
 # ---------------------------------------------------------------- 글꼴 글자표가 잘못되어 깨져 뽑힌 글자 (2026-11-20)
 
 class _FakePage:
