@@ -8,8 +8,8 @@ import { useConvertResult } from "../hooks/resultContext";
 import { useAnnounce } from "../hooks/settingsContext";
 import { paths } from "../routes/paths";
 import type { ConvertResult } from "../types/api";
+import { pdfFileError } from "../utils/upload";
 
-const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 // 걸리는 시간은 실제로 잰 값으로 말한다. (예전 "1~2분"은 44쪽 수치해석 5분, 75쪽 곤충생태학 6분과 맞지 않았다)
 const BUSY_MESSAGE =
   "처리 중입니다. 몇 쪽짜리 자료는 1분 안팎, 그림이 100개쯤인 자료는 6분쯤 걸립니다. 끝나면 결과 화면으로 이동합니다.";
@@ -60,7 +60,10 @@ export function UploadPage() {
   );
   const announce = useAnnounce();
   const [busy, setBusy] = useState(false);
+  // 서버·연결 오류처럼 폼 전체에 대한 오류. 파일 칸 오류는 fileError 에 따로 두고 칸 바로 아래에 보여 준다
   const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   // 지금 쓰는 그래프 설명 방식. null은 아직 모름(묻는 중), ""은 확인 실패
   const [provider, setProvider] = useState<string | null>(null);
   // "다시 확인하기"를 누를 때마다 1씩 늘려 설명 방식을 다시 묻는다
@@ -127,14 +130,16 @@ export function UploadPage() {
     }
   }, [busy, elapsed, announce]);
 
-  // 화면을 떠나면 기다리던 요청도 멈춘다
-  useEffect(
-    () => () => {
+  // 화면을 떠나면 기다리던 요청도 멈춘다.
+  // 개발 서버(StrictMode)는 effect를 켜기→정리→다시 켜기로 두 번 돌린다. 켤 때 false로 되돌리지 않으면
+  // 화면을 떠나지 않았는데도 '떠났음'으로 남아, 사용자가 누른 취소를 알리지 못하고 초점을 잃는다
+  useEffect(() => {
+    left.current = false;
+    return () => {
       left.current = true;
       abort.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
 
   function retryProvider() {
     setProvider(null);
@@ -155,19 +160,18 @@ export function UploadPage() {
 
     // 폼 안의 입력(lecture, pdf)을 이름 그대로 담는다
     const form = new FormData(event.currentTarget);
-    const pdf = form.get("pdf");
-    if (!(pdf instanceof File) || !pdf.name.toLowerCase().endsWith(".pdf")) {
-      setError("PDF 파일을 선택해 주세요.");
-      return;
-    }
-    // 너무 큰 파일은 올리기 전에 알려 준다 (서버 한도는 250MB. 한참 올린 뒤에 실패하지 않게)
-    if (pdf.size >= MAX_UPLOAD_BYTES) {
-      setError("파일이 너무 큽니다. 250MB보다 작은 PDF를 올려 주세요.");
+    // 파일이 없거나, PDF가 아니거나, 너무 크면 올리기 전에 알린다.
+    // 이유를 파일 칸 바로 아래에 적고(aria-describedby) 초점을 고칠 곳인 파일 칸으로 옮긴다.
+    // 초점이 옮겨지면 스크린리더가 칸 이름과 함께 오류 문장을 읽으므로 role="alert"는 쓰지 않는다 (두 번 읽지 않게)
+    const problem = pdfFileError(form.get("pdf"));
+    setError("");
+    setFileError(problem);
+    if (problem) {
+      fileInput.current?.focus();
       return;
     }
 
     setBusy(true);
-    setError("");
     announce(BUSY_MESSAGE);
     const controller = new AbortController();
     abort.current = controller;
@@ -197,7 +201,8 @@ export function UploadPage() {
 
   return (
     <>
-      <PageHeading title="들리는 강의노트">강의자료 속 표와 그래프를 말로 바꿔 드립니다</PageHeading>
+      {/* 첫 제목만 듣고도 어떤 서비스인지 알 수 있게 서비스 이름을 넣는다 */}
+      <PageHeading title="들리는 강의노트">들리는 강의노트: PDF 올리기</PageHeading>
       {noResult && (
         // 화면과 함께 처음부터 보이는 글이라 role="alert"를 쓰지 않는다 (제목 읽기를 끊지 않게). 제목 바로 뒤에 둬서 이어서 읽힌다
         <p className="warn">
@@ -206,8 +211,8 @@ export function UploadPage() {
         </p>
       )}
       <p className="lead">
-        PDF 강의자료를 올리면 표와 그래프를 찾아, 스크린리더로 듣기 좋은 문장과 표로 정리해
-        드립니다.
+        강의자료 속 표와 그래프를 말로 바꿔 드립니다. PDF 강의자료를 올리면 표와 그래프를 찾아,
+        스크린리더로 듣기 좋은 문장과 표로 정리합니다.
       </p>
 
       {error && (
@@ -216,7 +221,9 @@ export function UploadPage() {
         </p>
       )}
 
-      <form id="upload" onSubmit={handleSubmit}>
+      {/* 이름이 있어야 랜드마크로 다닐 때 "PDF 올리기 서식"처럼 무슨 영역인지 들린다.
+          noValidate: 브라우저 기본 검사 대신 아래 handleSubmit 이 같은 말투로 알린다 */}
+      <form id="upload" aria-label="PDF 올리기" noValidate onSubmit={handleSubmit}>
         <div className="field">
           <label htmlFor="lecture">강의 제목 (선택)</label>
           <input
@@ -239,9 +246,19 @@ export function UploadPage() {
             name="pdf"
             type="file"
             accept=".pdf,application/pdf"
-            required
-            aria-describedby="pdf-help"
+            ref={fileInput}
+            // required 를 쓰면 아무것도 하기 전부터 "입력 오류"로 읽힌다. 필수라는 것만 알리고, 오류는 제출해 본 뒤에만 표시한다
+            aria-required="true"
+            aria-invalid={fileError ? true : undefined}
+            aria-describedby={fileError ? "pdf-error pdf-help" : "pdf-help"}
+            // 다른 파일을 고르면 지난 오류는 지운다 (고친 뒤에도 오류로 읽히지 않게)
+            onChange={() => setFileError("")}
           />
+          {fileError && (
+            <p id="pdf-error" className="error">
+              {fileError}
+            </p>
+          )}
           <p id="pdf-help" className="help">
             글자를 선택할 수 있는 PDF만 지원합니다. 스캔한 PDF는 아직 지원하지 않습니다.
           </p>

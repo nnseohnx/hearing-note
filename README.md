@@ -252,7 +252,7 @@ npm run dev
 | 축 | 명령 (각 폴더에서) | 무엇을 보나 |
 |---|---|---|
 | Core | `py -3.11 -m poetry run pytest` | PDF 파싱, 표 요약, 수식 읽기, 숫자 검증, 구조 규칙 등 자동 테스트 1,447개(2026-11-26 기준). Claude는 가짜 응답으로 대신해 실제 호출·요금이 없습니다 |
-| Frontend | `npm run build`, `npm run lint` | 타입 검사와 빌드, 접근성 규칙(`jsx-a11y`) 포함 lint |
+| Frontend | `npm run build`, `npm run lint`, `npm test` | 타입 검사와 빌드, 접근성 규칙(`jsx-a11y`) 포함 lint, 화면 규칙 회귀 시험(`tests/`) |
 | Backend | `.\gradlew.bat clean build` | 빌드와 테스트 |
 
 실제로 돌려 본 결과는 [TEST_RESULT.md](TEST_RESULT.md)에 적습니다.
