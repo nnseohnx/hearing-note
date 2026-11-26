@@ -29,7 +29,8 @@ from .table_describe import summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
-from .verify import NUM, check_data_source, checked_evidence, consistency_checks, overused_numbers, unsupported_numbers
+from .verify import (NUM, check_data_source, checked_evidence, confirm_printed_values, consistency_checks,
+                     overused_numbers, unsupported_numbers)
 
 IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설명과 값 표의 글자·숫자를 원본 글자와 대조하지 못했습니다. "
                    "AI가 이미지를 보고 읽은 것이니 중요한 값은 원본 이미지로 확인해 주세요.")
@@ -38,6 +39,20 @@ IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설�
 # (수식 뜻 고르기는 60초 × 3번이라 이보다 짧다) 시간 한도 직전에 보낸 호출도 이 안에 끝난다.
 WORST_FIGURE_CALL_SECONDS = (figure_describe.FIGURE_CALL_TIMEOUT * (1 + figure_describe.FIGURE_CALL_RETRIES)) + 10
 MIN_AI_TIME_BUDGET = 60
+DEFAULT_LECTURE = "강의자료"
+MAX_LECTURE_CHARS = 80
+
+
+def lecture_title(lecture: str, filename: str) -> str:
+    """결과의 강의 제목. 사용자가 적은 제목이 먼저이고, 비어 있으면 올린 파일 이름(확장자 뺌)을 쓴다.
+    ('통계학_01.pdf' → '통계학 01'. 결과마다 '강의자료'로 똑같이 나오면 화면·탭·오류 신고 메일에서 구분이 안 된다)"""
+    title = lecture.strip()
+    if not title:
+        name = re.split(r"[\\/]", filename or "")[-1]           # 브라우저가 경로째 보내도 이름만
+        name = re.sub(r"\.pdf$", "", name, flags=re.I)
+        # 파일 이름은 아주 길 수 있어 자른다. 사용자가 적은 제목은 그대로 둔다 (말없이 자르지 않기)
+        title = re.sub(r"\s+", " ", name.replace("_", " ")).strip()[:MAX_LECTURE_CHARS].strip()
+    return title or DEFAULT_LECTURE
 
 
 def ai_budget_for(core_timeout: float) -> float:
@@ -119,6 +134,8 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     else:
         # 값 표가 '그림에 적힌 숫자를 옮긴 값'인지는 그 쪽과 그림 속 글자로만 판단한다 (앞뒤 쪽의 숫자는 그림의 값이 아니다)
         d["data_source"] = check_data_source(raw.get("data_source"), data, *own)
+        # 그림에 적힌 숫자를 옮긴 표는 AI가 '어림'이라 했어도 확인한 값으로 보고 '약'을 뗀다 (verify.confirm_printed_values)
+        d["data_source"], d["data"] = confirm_printed_values(d["data_source"], data, f.inner_text)
     if image_only and (len(data) > 1 or NUM.search(said)):
         d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
     d["checks"] = consistency_checks(d.get("kind", ""), said, data)

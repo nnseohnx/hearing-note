@@ -1,5 +1,7 @@
 """기본 테스트. 실행(core 폴더에서): poetry run pytest"""
 import pathlib
+import pytest
+
 from app.services.table_describe import summarize, to_number
 from app.services.verify import unsupported_numbers
 
@@ -267,12 +269,66 @@ def test_ask_claude_request_shape(monkeypatch):
         fd._ask_claude(b"", "")
 
 
+@pytest.mark.parametrize("lecture, filename, expected", [
+    ("  자료구조 5주차 ", "a.pdf", "자료구조 5주차"),      # 적은 제목이 먼저
+    ("", "통계학_01.pdf", "통계학 01"),                   # 비우면 파일 이름 (밑줄은 띄어쓰기로)
+    ("", r"C:\Users\me\미적분학-1주차.PDF", "미적분학-1주차"),   # 경로는 빼고 이름만
+    ("", ".pdf", "강의자료"),                             # 파일 이름도 비면 '강의자료'
+    ("", "가" * 200 + ".pdf", "가" * 80),                 # 너무 긴 파일 이름은 자른다
+    ("나" * 100, "a.pdf", "나" * 100),                    # 사용자가 적은 제목은 자르지 않는다
+])
+def test_lecture_title_defaults_to_file_name(lecture, filename, expected):
+    """강의 제목을 비워 두면 '강의자료' 대신 올린 파일 이름을 제목으로 쓴다 (화면·탭 제목·오류 신고 메일에 쓰임)."""
+    from app.services.pipeline import lecture_title
+    assert lecture_title(lecture, filename) == expected
+
+
 def test_aihub_score():
     from app.services import aihub
     item = {"numbers": ["49,012", "27,019"], "description": "남성 49,012건", "title": "2020년 규모",
             "kind": "원그래프", "folder": "원형"}
     s = aihub.score("원형 그래프. 남성 49012건, 여성 27,019건, 2020년, 합계 99", item)
     assert s["value_recall"] == 1.0 and s["kind_ok"] and s["extra_numbers"] == ["99"]
+
+
+def test_aihub_table_labels():
+    """값 표의 항목 이름은 값 개수와 맞는 곳(x축, y축, 범례)에서 가져온다."""
+    from app.services import aihub
+    # 세로 막대·꺾은선: 항목은 x축
+    vertical = {"axis_label": {"x_axis": ["2019", "2020"], "y_axis": ["0", "50", "100"]},
+                "axis_title": {"x_axis": "연도", "y_axis": ""}, "legend": [], "unit": "명",
+                "data_label": [["10", "20"]]}
+    assert aihub._table(vertical) == [["연도", "값(명)"], ["2019", "10"], ["2020", "20"]]
+    # 가로 막대: 항목은 y축, x축은 눈금 숫자
+    horizontal = {"axis_label": {"x_axis": ["0", "10", "20", "30", "40", "50"],
+                                 "y_axis": ["스마트폰", "TV모니터", "태블릿 PC", "PC"]},
+                  "axis_title": {"x_axis": "", "y_axis": "기기"}, "legend": ["2020년", "2021년"], "unit": "%",
+                  "data_label": [["45.9", "26.8", "10.5", "15.3"], ["40.5", "33.1", "12.4", "14.2"]]}
+    assert aihub._table(horizontal, horizontal=True) == [
+        ["기기", "2020년(%)", "2021년(%)"], ["스마트폰", "45.9", "40.5"], ["TV모니터", "26.8", "33.1"],
+        ["태블릿 PC", "10.5", "12.4"], ["PC", "15.3", "14.2"]]
+    # 가로 막대에서 눈금 개수가 우연히 값 개수와 같아도 y축의 항목 이름을 쓴다
+    horizontal["axis_label"]["x_axis"] = ["0", "20", "40", "60"]
+    assert aihub._table(horizontal, horizontal=True)[1][0] == "스마트폰"
+    # 원그래프: 축이 없고 항목은 범례
+    pie = {"axis_label": {"x_axis": [], "y_axis": []}, "axis_title": {"x_axis": "", "y_axis": ""},
+           "legend": ["개인사업자", "법인사업자"], "unit": "개", "data_label": [["338,208", "111,024"]]}
+    assert aihub._table(pie) == [["항목", "값(개)"], ["개인사업자", "338,208"], ["법인사업자", "111,024"]]
+    # 어디에도 맞는 이름이 없으면 순서로 적는다
+    unknown = {"axis_label": {}, "legend": [], "data_label": [["1", "2"]]}
+    assert aihub._table(unknown) == [["항목", "값"], ["1번째", "1"], ["2번째", "2"]]
+
+
+def test_aihub_tables_match_labels():
+    """실제 시범 데이터: 항목 이름이 축 눈금 숫자나 'n번째'로 채워지지 않는다."""
+    from app.services import aihub
+    if not aihub.load():
+        pytest.skip("AI Hub 데이터 없음")
+    for item in aihub.load():
+        labels = [row[0] for row in item["table"][1:]]
+        assert not any(label.endswith("번째") for label in labels), item["id"]
+        if item["kind"] == "가로 막대그래프":
+            assert not all(aihub.NUM.fullmatch(label) for label in labels), item["id"]
 
 
 def test_dataset_pages(monkeypatch):

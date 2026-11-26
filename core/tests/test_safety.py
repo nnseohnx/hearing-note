@@ -13,6 +13,7 @@ import time
 
 import anthropic
 import httpx2
+import pytest
 
 from app.schemas.convert import ConvertResult
 from app.services import export_html
@@ -173,13 +174,39 @@ def test_download_html_shows_dropped_evidence():
 
 def test_table_summary_survives_empty_row():
     info = summarize([["항목", "값"], ["가", "1"], [], ["나", "3"]], "표 1. 점수")
-    assert info["row_header"] and "나이(가) 3(으)로 가장 크고" in info["summary"]
+    assert info["row_header"] and "나가 3으로 가장 크고" in info["summary"]
 
 
 def test_table_summary_row_numbers():
     info = summarize([["A", "B"], ["5", "1"], ["1", "2"], ["3", "9"]])
-    assert "A은(는) 1번째 행이(가) 5(으)로 가장 크고, 2번째 행이(가) 1(으)로 가장 작습니다." in info["summary"]
-    assert "B은(는) 3번째 행이(가) 9(으)로 가장 크고" in info["summary"]
+    assert "A는 1번째 행이 5로 가장 크고, 2번째 행이 1로 가장 작습니다." in info["summary"]
+    assert "B는 3번째 행이 9로 가장 크고" in info["summary"]
+
+
+@pytest.mark.parametrize("word, pair, expected", [
+    ("학생 수", "은는", "학생 수는"), ("평균", "은는", "평균은"), ("최고점", "이가", "최고점이"),
+    ("3분반", "이가", "3분반이"), ("2분반", "이가", "2분반이"), ("1분반", "이가", "1분반이"),
+    ("45", "으로", "45로"), ("74.9", "으로", "74.9로"), ("100", "으로", "100으로"),
+    ("10", "으로", "10으로"), ("3", "으로", "3으로"), ("6", "으로", "6으로"), ("2000", "으로", "2000으로"),
+    ("0", "으로", "0으로"), ("52%", "으로", "52%로"), ("서울", "으로", "서울로"), ("부산", "으로", "부산으로"),
+    ("y = x²", "은는", "y = x²은"), ("기울기 2x", "은는", "기울기 2x는"), ("값(명)", "은는", "값(명)은"),
+    ("1,000", "으로", "1,000으로"), ("A", "이가", "A가"), ("L", "이가", "L이"), ("", "은는", "은(는)"),
+])
+def test_korean_particles(word, pair, expected):
+    """받침에 맞는 조사 하나만 붙인다. '학생 수은(는)'처럼 두 가지를 다 읽으면 듣기 어렵다."""
+    from app.services.table_describe import josa
+    assert josa(word, pair) == expected
+
+
+def test_table_summary_key_column():
+    """첫 열이 x·연도처럼 차례로 늘어나는 숫자 열이면 'n번째 행' 대신 그 값으로 행을 가리키고, 그 열의 크고 작음은 말하지 않는다."""
+    info = summarize([["x", "y = x²", "기울기 2x"], ["0", "0", "0"], ["1", "1", "2"], ["2", "4", "4"], ["3", "9", "6"]])
+    assert "y = x²은 x가 3일 때 9로 가장 크고, x가 0일 때 0으로 가장 작습니다." in info["summary"]
+    assert ". x는" not in info["summary"] and "번째 행" not in info["summary"]
+    assert info["sentences"][3] == "x 3: y = x² 9, 기울기 2x 6"
+    # 차례가 섞인 숫자 열은 열쇠 열이 아니다
+    mixed = summarize([["A", "B"], ["5", "1"], ["1", "2"], ["3", "9"]])
+    assert "번째 행" in mixed["summary"]
 
 
 def test_old_results_are_removed(tmp_path):
@@ -220,3 +247,74 @@ def test_pdf_is_closed_after_extract(tmp_path):
     extract(pdf)
     os.remove(pdf)
     assert not os.path.exists(pdf)
+
+
+def test_download_html_reads_formula_once():
+    """내려받기 HTML: 수식 읽기 문장은 제목(h3)에 한 번만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+    (소리 내어 읽기 단추가 읽는 숨긴 글은 화면·스크린리더에 나오지 않으므로 빼고 센다)"""
+    from app.services.math_describe import describe
+    reading = "중괄호 열고 f 괄호 열고 x 플러스 h 괄호 닫고 마이너스 f 괄호 열고 x 괄호 닫고 중괄호 닫고 나누기 h"
+    d = describe("{f(x + h) − f(x)} / h")
+    formula = {"no": 1, "source": "{f(x + h) − f(x)} / h", "latex": d["latex"], "reading": d["reading"],
+               "mathml": d["mathml"], "unknown": [], "ok": True}
+    html = export_html.render({"lecture": "t", "n_pages": 1, "n_formulas": 1,
+                               "pages": [{"number": 1, "title": "", "formulas": [formula]}]}, "Claude")
+    assert f'수식 1: {reading}</h3>' in html
+    shown = html.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
+    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳(제목)만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+
+
+# 미적분학 예시 3쪽 그림: 점 옆에 값이 색 글자로 적혀 있는데, AI가 일부에만 '약'을 붙이고 '어림한 값'이라 했다
+_CURVE_TEXT = ["y", "25", "y = x²", "y = 2x", "20", "15", "10", "5", "0", "0 · 1 · 2 · 3 · 4 · 5",
+               "파란색 글자: 0 · 1 · 4 · 9 · 16 · 25", "주황색 글자: 0 · 2 · 4 · 6 · 8 · 10"]
+_CURVE_DATA = [["x", "y = x²", "y = 2x"], ["0", "약 0", "0"], ["1", "약 1", "2"], ["2", "약 4", "4"],
+               ["3", "9", "6"], ["4", "16", "8"], ["5", "25", "10"]]
+
+
+def test_values_printed_in_figure_are_confirmed():
+    """값 표의 숫자가 모두 그림 속 글자에 있고 눈금 숫자만으로 맞춘 것이 아니면, AI가 '어림'이라 해도 원본으로 확인한 값으로 보고
+    '약'을 뗀다. (그림에 적힌 0·1·4를 '약 0'처럼 어림값으로 보여 주면, 정확한 값인데도 학생이 믿지 못한다)"""
+    from app.services.verify import confirm_printed_values
+    source, rows = confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT)
+    assert source == "label"
+    assert [r[1] for r in rows[1:]] == ["0", "1", "4", "9", "16", "25"]
+
+
+def test_values_matching_only_axis_ticks_stay_estimates():
+    """값이 모두 눈금 숫자(0·10·20…)와 겹치면, 막대 높이를 보고 눈금으로 어림했을 수 있으므로 어림값 그대로 둔다."""
+    from app.services.verify import confirm_printed_values
+    ticks = ["50", "40", "30", "20", "10", "0", "경영 · 경제 · 심리"]
+    rows = [["학과", "수강생 수"], ["경영", "약 40"], ["경제", "약 20"], ["심리", "약 30"]]
+    assert confirm_printed_values("estimate", rows, ticks) == ("estimate", rows)
+    # 그림 글자에 없는 숫자가 하나라도 있으면 그대로
+    rows2 = [["학과", "수강생 수"], ["경영", "약 48"], ["경제", "약 35"]]
+    assert confirm_printed_values("estimate", rows2, ["48", "경영"]) == ("estimate", rows2)
+    # 이미 '확인함'인 표의 '약'도 뗀다. 숫자가 없는 표는 건드리지 않는다
+    assert confirm_printed_values("label", [["a", "b"], ["x", "약 5"]], ["5"])[1] == [["a", "b"], ["x", "5"]]
+    assert confirm_printed_values("none", [["a", "b"], ["x", "높음"]], ["5"]) == ("none", [["a", "b"], ["x", "높음"]])
+
+
+@pytest.mark.parametrize("inner_text, rows", [
+    # 퍼센트·단위가 붙은 눈금: 눈금 숫자와만 겹치는 어림값
+    (["100%", "80%", "60%", "40%", "20%", "0%", "A · B · C"],
+     [["항목", "비율"], ["A", "약 40%"], ["B", "약 60%"], ["C", "약 20%"]]),
+    (["40명", "20명", "0명", "A · B"], [["항목", "수"], ["A", "약 40"], ["B", "약 20"]]),
+    # 막대 하나에만 값이 적혀 있고(37) 나머지는 눈금으로 어림한 값
+    (["50", "40", "30", "20", "10", "0", "37", "A · B · C"],
+     [["항목", "값"], ["A", "약 20"], ["B", "37"], ["C", "약 40"]]),
+    # 띄어쓰기로 이어 붙은 눈금
+    (["0 20 40 60", "A · B"], [["항목", "값"], ["A", "약 20"], ["B", "약 40"]]),
+])
+def test_tick_estimates_are_not_confirmed(inner_text, rows):
+    """눈금 숫자와 겹칠 뿐인 어림값을 '원본 글자로 확인함'으로 바꾸면, 학생은 막대 높이로 어림한 값을 정확한 값으로 믿는다.
+    (코드 리뷰에서 찾은 경우들. 값 칸의 숫자는 눈금이 아닌 줄(값 글자)에 모두 있어야 확인한 값으로 본다)"""
+    from app.services.verify import confirm_printed_values
+    assert confirm_printed_values("estimate", rows, inner_text) == ("estimate", rows)
+
+
+def test_key_column_needs_other_columns_and_rows():
+    """열이 하나뿐이거나 행이 둘뿐인 표는 첫 열을 열쇠 열로 보지 않는다 (예전처럼 가장 큰·작은 값과 'n번째 행'으로 말한다)."""
+    single = summarize([["값"], ["1"], ["2"], ["3"]])
+    assert "값은 3번째 행이 3으로 가장 크고" in single["summary"] and single["sentences"][0] == "1번째 행: 값 1"
+    two_rows = summarize([["x", "y"], ["1", "5"], ["2", "7"]])
+    assert "x는" in two_rows["summary"] and "번째 행" in two_rows["summary"]

@@ -48,18 +48,44 @@
     setSpeech(on); save("speech", on ? "on" : "off");
     announce(on ? "각 설명 아래에 소리로 듣기 단추를 보여 줍니다. 스크린리더를 쓰는 중이면 꺼 두세요." : "소리로 듣기 단추를 숨겼습니다.");
   });
+  // 이 단추가 읽는 중이면 멈추기만 하고, 다른 설명을 읽는 중이면 그것을 멈추고 바로 이 설명을 읽는다.
+  // (예전에는 다른 설명을 읽는 중에 누르면 멈추기만 해서 두 번 눌러야 했다)
+  var reading = null;   // 지금 읽고 있는 단추
+  function idle(b) { b.textContent = "이 설명 소리로 듣기"; if (reading === b) reading = null; }
   document.querySelectorAll(".speak").forEach(function (b) {
     b.addEventListener("click", function () {
       if (!canSpeak) return;
-      if (speechSynthesis.speaking) { speechSynthesis.cancel(); b.textContent = "이 설명 소리로 듣기"; return; }
+      var mine = reading === b;
+      if (reading) idle(reading);
+      speechSynthesis.cancel();
+      if (mine) return;
       var t = document.getElementById(b.getAttribute("data-target"));
       var u = new SpeechSynthesisUtterance(t ? t.textContent : "");
       u.lang = "ko-KR"; u.rate = 1.0;
-      u.onend = function () { b.textContent = "이 설명 소리로 듣기"; };
+      u.onend = u.onerror = function () { if (reading === b) idle(b); };
       b.textContent = "멈추기";
+      reading = b;
       speechSynthesis.speak(u);
     });
   });
+
+  // 표가 가로로 넘칠 때만 스크롤 영역(Tab 멈춤, "가로로 스크롤 가능")으로 알린다. 글자 크기·창 너비가 바뀌면 다시 잰다.
+  // (넘치지 않는데도 멈춤을 두면 키보드·스크린리더 사용자가 할 일 없는 곳에 한 번씩 더 멈춘다)
+  var wraps = document.querySelectorAll(".table-wrap");
+  function measureTables() {
+    wraps.forEach(function (w) {
+      if (w.scrollWidth > w.clientWidth + 1) {
+        w.setAttribute("tabindex", "0"); w.setAttribute("role", "region");
+        w.setAttribute("aria-label", (w.getAttribute("data-label") || "표") + ", 가로로 스크롤 가능");
+      } else {
+        w.removeAttribute("tabindex"); w.removeAttribute("role"); w.removeAttribute("aria-label");
+      }
+    });
+  }
+  measureTables();
+  window.addEventListener("resize", measureTables);
+  document.querySelectorAll("[data-size]").forEach(function (b) { b.addEventListener("click", measureTables); });
+  document.querySelectorAll("details").forEach(function (d) { d.addEventListener("toggle", measureTables); });
 
   // 첫 제목으로 초점 이동 (스크린리더가 바로 결과를 읽기 시작)
   var h1 = document.querySelector("main h1");

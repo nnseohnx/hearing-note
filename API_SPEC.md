@@ -24,7 +24,7 @@
 | 메서드 | 경로 | 설명 | 요청 스키마 | 응답 스키마 |
 |--------|------|------|-------------|-------------|
 | GET | `/provider` | 지금 그림 설명에 쓰는 방식(AI 종류) | 없음 | `CommonResponse<Provider>` |
-| POST | `/convert` | PDF를 올려 표·그림·수식 설명 만들기 | `multipart/form-data`: `pdf`(파일, 필수), `lecture`(글자, 선택) | `CommonResponse<ConvertResponse>` |
+| POST | `/convert` | PDF를 올려 표·그림·수식 설명 만들기 | `multipart/form-data`: `pdf`(파일, 필수), `lecture`(글자, 선택. 비우면 파일 이름에서 `.pdf`를 뺀 것, 밑줄은 띄어쓰기) | `CommonResponse<ConvertResponse>` |
 | GET | `/results/{job}/html` | 변환 결과를 HTML 파일 하나로 내려받기 | 경로 변수 `job`(16진수 `0-9`, `a-f` 10자) | `text/html` 파일 (CommonResponse 아님) |
 | GET | `/dataset` | 차트 데이터(시범) 목록 | 없음 | `CommonResponse<DatasetList>` |
 | GET | `/dataset/{id}` | 차트 하나의 정답 설명과 값 표 | 경로 변수 `id`(숫자) | `CommonResponse<DatasetDetail>` |

@@ -95,6 +95,55 @@ def check_data_source(claimed: str | None, rows: list[list[str]], *sources: str)
     return "estimate"
 
 
+ABOUT = re.compile(r"^\s*약\s*")
+
+
+_UNIT_TAIL = re.compile(r"[%A-Za-z가-힣]{0,3}$")   # 숫자 뒤에 붙는 단위: 52%, 40명, 170cm
+_COLOR_LINE = re.compile(r"^\S*색 글자:")             # pdf_extract 가 색깔별로 모은 값 글자 ('파란색 글자: 0 · 1 · 4')
+
+
+def _value_label_text(lines: list[str]) -> str:
+    """그림 속 글자 중 '값을 적은 글자'로 볼 수 있는 줄만 모은다.
+
+    숫자(단위 포함)만 있는 줄('20', '40%', '0 20 40 60', '0 · 1 · 2')은 눈금일 수 있어 뺀다. 막대 하나에 적힌 값('37')처럼
+    눈금이 아닌 줄도 함께 빠지지만, 놓치는 쪽(어림값으로 남김)이 어림값을 '확인함'으로 바꾸는 쪽보다 안전하다.
+    이름과 함께 적힌 줄('전공 필수 52%')과 색깔별로 모은 값 글자 줄은 값 글자로 본다."""
+    out = []
+    for line in lines:
+        body = line.strip()
+        if _COLOR_LINE.match(body):
+            out.append(body.split(":", 1)[1])
+            continue
+        tokens = [t for t in re.split(r"[\s·]+", body) if t]
+        if tokens and all(NUM.fullmatch(_UNIT_TAIL.sub("", t)) for t in tokens):
+            continue
+        out.append(body)
+    return " ".join(out)
+
+
+def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str]) -> tuple[str, list[list[str]]]:
+    """그림에 적힌 숫자를 옮긴 값 표는 AI가 '어림'이라고 해도 '원본으로 확인함'(label)으로 보고 '약'을 뗀다.
+
+    AI는 일부 값에만 '약'을 붙이곤 한다(그림에 0·1·4·9가 적혀 있는데 '약 0, 약 1, 약 4, 9'). 정확한 값을 어림값처럼 보여 주면
+    학생이 믿지 못하므로, 코드가 다시 본다. 확인했다고 보는 조건(모두 맞아야 함):
+      - 값 표의 숫자(첫 열 포함)가 모두 이 그림 속 글자에 있다 (쪽 글이 아니라 그림 자체의 글자)
+      - 그림 속 글자보다 여러 번 쓰인 숫자가 없다 (다른 칸의 숫자를 옮기지 않았다)
+      - 값 칸의 숫자가 모두 '값을 적은 글자' 줄에 있다 (_value_label_text). 숫자만 있는 줄은 눈금일 수 있어 세지 않는다.
+        막대 높이를 눈금으로 어림한 '약 20'이 눈금 '20'과 우연히 같다고 '확인함'이 되면, 학생은 어림값을 정확한 값으로 믿는다
+    이미 확인한 표(label)는 '약'만 뗀다. 숫자가 없는 표(none)와 글자 없는 이미지(image)는 건드리지 않는다."""
+    if source not in ("label", "estimate"):
+        return source, rows
+    text = " ".join(inner_text)
+    if source == "estimate":
+        values = [_norm(n) for c in _value_cells(rows) for n in NUM.findall(c)]
+        printed = (values and text and not unsupported_numbers(" ".join(_table_numbers(rows)), text)
+                   and not overused_numbers(rows, text)
+                   and not unsupported_numbers(" ".join(values), _value_label_text(inner_text)))
+        if not printed:
+            return source, rows
+    return "label", [row[:1] + [ABOUT.sub("", c) for c in row[1:]] for row in rows]
+
+
 MAX_WORDS = ("가장 크", "가장 많", "가장 높", "최댓값", "최고")
 MIN_WORDS = ("가장 작", "가장 적", "가장 낮", "최솟값", "최저")
 

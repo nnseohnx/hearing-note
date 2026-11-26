@@ -22,22 +22,39 @@ def base_dir():
     return None
 
 
-def _table(ann: dict) -> list[list[str]]:
-    """정답 라벨의 축 이름·범례·값으로 표를 만든다. 첫 행은 머리글."""
-    xs = ann.get("axis_label", {}).get("x_axis") or []
+def _table(ann: dict, horizontal: bool = False) -> list[list[str]]:
+    """정답 라벨의 축 이름·범례·값으로 표를 만든다. 첫 행은 머리글.
+
+    항목 이름이 있는 곳은 차트 종류마다 다르다.
+      세로 막대·꺾은선: x축 / 가로 막대: y축(x축은 눈금 숫자) / 원그래프: 범례(축이 없음)
+    그래서 값 개수와 개수가 맞는 곳을 x축 → y축 → 범례 순서로 찾아 항목 이름으로 쓴다.
+    가로 막대(horizontal)는 눈금 개수가 우연히 값 개수와 같을 수 있어 y축을 먼저 본다.
+    """
+    axis = ann.get("axis_label") or {}
+    titles = ann.get("axis_title") or {}
     data = ann.get("data_label") or []
     legend = ann.get("legend") or []
     unit = ann.get("unit") or ""
     if not data:
         return []
+    n = max(len(d) for d in data)
     series = legend if len(legend) == len(data) else [f"값{i + 1}" if len(data) > 1 else "값" for i in range(len(data))]
     if unit:
         series = [f"{s}({unit})" for s in series]
-    first = ann.get("axis_title", {}).get("x_axis") or "항목"
-    rows = [[first] + series]
-    n = max(len(xs), max(len(d) for d in data))
+
+    labels, first = [], ""
+    for key in (("y_axis", "x_axis") if horizontal else ("x_axis", "y_axis")):
+        names = axis.get(key) or []
+        if len(names) == n:
+            labels, first = names, titles.get(key) or ""
+            break
+    else:
+        # 범례가 계열 이름으로 쓰이지 않았고(계열 수와 다름) 값 개수와 맞으면, 범례가 항목 이름이다 (원그래프)
+        if len(legend) == n and len(legend) != len(data):
+            labels = legend
+    rows = [[first or "항목"] + series]
     for i in range(n):
-        label = xs[i] if i < len(xs) else f"{i + 1}번째"
+        label = labels[i] if i < len(labels) else f"{i + 1}번째"
         rows.append([label] + [d[i] if i < len(d) else "" for d in data])
     return rows
 
@@ -62,7 +79,7 @@ def load() -> list[dict]:
                 "title": ann.get("title") or r.get("차트 제목", ""), "img": img,
                 "category": j.get("metadata", {}).get("data_category", ""),
                 "description": j.get("description", ""), "summary": j.get("summary", []),
-                "table": _table(ann),
+                "table": _table(ann, horizontal=r["유형"].startswith("가로")),
                 "numbers": [n for row in (ann.get("data_label") or []) for n in row if NUM.search(n)],
             })
     return items

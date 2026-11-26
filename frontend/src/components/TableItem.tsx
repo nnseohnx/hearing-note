@@ -28,7 +28,7 @@ export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableIt
       <SpeakButton text={table.summary} />
       <DataTable
         caption={`표 ${table.no}: ${table.title} (${rowCount}행 ${columnCount}열)`}
-        regionLabel={`표 ${table.no} 원본, 가로로 스크롤 가능`}
+        regionLabel={`표 ${table.no} 원본`}
         rows={table.rows}
         rowHeader={table.row_header}
         emptyHeaderText="(빈칸)"

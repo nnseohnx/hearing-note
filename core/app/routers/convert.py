@@ -12,7 +12,7 @@ from .. import config
 from ..errors import ApiError
 from ..schemas.convert import ConvertResponse, ConvertResult, Provider
 from ..services import export_html, figure_describe
-from ..services.pipeline import ai_budget_for, run
+from ..services.pipeline import ai_budget_for, lecture_title, run
 
 log = logging.getLogger("hearing_note")
 router = APIRouter(prefix="/v1", tags=["변환"])
@@ -45,7 +45,7 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     """PDF를 받아 표·그림·수식 설명을 만든다. 그래프가 많으면 1~2분 걸릴 수 있다."""
     if pdf is None or not (pdf.filename or "").lower().endswith(".pdf"):
         raise ApiError(400, "INVALID_REQUEST", "PDF 파일을 선택해 주세요.")
-    lecture = lecture.strip() or "강의자료"
+    lecture = lecture_title(lecture, pdf.filename or "")   # 비워 두면 파일 이름
     job = uuid.uuid4().hex[:10]
 
     # 저작권 보호: 원본 PDF는 임시 폴더에만 두고, 변환이 끝나면 폴더째 지운다.
