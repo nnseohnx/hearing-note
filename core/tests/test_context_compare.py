@@ -35,8 +35,9 @@ def _pdf(tmp_path, bars=((48, 35, 22),)):
     return path
 
 
-def _fake_create(calls, fail_without=False):
-    """맥락이 있는 요청이면 '맥락' 설명을, 없으면 '그림만' 설명을 돌려준다."""
+def _fake_create(calls, fail_without=False, decorative_without=False, numbered=False):
+    """맥락이 있는 요청이면 '맥락' 설명을, 없으면 '그림만' 설명을 돌려준다.
+    numbered: 맥락 포함 요약을 캡션 번호로 시작한다 ("그림 1. 맥락 요약")"""
     def create(self, **kwargs):
         prompt = kwargs["messages"][0]["content"][1]["text"]
         calls.append(prompt)
@@ -44,8 +45,8 @@ def _fake_create(calls, fail_without=False):
         if fail_without and not context:
             raise anthropic.BadRequestError("bad", response=httpx.Response(400, request=httpx.Request("POST", "http://x")),
                                             body=None)
-        text = json.dumps({"seen": ["48"], "decorative": False, "kind": "막대그래프",
-                           "summary": "맥락 요약" if context else "그림만 요약",
+        text = json.dumps({"seen": ["48"], "decorative": decorative_without and not context, "kind": "막대그래프",
+                           "summary": ("그림 1. 맥락 요약" if numbered else "맥락 요약") if context else "그림만 요약",
                            "detail": "강의 흐름에 맞춘 설명" if context else "막대 99개가 보입니다",
                            "data": [], "data_source": "none", "evidence": []}, ensure_ascii=False)
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn")
@@ -155,3 +156,62 @@ def test_score_counts_preference_and_agreement(tmp_path):
     assert report["total"]["preference"] == "3/5 (60%)"
     assert report["total"]["preference_without_ties"] == "3/4 (75%)"
     assert report["agreement"] == "1/2 (50%)"   # 둘 다 답한 문항 1·2 중 1번만 같음
+
+
+def test_figure_number_prefix_is_removed_from_both_arms(tmp_path, monkeypatch):
+    """캡션을 본 맥락 포함 쪽만 '그림 1.'로 시작하면 평가자가 알아챈다. 서비스처럼 번호를 뗀다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(Messages, "create", _fake_create([], numbered=True))
+    out = tmp_path / "out"
+    cc.main(["run", str(_pdf(tmp_path)), "--out", str(out)])
+    row = _read(out / "평가지.csv")[0]
+    assert {row["A 요약"], row["B 요약"]} == {"맥락 요약", "그림만 요약"}
+    assert "<strong>요약:</strong> 그림 1." not in (out / "평가지.html").read_text(encoding="utf-8")   # 쪽 글의 캡션은 그대로
+
+
+def test_unreadable_pdf_is_skipped_and_others_continue(tmp_path, monkeypatch):
+    """깨진 PDF가 있어도 다른 PDF는 계속 설명하고, 읽지 못한 PDF는 이유와 함께 알린다."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(Messages, "create", _fake_create([]))
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    (folder / "a_broken.pdf").write_bytes(b"not a pdf")
+    _pdf(tmp_path).rename(folder / "b_good.pdf")
+    summary = cc.main(["run", str(folder), "--out", str(tmp_path / "out")])
+    assert summary["items"] == 1
+    assert summary["skipped"][0]["pdf"] == "a_broken.pdf" and "PDF를 읽지 못함" in summary["skipped"][0]["reason"]
+
+
+def test_figure_is_skipped_when_either_arm_says_decorative(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(Messages, "create", _fake_create([], decorative_without=True))
+    summary = cc.main(["run", str(_pdf(tmp_path)), "--out", str(tmp_path / "out")])
+    assert summary["items"] == 0 and cc.WITHOUT in summary["skipped"][0]["reason"]
+
+
+def test_context_arm_is_in_position_a_for_half_the_items(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(Messages, "create", _fake_create([]))
+    bars = tuple((10 + i, 20 + i, 30 + i) for i in range(6))
+    out = tmp_path / "out"
+    cc.main(["run", str(_pdf(tmp_path, bars=bars)), "--out", str(out)])
+    key = _read(out / "짝_정답.csv")
+    assert len(key) == 6 and sum(r["A"] == cc.WITH for r in key) == 3
+
+
+def test_csv_cells_that_look_like_formulas_are_quoted():
+    assert cc._cell("=HYPERLINK(1)") == "'=HYPERLINK(1)" and cc._cell("@x") == "'@x"
+    assert cc._cell("막대그래프입니다") == "막대그래프입니다" and cc._cell(None) == ""
+
+
+def test_score_reads_cp949_and_reports_missing_and_duplicated(tmp_path):
+    key = tmp_path / "짝_정답.csv"
+    _write(key, [{"문항": "1", "A": cc.WITH, "B": cc.WITHOUT}, {"문항": "2", "A": cc.WITHOUT, "B": cc.WITH},
+                 {"문항": "3", "A": cc.WITH, "B": cc.WITHOUT}])
+    sheet = tmp_path / "엑셀저장.csv"   # 한국어 윈도 엑셀의 'CSV (쉼표로 분리)'는 cp949
+    with open(sheet, "w", encoding="cp949", newline="") as f:
+        f.write("문항,선호\n1,A\n1,B\n2,같음\n")
+    report = cc.main(["score", "--key", str(key), str(sheet)])
+    ev = report["evaluators"][0]
+    assert ev[cc.WITH] == 1 and ev["같음"] == 1 and ev["answered"] == 2
+    assert ev["missing"] == ["3"] and ev["duplicated"] == ["1"]
