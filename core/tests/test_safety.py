@@ -292,3 +292,29 @@ def test_values_matching_only_axis_ticks_stay_estimates():
     # 이미 '확인함'인 표의 '약'도 뗀다. 숫자가 없는 표는 건드리지 않는다
     assert confirm_printed_values("label", [["a", "b"], ["x", "약 5"]], ["5"])[1] == [["a", "b"], ["x", "5"]]
     assert confirm_printed_values("none", [["a", "b"], ["x", "높음"]], ["5"]) == ("none", [["a", "b"], ["x", "높음"]])
+
+
+@pytest.mark.parametrize("inner_text, rows", [
+    # 퍼센트·단위가 붙은 눈금: 눈금 숫자와만 겹치는 어림값
+    (["100%", "80%", "60%", "40%", "20%", "0%", "A · B · C"],
+     [["항목", "비율"], ["A", "약 40%"], ["B", "약 60%"], ["C", "약 20%"]]),
+    (["40명", "20명", "0명", "A · B"], [["항목", "수"], ["A", "약 40"], ["B", "약 20"]]),
+    # 막대 하나에만 값이 적혀 있고(37) 나머지는 눈금으로 어림한 값
+    (["50", "40", "30", "20", "10", "0", "37", "A · B · C"],
+     [["항목", "값"], ["A", "약 20"], ["B", "37"], ["C", "약 40"]]),
+    # 띄어쓰기로 이어 붙은 눈금
+    (["0 20 40 60", "A · B"], [["항목", "값"], ["A", "약 20"], ["B", "약 40"]]),
+])
+def test_tick_estimates_are_not_confirmed(inner_text, rows):
+    """눈금 숫자와 겹칠 뿐인 어림값을 '원본 글자로 확인함'으로 바꾸면, 학생은 막대 높이로 어림한 값을 정확한 값으로 믿는다.
+    (코드 리뷰에서 찾은 경우들. 값 칸의 숫자는 눈금이 아닌 줄(값 글자)에 모두 있어야 확인한 값으로 본다)"""
+    from app.services.verify import confirm_printed_values
+    assert confirm_printed_values("estimate", rows, inner_text) == ("estimate", rows)
+
+
+def test_key_column_needs_other_columns_and_rows():
+    """열이 하나뿐이거나 행이 둘뿐인 표는 첫 열을 열쇠 열로 보지 않는다 (예전처럼 가장 큰·작은 값과 'n번째 행'으로 말한다)."""
+    single = summarize([["값"], ["1"], ["2"], ["3"]])
+    assert "값은 3번째 행이 3으로 가장 크고" in single["summary"] and single["sentences"][0] == "1번째 행: 값 1"
+    two_rows = summarize([["x", "y"], ["1", "5"], ["2", "7"]])
+    assert "x는" in two_rows["summary"] and "번째 행" in two_rows["summary"]

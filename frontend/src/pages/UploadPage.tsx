@@ -65,6 +65,10 @@ export function UploadPage() {
   // "다시 확인하기"를 눌렀는지. 누르면 단추가 사라지므로, 초점을 안내 문장으로 옮겨 제자리를 잃지 않게 한다
   const [retried, setRetried] = useState(false);
   const providerNote = useRef<HTMLParagraphElement>(null);
+  // 다시 확인한 결과를 알릴지. 초점이 가 있는 안내 문장이 조용히 바뀌면 스크린리더 사용자는 결과를 모른다
+  const tellProvider = useRef(false);
+  // 화면을 떠났는지. 떠나면서 멈춘 요청에는 '취소했습니다'를 알리지 않는다 (사용자가 누른 취소가 아니므로)
+  const left = useRef(false);
 
   useEffect(() => {
     if (noResult) navigate(".", { replace: true, state: null });
@@ -76,7 +80,10 @@ export function UploadPage() {
     function ask(attempt: number) {
       fetchProvider()
         .then((data) => {
-          if (alive) setProvider(data.provider);
+          if (!alive) return;
+          setProvider(data.provider);
+          if (tellProvider.current) announce(`현재 그래프 설명 방식: ${data.provider}`);
+          tellProvider.current = false;
         })
         .catch(() => {
           if (!alive) return;
@@ -84,6 +91,10 @@ export function UploadPage() {
             timer = window.setTimeout(() => ask(attempt + 1), PROVIDER_RETRY_MS * attempt);
           } else {
             setProvider("");
+            if (tellProvider.current) {
+              announce("그래프 설명 방식을 이번에도 확인하지 못했습니다. 잠시 뒤 다시 확인해 주세요.");
+            }
+            tellProvider.current = false;
           }
         });
     }
@@ -92,7 +103,7 @@ export function UploadPage() {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [providerCheck]);
+  }, [providerCheck, announce]);
 
   // 처리 중에는 1초마다 지난 시간을 늘린다
   useEffect(() => {
@@ -103,11 +114,18 @@ export function UploadPage() {
   }, [busy]);
 
   // 화면을 떠나면 기다리던 요청도 멈춘다
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      left.current = true;
+      abort.current?.abort();
+    },
+    [],
+  );
 
   function retryProvider() {
     setProvider(null);
     setRetried(true);
+    tellProvider.current = true;
     setProviderCheck((count) => count + 1);
     // 단추가 '확인하는 중' 문장으로 바뀐 뒤에 초점을 옮긴다
     window.setTimeout(() => providerNote.current?.focus(), 0);
@@ -148,6 +166,7 @@ export function UploadPage() {
     } catch (caught) {
       setBusy(false);
       if (isCanceled(caught)) {
+        if (left.current) return; // 다른 화면으로 가면서 멈춘 것: 알릴 것이 없다
         // 취소 단추가 사라지므로 초점을 변환 단추로 옮겨, 초점이 화면 맨 처음으로 튀지 않게 한다
         submitButton.current?.focus();
         announce("변환을 취소했습니다. 같은 파일이나 다른 파일로 다시 시작할 수 있습니다.");

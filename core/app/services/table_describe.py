@@ -71,7 +71,8 @@ def josa(word: str, pair: str) -> str:
 def _is_key_column(rows) -> bool:
     """첫 열이 x값·연도처럼 겹치지 않고 차례로 늘거나 주는 숫자 열인지. 그러면 행을 'n번째 행' 대신 그 값으로 가리킨다."""
     body = [r for r in rows[1:] if r]
-    if len(body) < 2 or not rows[0] or not rows[0][0].strip():
+    # 다른 열이 있어야 그 값으로 행을 가리킬 수 있고, 행이 둘뿐이면 차례로 는다는 것을 판단하기 어렵다
+    if len(body) < 3 or len(rows[0]) < 2 or not rows[0][0].strip():
         return False
     values = [to_number(r[0]) for r in body]
     if any(v is None for v in values):

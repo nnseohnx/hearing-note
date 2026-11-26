@@ -50,8 +50,9 @@ def lecture_title(lecture: str, filename: str) -> str:
     if not title:
         name = re.split(r"[\\/]", filename or "")[-1]           # 브라우저가 경로째 보내도 이름만
         name = re.sub(r"\.pdf$", "", name, flags=re.I)
-        title = re.sub(r"\s+", " ", name.replace("_", " ")).strip()
-    return title[:MAX_LECTURE_CHARS].strip() or DEFAULT_LECTURE
+        # 파일 이름은 아주 길 수 있어 자른다. 사용자가 적은 제목은 그대로 둔다 (말없이 자르지 않기)
+        title = re.sub(r"\s+", " ", name.replace("_", " ")).strip()[:MAX_LECTURE_CHARS].strip()
+    return title or DEFAULT_LECTURE
 
 
 def ai_budget_for(core_timeout: float) -> float:

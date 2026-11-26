@@ -274,7 +274,8 @@ def test_ask_claude_request_shape(monkeypatch):
     ("", "통계학_01.pdf", "통계학 01"),                   # 비우면 파일 이름 (밑줄은 띄어쓰기로)
     ("", r"C:\Users\me\미적분학-1주차.PDF", "미적분학-1주차"),   # 경로는 빼고 이름만
     ("", ".pdf", "강의자료"),                             # 파일 이름도 비면 '강의자료'
-    ("", "가" * 200 + ".pdf", "가" * 80),                 # 너무 긴 이름은 자른다
+    ("", "가" * 200 + ".pdf", "가" * 80),                 # 너무 긴 파일 이름은 자른다
+    ("나" * 100, "a.pdf", "나" * 100),                    # 사용자가 적은 제목은 자르지 않는다
 ])
 def test_lecture_title_defaults_to_file_name(lecture, filename, expected):
     """강의 제목을 비워 두면 '강의자료' 대신 올린 파일 이름을 제목으로 쓴다 (화면·탭 제목·오류 신고 메일에 쓰임)."""
@@ -320,7 +321,6 @@ def test_aihub_table_labels():
 
 def test_aihub_tables_match_labels():
     """실제 시범 데이터: 항목 이름이 축 눈금 숫자나 'n번째'로 채워지지 않는다."""
-    import pytest
     from app.services import aihub
     if not aihub.load():
         pytest.skip("AI Hub 데이터 없음")

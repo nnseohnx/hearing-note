@@ -14,7 +14,7 @@ interface FormulaItemProps {
 /**
  * 결과 화면의 수식 하나: 읽는 문장은 제목(h3)에 한 번만 두고, 구조(MathML)와 원문은 접어 둔다.
  * 뜻이 여러 가지인 기호가 있으면 "맥락으로 고름"(AI가 쪽 글을 보고 후보 중에서 고름) 또는
- * "확인 필요"(고르지 못해 기본 읽기)를 읽기 문장 앞에 알리고, 다른 후보는 접어 둔다.
+ * "확인 필요"(고르지 못해 기본 읽기)를 제목(읽기 문장) 바로 뒤에 알리고, 다른 후보는 접어 둔다.
  */
 export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: FormulaItemProps) {
   const headingId = `m${formula.no}`;

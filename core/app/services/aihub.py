@@ -49,8 +49,8 @@ def _table(ann: dict, horizontal: bool = False) -> list[list[str]]:
             labels, first = names, titles.get(key) or ""
             break
     else:
-        # 범례가 계열 이름으로 쓰이지 않았고 값 개수와 맞으면, 범례가 항목 이름이다 (원그래프)
-        if len(legend) == n and series[0].split("(")[0] != legend[0]:
+        # 범례가 계열 이름으로 쓰이지 않았고(계열 수와 다름) 값 개수와 맞으면, 범례가 항목 이름이다 (원그래프)
+        if len(legend) == n and len(legend) != len(data):
             labels = legend
     rows = [[first or "항목"] + series]
     for i in range(n):
