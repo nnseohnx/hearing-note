@@ -97,7 +97,7 @@ export function ResultPage() {
               <a href={target.href}>{target.label}</a>
             </span>
           ))}
-          . 링크를 누르면 그 자리로 가며, 제목 바로 아래의 "확인 필요" 안내를 봐 주세요.
+          . 링크를 누르면 그 자리로 가며, 바로 이어서 "확인 필요" 안내를 들을 수 있습니다.
         </p>
       )}
       {filtered.length > 0 && (

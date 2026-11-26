@@ -23,7 +23,7 @@ export function formulaNeedsCheck(formula: ResultFormula): boolean {
 /**
  * 결과 화면에서 "확인 필요"가 붙은 곳을 쪽 순서대로 모은다. 맨 위 요약에서 하나하나 링크로 알린다.
  * 쪽 알림(notices의 check), 그림, 수식, 장식 그림을 모두 센다. (표는 지금 따로 "확인 필요"를 붙이지 않는다)
- * 그림·수식은 제목(h3)으로 바로 가고, 제목이 없는 쪽 알림·장식 그림은 그 쪽 제목(h2)으로 간다.
+ * 그림·수식은 제목(h3)으로, 쪽 알림은 그 쪽 제목(h2)으로, 장식 그림은 쪽 끝 장식 목록의 그 항목(id d번호)으로 간다.
  * 내려받기 HTML(core/app/services/export_html.py 의 _check_targets)과 같은 규칙이다.
  */
 export function checkTargets(pages: ResultPage[]): CheckTarget[] {
@@ -43,7 +43,7 @@ export function checkTargets(pages: ResultPage[]): CheckTarget[] {
     }
     const decorations = (page.decorations ?? []).filter((d) => (d.warn ?? []).length > 0);
     for (const decoration of decorations) {
-      targets.push({ href: pageLink.href, label: `${page.number}쪽 장식 그림 ${decoration.no}` });
+      targets.push({ href: `#d${decoration.no}`, label: `${page.number}쪽 장식 그림 ${decoration.no}` });
     }
   }
   return targets;

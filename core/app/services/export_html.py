@@ -64,7 +64,7 @@ def _check_targets(result: dict) -> list[dict]:
     """결과 맨 위 '확인 필요' 요약의 링크들(href, label). 쪽 순서대로.
 
     쪽 알림(check), 그림(warn·checks), 수식(규칙에 없는 기호·변환 실패·고르지 못한 뜻), 장식 그림(warn)을 모두 센다.
-    그림·수식은 제목(h3)으로, 제목이 없는 쪽 알림·장식 그림은 쪽 제목(h2)으로 간다.
+    그림·수식은 제목(h3)으로, 쪽 알림은 쪽 제목(h2)으로, 장식 그림은 쪽 끝 장식 목록의 그 항목(id d번호)으로 간다.
     (화면 frontend/src/utils/checks.ts 의 checkTargets 와 같은 규칙)
     """
     targets = []
@@ -82,7 +82,7 @@ def _check_targets(result: dict) -> list[dict]:
                 targets.append({"href": f"#m{m['no']}", "label": f"{n}쪽 수식 {m['no']}"})
         for d in p.get("decorations") or []:
             if d.get("warn"):
-                targets.append({"href": f"#p{n}", "label": f"{n}쪽 장식 그림 {d['no']}"})
+                targets.append({"href": f"#d{d['no']}", "label": f"{n}쪽 장식 그림 {d['no']}"})
     return targets
 
 

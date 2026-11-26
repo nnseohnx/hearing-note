@@ -37,7 +37,7 @@ test("그림의 warn·checks와 쪽 알림, 수식, 장식 그림을 쪽 순서�
     { href: "#p2", label: "2쪽" },
     { href: "#f3", label: "2쪽 그림 3" },
     { href: "#m1", label: "2쪽 수식 1" },
-    { href: "#p2", label: "2쪽 장식 그림 1" },
+    { href: "#d1", label: "2쪽 장식 그림 1" },
   ]);
 });
 
