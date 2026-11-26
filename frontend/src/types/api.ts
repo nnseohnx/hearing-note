@@ -155,8 +155,14 @@ export interface ResultFigure {
   data_source: "label" | "estimate" | "image" | "none";
   /** AI가 든 근거 문장 중 AI에게 준 글에서 실제로 찾은 것만 */
   evidence: string[];
-  /** AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수. 0보다 크면 "확인 필요"로 보여 준다 */
+  /** AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수 (evidence_unfound 의 개수) */
   evidence_dropped: number;
+  /** 그 뺀 문장들. '참고'로 그대로 보여 준다("확인 필요"는 아니다). 예전 결과에는 없을 수 있다 */
+  evidence_unfound?: string[];
+  /** warn 숫자가 나온 설명 문장들. "확인 필요" 옆에 근거로 보여 준다. 예전 결과에는 없을 수 있다 */
+  warn_sentences?: string[];
+  /** 그림 속 글자 중 AI 설명에 빠진 것(원본 글자 그대로). 설명 뒤에 덧붙여 보여 준다. 예전 결과에는 없을 수 있다 */
+  missed_text?: string[];
   /** AI를 쓰지 못했을 때의 안내 문장. 없으면 null */
   note: string | null;
   /** 설명에 나왔지만 원본 글에서 찾지 못한 숫자. 화면에 "확인 필요"로 보여 준다 */
@@ -176,6 +182,8 @@ export interface ResultFigure {
 export interface ResultFormula {
   no: number;
   source: string;
+  /** 수식 바로 위에 적힌 이름 ('버블 정렬의 비교 횟수'). 없으면 빈 글자 (예전 결과에는 필드가 없을 수 있다) */
+  label?: string;
   latex: string;
   /** 최종 읽기. 맥락으로 고른 후보가 있으면 반영된 문장이다 */
   reading: string;

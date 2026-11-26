@@ -20,7 +20,11 @@ AI를 그만 부르는 때 (그만 부른 뒤의 그림·수식은 AI 없이 처
     요금을 쓰지 않게. 한도는 Backend 대기 시간에서 AI 호출 하나의 최악 시간을 뺀 값이다(ai_budget_for, 기본 350초).
     한도는 오류가 아니므로 쪽 알림은 짧게(level "limit"), 이유와 할 일(PDF 나누기)은 결과의 ai_time_limit 에 한 번만 남긴다
   같은 원본 이미지를 앞에서 설명했으면, 뒤 그림의 AI 설명이 실패해도 앞 설명을 옮기고 더해진 표시는 확인하지 못했다고 적는다.
-AI가 든 그림 설명의 근거 문장은 AI에게 준 글에서 실제로 찾아보고, 찾지 못한 문장은 빼고 개수(evidence_dropped)를 알린다.
+AI가 든 그림 설명의 근거 문장은 AI에게 준 글에서 실제로 찾아보고, 찾지 못한 문장은 근거에서 빼서 evidence_unfound 로 따로 보여 준다
+  (개수는 evidence_dropped). 근거를 뺀 것만으로는 '확인 필요'를 붙이지 않는다. '확인 필요'는 규칙으로 대조한 숫자(warn)와
+  설명↔값 표의 어긋남(checks)에만 붙이고, 숫자가 나온 설명 문장(warn_sentences)을 함께 보여 준다. (NVDA 테스트 2026-11-26 문제 4)
+그림 속 글자 중 AI 설명에 빠진 것(화살표로 시작하는 글, 다이어그램의 글)은 missed_text 에 원본 글자 그대로 담아 덧붙인다.
+  AI 설명은 실행마다 달라도, 그림에 적힌 글은 언제나 결과에 들어가게 하려는 것이다. (문제 3)
 """
 import base64
 import hashlib
@@ -36,8 +40,9 @@ from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
 from .glossary import build_glossary
-from .verify import (DOUBT_CHECK, NUM, check_data_source, checked_evidence, confirm_printed_values,
-                     consistency_checks, overused_numbers, unsupported_numbers)
+from .verify import (DOUBT_CHECK, NUM, check_data_source, checked_evidence_detail, confirm_printed_values,
+                     consistency_checks, item_count_matches, missed_inner_text, overused_numbers, sentences_with,
+                     unsupported_numbers)
 
 IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설명과 값 표의 글자·숫자를 원본 글자와 대조하지 못했습니다. "
                    "AI가 이미지를 보고 읽은 것이니 중요한 값은 원본 이미지로 확인해 주세요.")
@@ -120,8 +125,9 @@ def _ask_figure(f, ctx: dict, previous: dict | None = None, gave_up: list[str] |
     d["summary"] = strip_figure_number(d.get("summary", ""))
     d["changes"] = str(d.get("changes") or "") if previous else ""
     # 그림 속 글자는 AI에게 준 모양(' / '로 이음) 그대로도, 한 줄씩도 대조한다
-    d["evidence"], d["evidence_dropped"] = checked_evidence(
+    d["evidence"], d["evidence_unfound"] = checked_evidence_detail(
         d.get("evidence") or [], *ctx.values(), f.caption, " / ".join(f.inner_text), *f.inner_text)
+    d["evidence_dropped"] = len(d["evidence_unfound"])
     return d
 
 
@@ -145,6 +151,8 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
     image_only = f.kind == "image" and not f.inner_text and "seen" in raw   # AI가 답한 글자 없는 이미지
     transcript = " ".join(raw.get("seen") or []) if image_only else ""
     d["warn"] = unsupported_numbers(said, *own, ctx["prev"], ctx["next"], transcript)
+    # 값 표의 항목 수를 센 숫자('언어 5가지')는 원본에 적혀 있지 않아도 값 표와 맞으면 '확인 필요'로 보지 않는다
+    d["warn"] = [n for n in d["warn"] if not item_count_matches(n, said, data)]
     if image_only:
         cells = " ".join(str(c) for row in data for c in row)
         d["warn"] += [n for n in unsupported_numbers(cells, *own, transcript) if n not in d["warn"]]
@@ -162,6 +170,10 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
         doubted = before == "label" and d["data_source"] == "estimate"
     if image_only and (len(data) > 1 or NUM.search(said)):
         d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
+    # '확인 필요' 숫자가 나온 설명 문장을 함께 보여 준다 (학생이 어느 말을 의심해야 하는지 알게)
+    d["warn_sentences"] = sentences_with(d["warn"], d.get("summary", ""), d.get("detail", ""), d.get("changes", ""))
+    # 그림 속 글자 중 설명에 빠진 것(흐름도의 '← 다시 가운데 값 고르기')은 원본 글자 그대로 덧붙여 알린다
+    d["missed_text"] = missed_inner_text(f.inner_text, d.get("kind", ""), said)
     d["checks"] = consistency_checks(d.get("kind", ""), said, data)
     if doubted:
         d["checks"].append(DOUBT_CHECK)
@@ -397,7 +409,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
             broken = [f"{b}(글꼴 문제로 깨진 글자)" for b in p.broken_glyphs if b in m.latex or b in m.source]
             if broken:
                 d = {**d, "unknown": list(d.get("unknown", [])) + broken}
-            formulas.append({"no": n_math, "source": m.source, **d})
+            # label: 수식 바로 위에 적힌 이름 ('버블 정렬의 비교 횟수'). 제목에 넣어 무엇의 식인지 먼저 듣게 한다
+            formulas.append({"no": n_math, "source": m.source, "label": m.label, **d})
 
         notices = [{"level": "error", "message": e, "items": []} for e in p.errors]
         if math_failed:
