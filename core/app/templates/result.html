@@ -59,7 +59,7 @@
   {% for p in r.pages %}
     {% for t in p.tables %}<li><a href="#t{{ t.no }}">{{ p.number }}쪽 표 {{ t.no }}: {{ t.title }}</a></li>{% endfor %}
     {% for f in p.figures %}<li><a href="#f{{ f.no }}">{{ p.number }}쪽 그림 {{ f.no }}: {{ f.summary }}</a></li>{% endfor %}
-    {% for m in p.formulas %}<li><a href="#m{{ m.no }}">{{ p.number }}쪽 수식 {{ m.no }}: {{ m.reading|truncate(40) }}</a></li>{% endfor %}
+    {% for m in p.formulas %}<li><a href="#m{{ m.no }}">{{ p.number }}쪽 수식 {{ m.no }}: {{ m.label or m.reading|truncate(40) }}</a></li>{% endfor %}
   {% endfor %}
   </ol>
   {% if n_toc > 12 %}</details>{% endif %}
@@ -133,10 +133,16 @@
     <a href="#f{{ f.based_on.no }}">{{ f.based_on.page }}쪽 그림 {{ f.based_on.no }} 처음 설명으로 가기</a></p>
     {% if f.changes %}<p class="say"><strong>달라진 점:</strong> {{ f.changes }}</p>{% endif %}
     {% endif %}
-    {% if f.warn and f.data_source == "image" %}
-    <p class="warn"><strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에 있습니다: {{ f.warn|join(", ") }}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.</p>
-    {% elif f.warn %}
-    <p class="warn"><strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다: {{ f.warn|join(", ") }}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.</p>
+    {% if f.warn %}
+    <div class="warn">
+    {% if f.data_source == "image" %}
+      <p><strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에 있습니다: {{ f.warn|join(", ") }}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.</p>
+    {% else %}
+      <p><strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다: {{ f.warn|join(", ") }}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.</p>
+    {% endif %}
+      {% if f.warn_sentences %}<p>그 숫자가 나온 설명 문장:</p>
+      <ul>{% for s in f.warn_sentences %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+    </div>
     {% endif %}
     {% if f.checks %}
     <div class="warn">
@@ -144,12 +150,13 @@
       <ul>{% for c in f.checks %}<li>{{ c }}</li>{% endfor %}</ul>
     </div>
     {% endif %}
-    {% if f.evidence_dropped %}
-    <p class="warn"><strong>확인 필요:</strong> AI가 든 근거 문장 {{ f.evidence_dropped }}개를 원본 글에서 찾지 못해 뺐습니다. 설명에 원본에 없는 내용이 섞였을 수 있습니다.</p>
-    {% endif %}
     {% if f.note %}<p class="note">{{ f.note }}</p>{% endif %}
+    {# 그림에 적혀 있는데 AI 설명에 빠진 글은 원본 글자 그대로 덧붙인다 (AI 설명이 실행마다 달라도 그림의 글은 언제나 전한다) #}
+    {% if f.missed_text %}
+    <p class="say"><strong>그림 속 글 보충:</strong> 그림에 적혀 있지만 설명에 없는 글이 있습니다(원본 글자 그대로): {% for t in f.missed_text %}“{{ t }}”{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    {% endif %}
     <button type="button" class="speak" hidden data-target="f{{ f.no }}-say">이 설명 소리로 듣기</button>
-    <div id="f{{ f.no }}-say" hidden>{{ f.summary }}. {% if f.based_on and f.changes %}달라진 점: {{ f.changes }} {% endif %}{{ f.detail }}</div>
+    <div id="f{{ f.no }}-say" hidden>{{ f.summary }}. {% if f.based_on and f.changes %}달라진 점: {{ f.changes }} {% endif %}{{ f.detail }}{% if f.missed_text %} 그림 속 글 보충: {{ f.missed_text|join(", ") }}.{% endif %}</div>
     <details class="detail-box">
       <summary>그림 {{ f.no }} 상세 설명 보기</summary>
       <p class="say">{{ f.detail }}</p>
@@ -191,6 +198,15 @@
       <ul>{% for e in f.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
     </details>
     {% endif %}
+    {# 근거를 뺀 것만으로는 '확인 필요'를 붙이지 않는다. 뺀 문장을 그대로 보여 주어 학생이 스스로 판단하게 한다.
+       숫자는 따로 원본과 대조했고, 맞지 않으면 위에 '확인 필요'로 알린다 #}
+    {% if f.evidence_dropped %}
+    <details>
+      <summary>그림 {{ f.no }} 원본에서 찾지 못한 근거 문장 ({{ f.evidence_dropped }}개)</summary>
+      <p class="help">AI가 든 근거 문장 {{ f.evidence_dropped }}개를 원본 글에서 그대로 찾지 못해 근거 목록에서 뺐습니다. 설명 속 숫자는 이와 따로 원본과 대조했습니다{% if not f.warn %}(원본에 없는 숫자는 없었습니다){% endif %}.</p>
+      {% if f.evidence_unfound %}<ul>{% for e in f.evidence_unfound %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% endif %}
     <details class="img-box">
       <summary>그림 {{ f.no }} 원본 이미지 보기 (저시력 사용자용)</summary>
       <img src="{{ f.img }}" alt="그림 {{ f.no }} 원본. 내용은 위 설명과 같습니다.">
@@ -206,7 +222,11 @@
   <article class="item" aria-labelledby="m{{ m.no }}">
     {# 읽기 문장은 한 곳에만 둔다(두 번 읽지 않게). 짧으면 제목에, 길면 제목은 '수식 N'만 두고 바로 아래 문단에.
        긴 문장을 제목에 넣으면 제목으로 이동할 때마다 끝까지 듣게 되고 제목 목록도 훑기 어렵다 (화면의 FormulaItem 과 같음) #}
-    {% if m.reading|length > 60 %}
+    {# 수식 위에 적힌 이름이 있으면 제목은 '수식 N: 이름', 읽기는 바로 아래 문단 (무엇의 식인지 먼저 듣는다) #}
+    {% if m.label %}
+    <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.label }}</h3>
+    <p class="say">{{ m.reading }}</p>
+    {% elif m.reading|length > 60 %}
     <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}</h3>
     <p class="say">{{ m.reading }}</p>
     {% else %}
@@ -246,8 +266,10 @@
     {% endif %}
     {% if m.mathml %}
     <details>
-      <summary>수식 {{ m.no }} 구조로 탐색하기 (MathML)</summary>
-      <p class="help">분수·첨자를 한 부분씩 탐색할 수 있습니다. NVDA는 MathCAT 추가 기능을 설치해야 하고, JAWS와 VoiceOver는 따로 설치하지 않아도 됩니다. 탐색이 안 되면 위의 읽기 문장을 들어 주세요.</p>
+      <summary>수식 {{ m.no }} 구조로 탐색하기 (MathML, 영어로 읽힐 수 있음)</summary>
+      {# 펼치면 한국어 읽기를 먼저 듣는다. 스크린리더는 아래 MathML을 영어 규칙으로 읽는다 (NVDA 2026.3에서 확인) #}
+      <p class="say"><strong>한국어 읽기:</strong> {{ m.reading }}</p>
+      <p class="help">아래 수식은 분수·첨자를 한 부분씩 탐색할 수 있지만, 스크린리더가 영어로 읽습니다. NVDA는 2026.1부터 수식 읽기 기능(MathCAT)이 들어 있어 따로 설치하지 않아도 되지만, 한국어 규칙이 없어 영어로 읽습니다. 한국어로 들으려면 위의 한국어 읽기를 들어 주세요.</p>
       <div class="math">{{ m.mathml|safe }}</div>
     </details>
     {% endif %}

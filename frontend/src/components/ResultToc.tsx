@@ -26,7 +26,7 @@ export function ResultToc({ pages }: { pages: ResultPage[] }) {
     ...page.formulas.map((formula) => (
       <li key={`m${formula.no}`}>
         <a href={`#m${formula.no}`}>
-          {page.number}쪽 수식 {formula.no}: {shorten(formula.reading)}
+          {page.number}쪽 수식 {formula.no}: {formula.label || shorten(formula.reading)}
         </a>
       </li>
     )),

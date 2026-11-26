@@ -596,10 +596,66 @@ def _only(node):
     return node
 
 
+def _is_func_head(node) -> bool:
+    """sin·log 처럼 바로 뒤의 글자 하나를 인자로 받는 함수 이름인지 (log_2, sin^2 처럼 첨자가 붙은 것도)."""
+    if node[0] == "script":
+        node = _only(node[1])
+    return node is not None and node[0] == "sym" and node[1] in _FUNC_SYMS
+
+
+def _big_o_arg(nodes: list, at: int) -> bool:
+    """nodes[at] 의 '(' 부터 짝이 맞는 ')' 까지가 빅오의 인자로 보이는지. 맨 바깥에 쉼표가 있거나('O(0, 0)')
+    숫자만 있으면('O(0)') 원점 O 의 좌표로 보고 빅오로 읽지 않는다. 'O(1)'만은 빅오로 본다. (코드 리뷰 2026-11-26)"""
+    depth, inner = 0, []
+    for n in nodes[at:]:
+        if n == ("sym", "("):
+            depth += 1
+            if depth == 1:
+                continue
+        elif n == ("sym", ")"):
+            depth -= 1
+            if depth == 0:
+                break
+        if depth == 1 and n == ("sym", ","):
+            return False
+        inner.append(n)
+    if inner and all(m[0] == "num" for m in inner) and inner != [("num", "1")]:
+        return False
+    return True
+
+
+def _read_seq(nodes: list, unknown: list) -> str:
+    """나란히 놓인 노드를 차례로 읽는다. 듣기만 해서는 다른 식으로 들리는 자리에 말을 더한다 (NVDA 테스트 2026-11-26).
+    - 빅오: 'O(' 의 대문자 O 는 '빅오'(원점 좌표 'O(0, 0)'은 빼고). 영문자 '오'로 읽으면 숫자 0 과 헷갈리고, 교과서식 읽기도 아니다
+    - 함수 인자의 끝: 'log_2 n + 1' 처럼 함수 이름 + 글자 하나 뒤에 +·− 가 이어지면 '로그 n 끝,' 으로 끊는다
+      ('밑이 2 인 로그 n 플러스 1'은 log_2(n + 1)과 같은 소리였다)
+    - 계수 뒤 거듭제곱: 'n x^{n−1}' 처럼 글자 뒤에 지수가 긴 거듭제곱이 오면 '곱하기'를 넣는다
+      ('n x 의 n 마이너스 1 제곱'은 (n x)^{n−1} 로도 들렸다). 지수가 한 글자인 '2 x 제곱'과
+      글자 없는 지수('A A^{-1}'의 '역')는 그대로 둔다"""
+    parts = []
+    for k, n in enumerate(nodes):
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else None
+        if n == ("var", "O") and nxt == ("sym", "(") and _big_o_arg(nodes, k + 1):
+            parts.append("빅오")
+            continue
+        p = _read(n, unknown)
+        if p:
+            parts.append(p)
+        if (nxt is not None and nxt[0] == "script" and nxt[2] is None and nxt[3] is not None
+                and not _is_simple(nxt[3]) and n[0] in ("var", "num")
+                and any(m[0] == "var" for m in (_only(nxt[3])[1] if _only(nxt[3])[0] == "group" else []))
+                and _only(nxt[1]) is not None and _only(nxt[1])[0] == "var"):
+            parts.append("곱하기")
+        if (k >= 1 and _is_func_head(nodes[k - 1]) and n[0] in ("var", "num")
+                and nxt in (("sym", "+"), ("sym", "-"))):
+            parts.append("끝,")
+    return " ".join(parts)
+
+
 def _read(node, unknown: list) -> str:
     kind = node[0]
     if kind == "group":
-        return " ".join(p for p in (_read(n, unknown) for n in node[1]) if p)
+        return _read_seq(node[1], unknown)
     if kind in ("num", "var", "text", "char"):
         return node[1]
     if kind == "said":   # 맥락으로 고른 자리: 고른 후보의 읽기를 그대로 쓴다

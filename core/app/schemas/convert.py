@@ -44,7 +44,10 @@ class FigureItem(BaseModel):
     # image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
     data_source: Literal["label", "estimate", "image", "none"] = "none"
     evidence: list[Text] = []  # AI가 든 근거 문장 중 AI에게 준 글에서 실제로 찾은 것만
-    evidence_dropped: int = 0  # AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수 → 화면에 "확인 필요"
+    evidence_dropped: int = 0  # AI가 근거라고 들었지만 그 글에서 찾지 못해 뺀 문장 수 (evidence_unfound 의 개수)
+    evidence_unfound: list[Text] = []   # 그 뺀 문장들. 화면에 '참고'로 그대로 보여 준다 ('확인 필요'는 아니다)
+    warn_sentences: list[Text] = []     # warn 숫자가 나온 설명 문장들. '확인 필요' 옆에 근거로 보여 준다
+    missed_text: list[Text] = []        # 그림 속 글자 중 AI 설명에 빠진 것 (원본 글자 그대로). 설명 뒤에 덧붙여 보여 준다
     note: str | None = None
     warn: list[Text] = []      # 원본 글에서 찾지 못한 숫자 → 화면에 "확인 필요"
     checks: list[Text] = []    # 설명 글과 값 표가 서로 맞지 않는 점 → 화면에 "확인 필요"
@@ -102,6 +105,7 @@ class FormulaChoice(BaseModel):
 class FormulaItem(BaseModel):
     no: int
     source: Text = ""
+    label: Text = ""           # 수식 바로 위에 적힌 이름 ('버블 정렬의 비교 횟수'). 없으면 빈 글자 → 제목에 넣는다
     latex: Text = ""
     reading: Text = ""         # 최종 읽기 (맥락으로 고른 후보가 있으면 반영된 것)
     mathml: str = ""           # 구조만 담는다. alttext 는 최종 읽기
