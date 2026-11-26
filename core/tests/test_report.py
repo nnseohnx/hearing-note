@@ -607,3 +607,43 @@ def test_image_with_text_layer_keeps_strict_check(tmp_path, monkeypatch):
     assert f["inner_text"]                            # 그림 안 글자가 잡혔다
     assert "152,183" in f["warn"] and "999" in f["warn"]
     assert f["data_source"] == "estimate" and not f.get("note")
+
+
+def test_download_html_fills_empty_row_header():
+    """값 표에서 첫 칸이 빈 행도 행 머리글에 "(빈칸)"을 넣는다. 비어 있으면 스크린리더가 그 행에서 아무 말도 하지 않는다.
+    (곤충생태학 강의자료의 그림 값 표에서 찾음: ['', '', 'Current', '21,197', …])"""
+    r = {"lecture": "강의", "n_pages": 1, "n_tables": 0, "n_figures": 1, "n_formulas": 0,
+         "pages": [{"number": 1, "title": "가", "tables": [], "formulas": [], "notices": [], "decorations": [],
+                    "figures": [{"no": 1, "kind": "표", "summary": "요약", "detail": "자세히", "img": "data:,",
+                                 "data": [["구분", "값"], ["가", "1"], ["", "2"]], "data_source": "label"}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "AI 없음")
+    assert '<th scope="row"></th>' not in html
+    assert '<th scope="row">(빈칸)</th>' in html and '<th scope="row">가</th>' in html
+
+
+def _window_deck(tmp_path, screens: list[list[str]]) -> str:
+    """쪽마다 같은 창 테두리 이미지 위에 다른 글자(명령창 내용)를 얹은 PDF. (수치해석 6장의 MATLAB 화면 모양)"""
+    frame = _image(400, 280, seed=5)
+    doc = pymupdf.open()
+    for i, lines in enumerate(screens):
+        page = doc.new_page(width=960, height=540)
+        page.insert_text((60, 60), f"{i + 1}쪽 예제", fontsize=24, fontname=KOREAN)
+        page.insert_image(pymupdf.Rect(280, 150, 680, 430), stream=frame)
+        for j, line in enumerate(lines):
+            page.insert_text((300, 190 + 22 * j), line, fontsize=12)
+    return _save(doc, tmp_path)
+
+
+def test_same_frame_with_different_text_is_not_based_on_first(tmp_path, monkeypatch):
+    """원본 이미지(창 테두리)가 같아도 얹은 글자가 다르면 다른 그림이다. 앞 그림의 설명을 주지 않고 따로 설명한다.
+    (같은 글자에 표시만 더한 그림은 지금처럼 앞 설명을 준다)"""
+    calls = _fake_claude_seeing_changes(monkeypatch)
+    a = [">> x=fzero(@(x) x^2-9, -4)", "x =", "-3", ">> x=fzero(@(x) x^2-9, 4)", "x =", "3"]
+    b = [">> p=[1 -3.5 2.75 2.125]", ">> roots(p)", "ans =", "2.0000", "-0.5000", "1.2500"]
+    pdf = _window_deck(tmp_path, [a, b, a + ["% here"]])
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert len(figs) == 3
+    assert figs[1]["based_on"] is None and figs[1]["changes"] == ""   # 내용이 다른 화면
+    assert figs[2]["based_on"] == {"page": 1, "no": 1}                # 같은 화면에 글자 하나만 더함
+    assert sum(1 for prompt, _ in calls if "앞 그림" in prompt) == 1

@@ -520,8 +520,64 @@ def _word_lines(words) -> list[list]:
     return [sorted(line, key=lambda w: w[0]) for line in lines]
 
 
-def _cell_text(page, cell) -> str:
-    """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)"""
+CELL_BAR_MIN_H = 6     # 칸 안의 짧은 세로선을 절댓값 막대로 보는 높이 (pt). 이보다 짧으면 장식·밑줄 조각
+CELL_BAR_EDGE = 2      # 칸 테두리에서 이만큼 안쪽에 있어야 막대로 본다 (칸 선 자체를 막대로 잡지 않게)
+CELL_SPACE_GAP = 0.25  # 글자 사이가 줄 높이의 이만큼보다 벌어지면 띄어 쓴다
+
+
+def _cell_bars(drawings, cell) -> list[tuple]:
+    """칸 안에 선 하나로 따로 그린 짧은 세로선(수식편집기가 그린 절댓값 막대). → 단어 모양 (x0, y0, x1, y1, '|')
+    수치해석 6장의 반복 계산표 머리글 |ε_a| (%) 는 막대가 글자가 아니라 선이라 칸 글자에서 빠졌다."""
+    if cell is None:
+        return []
+    rect = pymupdf.Rect(cell)
+    out = []
+    for d in drawings:
+        items = d.get("items") or []
+        if len(items) != 1 or items[0][0] != "l":
+            continue
+        a, b = items[0][1], items[0][2]
+        top, bottom = min(a.y, b.y), max(a.y, b.y)
+        if (abs(a.x - b.x) > 0.6 or not CELL_BAR_MIN_H <= bottom - top < rect.height
+                or not rect.x0 + CELL_BAR_EDGE < a.x < rect.x1 - CELL_BAR_EDGE
+                or top < rect.y0 - 1 or bottom > rect.y1 + 1):
+            continue
+        out.append((a.x, top, a.x, bottom, "|"))
+    return out
+
+
+def _chars_text(page, cell, bars) -> str:
+    """칸 글자를 낱자 단위로 가로 가운데 순서에 맞춰 잇고, 막대(bars)를 그 자리에 끼운다.
+    PyMuPDF 단어는 아래첨자를 앞 글자와 한 단어로 붙이며 순서를 뒤집기도 한다(ε_t 가 'tε').
+    큰 ε 의 글자 상자가 첨자 t 와 막대까지 덮으므로 왼쪽 끝이 아니라 가운데로 줄 세운다."""
+    rect = pymupdf.Rect(cell)
+    chars = []
+    for block in page.get_text("rawdict", clip=rect)["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                for c in span["chars"]:
+                    x0, y0, x1, y1 = c["bbox"]
+                    if c["c"].strip() and rect.contains(pymupdf.Point((x0 + x1) / 2, (y0 + y1) / 2)):
+                        chars.append((x0, y0, x1, y1, c["c"]))
+    out = []
+    for line in _word_lines(chars + list(bars)):
+        line.sort(key=lambda w: (w[0] + w[2]) / 2)
+        gap = CELL_SPACE_GAP * max(w[3] - w[1] for w in line)
+        text = ""
+        for i, w in enumerate(line):
+            if i and w[0] - line[i - 1][2] > gap:
+                text += " "
+            text += w[4]
+        out.append(text)
+    return " ".join(out)
+
+
+def _cell_text(page, cell, drawings=()) -> str:
+    """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)
+    선으로 그린 절댓값 막대가 짝으로 있는 칸만 낱자 단위로 다시 읽는다(_chars_text). 다른 칸은 예전과 같다."""
+    bars = _cell_bars(drawings, cell)
+    if bars and len(bars) % 2 == 0:
+        return _chars_text(page, cell, bars)
     return " ".join(w[4] for line in _word_lines(_cell_words(page, cell)) for w in line)
 
 
@@ -2158,7 +2214,7 @@ def _extract_doc(doc) -> list[Page]:
                         stacked = _stacked_rows(page, r.cells)
                     except Exception:   # 나누다 실패하면 예전처럼 한 행으로 둔다
                         stacked = None
-                    rows += stacked or [[_cell_text(page, c) for c in r.cells]]
+                    rows += stacked or [[_cell_text(page, c, drawings) for c in r.cells]]
                 box, height = pymupdf.Rect(t.bbox), page.rect.height
                 rows = _trim_table([r for r in rows if any(r)], running,
                                    top=box.y0 <= page.rect.y0 + height * RUNNING_EDGE,

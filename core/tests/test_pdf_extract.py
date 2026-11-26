@@ -2339,3 +2339,21 @@ def test_stacked_scripts_are_not_joined_wrongly():
                          _ch("j", 140, 306, 14)]) == "x_{i}+y_{j}"
     # 분수 바로 뒤의 위첨자 하나: 본 줄 글자 크기(big)로 재면 위첨자다 (그 덩이의 가장 큰 글자를 본 글자로 보지 않게)
     assert _script_join([_ch("2", 100, 294, 14)], mid=300, big=20) == "^{2}"
+
+
+def test_drawn_bars_in_table_header_become_absolute_value(tmp_path):
+    """머리글 칸 안에 선 하나씩으로 그린 절댓값 막대를 '|'로 되살리고, 첨자를 본 글자 뒤에 둔다.
+    (수치해석 6장의 반복 계산표 머리글 |ε_a| (%) 가 'ε a (%)', |ε_t| (%) 가 'tε (%)' 로 뽑혔다)
+    막대가 없는 칸과 몸통 칸은 예전처럼 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _grid_table(page, [["i", "", "x"], ["0", "100.000", "0.5"], ["1", "76.322", "0.6"], ["2", "35.135", "0.7"]])
+    # 가운데 칸(300~450, 130~166): | ε_t | (%)
+    page.insert_text((320, 154), "ε", fontsize=16, fontname=KOREAN)
+    page.insert_text((329, 158), "t", fontsize=10, fontname=KOREAN)
+    page.insert_text((345, 154), "(%)", fontsize=14, fontname="Times-Roman")
+    for x in (316, 336):
+        page.draw_line((x, 138), (x, 160), color=(0, 0, 0), width=0.9)
+    rows = extract(_save(doc, tmp_path))[0].tables[0].rows
+    assert rows[0] == ["i", "|εt| (%)", "x"]
+    assert rows[1] == ["0", "100.000", "0.5"]

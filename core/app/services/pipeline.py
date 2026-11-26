@@ -111,6 +111,35 @@ def strip_figure_number(summary: str) -> str:
     return re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "", summary or "", flags=re.I) or "설명 없음"
 
 
+SAME_BASE_MIN_WORDS = 5      # 두 그림 모두 그림 속 낱말이 이만큼 있어야 글자로 가른다 (사진 위 짧은 이름표는 가르지 않는다)
+SAME_BASE_MIN_SHARED = 0.8   # 적은 쪽 낱말 중 이만큼이 겹쳐야 '같은 원본에 표시만 더한 그림'으로 본다
+
+
+def _words(lines: list[str]) -> frozenset[str]:
+    return frozenset(w for w in re.split(r"[\s·]+", " ".join(lines)) if w)
+
+
+def _base_group(f, groups: dict) -> str | None:
+    """같은 원본 이미지 위에 표시만 더한 그림끼리 같은 묶음 이름을 준다. 원본 이미지가 없으면 None.
+
+    원본 이미지가 같아도 그 위에 얹은 글자가 다르면 다른 그림이다. 예) 수치해석 6장은 MATLAB 창 테두리 이미지 하나를
+    26·28·29·31·32·33쪽에서 같이 쓰고 명령창 내용은 글자로 얹었다. 이것을 한 묶음으로 보면 AI가 다른 예제(x^2-9)의
+    설명을 받아 '앞 그림과 달라진 점'을 말하고, 그 숫자(9)가 이 쪽에 없다고 '확인 필요'가 붙었다.
+    그래서 두 그림 모두 그림 속 낱말이 SAME_BASE_MIN_WORDS 개 이상인데 적은 쪽 낱말의 SAME_BASE_MIN_SHARED 미만만 겹치면 새 묶음으로 본다.
+    groups 는 {원본 지문: [(묶음 이름, 첫 그림의 낱말)]}. 쪽 순서대로 부르면 _prefetch_ai 와 run 이 같은 묶음을 얻는다."""
+    if not f.source_digest:
+        return None
+    words = _words(f.inner_text)
+    known = groups.setdefault(f.source_digest, [])
+    for name, first in known:
+        small = min(len(first), len(words))
+        if small < SAME_BASE_MIN_WORDS or len(first & words) >= SAME_BASE_MIN_SHARED * small:
+            return name
+    name = f"{f.source_digest}#{len(known)}"
+    known.append((name, words))
+    return name
+
+
 def _ask_figure(f, ctx: dict, previous: dict | None = None, gave_up: list[str] | None = None) -> dict:
     """AI(또는 기본 안내)의 설명. 숫자는 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
     근거 문장은 AI에게 준 글(이 그림을 처음 설명할 때의 맥락)과 여기서 대조해 둔다.
@@ -187,7 +216,7 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
     시간 한도·포기 이유(gave_up)는 여러 일이 동시에 채울 수 있다. 맨 앞 이유 하나만 읽으므로 어느 것이 먼저 들어가든
     결과는 깨지지 않지만, 먼저 들어간 이유가 시간 한도인지 연결 오류인지에 따라 쪽 알림이 limit 또는 error 가 된다."""
     figures, maths = {}, {}
-    first, later, digest_first, seen, where = [], [], {}, set(), {}
+    first, later, digest_first, seen, where, groups = [], [], {}, set(), {}, {}
     for i, p in enumerate(pages):
         ctx = _ctx(pages, i, lecture)
         for f in p.figures:
@@ -195,12 +224,13 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
             if key in seen:
                 continue
             seen.add(key)
-            if f.source_digest and f.source_digest in digest_first:
-                later.append((key, f, ctx, f.source_digest))
-                where[key] = (f, ctx, f.source_digest)
+            group = _base_group(f, groups)
+            if group and group in digest_first:
+                later.append((key, f, ctx, group))
+                where[key] = (f, ctx, group)
             else:
-                if f.source_digest:
-                    digest_first[f.source_digest] = key
+                if group:
+                    digest_first[group] = key
                 first.append((i, key, f, ctx))
                 where[key] = (f, ctx, None)
 
@@ -293,6 +323,7 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
     # 원본 이미지 지문 → 그 원본으로 처음 설명한 (장식이 아닌) 그림 {"key": 잘라 낸 그림 지문, "page", "no", "summary", "detail"}
     # AI 설명이 실패한 그림은 넣지 않는다 (실패한 설명을 앞 설명으로 주지 않게)
     origins: dict[str, dict] = {}
+    groups: dict = {}   # _base_group 의 묶음 기록 (_prefetch_ai 와 같은 순서로 불러 같은 묶음을 얻는다)
     # 다시 해도 안 될 실패(틀린 키, 연결 안 됨)가 나거나 시간 한도를 넘으면 이유가 담긴다. 담긴 뒤로는 AI를 부르지 않는다
     # (그림과 수식은 따로 센다: 그림 설명이 실패해도 수식 뜻 고르기는 될 수 있고, 그 반대도 그렇다)
     figure_gave_up: list[str] = []
@@ -325,7 +356,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
         for f in p.figures:
             key = hashlib.sha256(f.png).hexdigest()
             entry = cache.get(key)
-            origin = origins.get(f.source_digest) if f.source_digest else None
+            group = _base_group(f, groups)
+            origin = origins.get(group) if group else None
             if origin is not None and origin["key"] == key:
                 origin = None   # 처음 그림과 똑같은 그림: same_as 로 알린다
             previous = {k: origin[k] for k in ("summary", "detail")} if origin else None
@@ -374,8 +406,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
                 entry["fig"] = {"page": p.number, "no": n_fig}
             if failed:
                 ai_failed.append((n_fig, failed))
-            elif f.source_digest and f.source_digest not in origins and not reused:
-                origins[f.source_digest] = {"key": key, "page": p.number, "no": n_fig, "kind": d.get("kind", "기타"),
+            elif group and group not in origins and not reused:
+                origins[group] = {"key": key, "page": p.number, "no": n_fig, "kind": d.get("kind", "기타"),
                                             "summary": d.get("summary", ""), "detail": d.get("detail", "")}
             based_on = {"page": origin["page"], "no": origin["no"]} if origin else None
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,

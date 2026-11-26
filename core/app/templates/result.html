@@ -87,7 +87,7 @@
       <thead><tr>{% for h in t.rows[0] %}<th scope="col">{{ h or ("항목" if loop.first else "(빈칸)") }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for row in t.rows[1:] %}<tr>
-        {% for c in row %}{% if loop.first and t.row_header %}<th scope="row">{{ c }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}
+        {% for c in row %}{% if loop.first and t.row_header %}<th scope="row">{{ c or "(빈칸)" }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}
       </tr>{% endfor %}
       </tbody>
     </table>
@@ -140,7 +140,7 @@
     <table>
       <caption>그림 {{ f.no }}에서 읽은 값 ({% if f.data_source == "label" %}그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함{% elif f.data_source == "image" %}AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함{% elif f.data_source == "estimate" %}AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함{% else %}숫자 없이 AI가 그림에서 읽은 글자를 정리함{% endif %})</caption>
       <thead><tr>{% for h in f.data[0] %}<th scope="col">{{ h or ("항목" if loop.first else "(빈칸)") }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+      <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c or "(빈칸)" }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
     </table>
     </div>
     {% if f.same_as %}</details>{% endif %}
