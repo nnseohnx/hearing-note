@@ -8,7 +8,9 @@
   - 표 요약이 빈 행에서 멈추지 않는다, 오래된 결과 HTML은 지운다, PDF를 다 읽으면 파일을 닫는다
 AI는 가짜 응답으로 대신한다(요금 없음).
 """
+import json
 import os
+import threading
 import time
 
 import anthropic
@@ -19,7 +21,7 @@ from app.schemas.convert import ConvertResult
 from app.services import export_html
 from app.services import figure_describe as fd
 from app.services.pdf_extract import extract
-from app.services.pipeline import ai_budget_for, run, time_limit_message
+from app.services.pipeline import LIMIT_FIGURE_NOTE, ai_budget_for, run, time_limit_message
 from app.services.table_describe import summarize
 from app.services.verify import checked_evidence
 from tests.test_pdf_extract import _image
@@ -115,9 +117,50 @@ def test_pipeline_time_budget_skips_ai(tmp_path, monkeypatch):
     pdf = _deck(tmp_path, 2, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
     r = run(pdf, "t", ai_time_budget=0)
     assert calls == []
+    # 시간 한도는 '오류'가 아니다. 긴 이유와 할 일(PDF 나누기)은 결과 맨 위에 한 번만, 쪽과 그림 자리에는 짧게
+    assert r["ai_time_limit"] == {"message": time_limit_message(0), "pages": [1]}
     notice = r["pages"][0]["notices"][0]
-    assert notice["level"] == "error" and time_limit_message(0) in notice["message"]
-    assert r["pages"][0]["figures"][0]["note"]                   # 그림 자리에도 기본 안내라고 적는다
+    assert notice["level"] == "limit" and time_limit_message(0) not in notice["message"]
+    assert r["pages"][0]["figures"][0]["note"] == LIMIT_FIGURE_NOTE   # 그림 자리에도 AI 설명이 없다고 적는다
+    ConvertResult.model_validate(r)
+
+
+def test_rate_limited_figure_is_asked_again_alone(tmp_path, monkeypatch):
+    """한꺼번에 부르다 분당 요청 한도(429)에 걸린 그림은 끝난 뒤 하나씩 한 번 더 부른다. (코드 리뷰: 낮은 등급 키에서
+    한꺼번에 부르면 예전보다 더 실패할 수 있다)"""
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+                              if n == 2 else {"summary": f"설명 {n}"})
+    monkeypatch.setattr(fd, "FIGURE_CALL_RETRIES", 0, raising=False)
+    pdf = _deck(tmp_path, 3, {i: [((280, 150, 680, 430), _image(400, 280, seed=i + 1))] for i in range(3)})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert len(calls) == 4                                       # 3번 + 한도에 걸린 1개를 한 번 더
+    assert all(f["summary"].startswith("설명") for f in figs)
+    assert all(p["notices"] == [] for p in r["pages"])
+
+
+def test_pipeline_calls_ai_for_several_figures_at_once(tmp_path, monkeypatch):
+    """그림이 많으면 AI를 한꺼번에 여러 개 부른다. (하나씩 부르면 곤충생태학 112개 중 34개만 시간 한도 안에 설명했다)
+    처음 하나는 혼자 먼저 부르고, 결과의 그림 번호와 순서는 쪽 순서 그대로다."""
+    lock, state = threading.Lock(), {"now": 0, "most": 0, "calls": 0}
+
+    def answer(png, prompt, schema=None):
+        with lock:
+            state["now"] += 1
+            state["calls"] += 1
+            state["most"] = max(state["most"], state["now"])
+        time.sleep(0.15)
+        with lock:
+            state["now"] -= 1
+        return json.dumps({"seen": [], "decorative": False, "kind": "사진", "summary": "사진", "detail": "사진.",
+                           "data": [], "data_source": "none", "evidence": []}, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    pdf = _deck(tmp_path, 6, {i: [((280, 150, 680, 430), _image(400, 280, seed=i + 1))] for i in range(6)})
+    r = run(pdf, "t")
+    assert state["calls"] == 6 and state["most"] >= 2
+    assert [f["no"] for p in r["pages"] for f in p["figures"]] == [1, 2, 3, 4, 5, 6]
 
 
 def test_time_budget_without_key_adds_no_notice(tmp_path, monkeypatch):
@@ -249,19 +292,39 @@ def test_pdf_is_closed_after_extract(tmp_path):
     assert not os.path.exists(pdf)
 
 
-def test_download_html_reads_formula_once():
-    """내려받기 HTML: 수식 읽기 문장은 제목(h3)에 한 번만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+@pytest.mark.parametrize("source, in_heading", [("x^{2} + 1 = 0", True), ("{f(x + h) − f(x)} / h", False)],
+                         ids=["짧은수식", "긴수식"])
+def test_download_html_reads_formula_once(source, in_heading):
+    """내려받기 HTML: 수식 읽기 문장은 한 곳에만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+    짧으면 제목(h3)에, 60자보다 길면 제목은 '수식 N'만 두고 바로 아래 문단에. (긴 제목은 제목 이동마다 끝까지 듣게 된다)
     (소리 내어 읽기 단추가 읽는 숨긴 글은 화면·스크린리더에 나오지 않으므로 빼고 센다)"""
     from app.services.math_describe import describe
-    reading = "중괄호 열고 f 괄호 열고 x 플러스 h 괄호 닫고 마이너스 f 괄호 열고 x 괄호 닫고 중괄호 닫고 나누기 h"
-    d = describe("{f(x + h) − f(x)} / h")
-    formula = {"no": 1, "source": "{f(x + h) − f(x)} / h", "latex": d["latex"], "reading": d["reading"],
+    d = describe(source)
+    reading = d["reading"]
+    formula = {"no": 1, "source": source, "latex": d["latex"], "reading": reading,
                "mathml": d["mathml"], "unknown": [], "ok": True}
     html = export_html.render({"lecture": "t", "n_pages": 1, "n_formulas": 1,
                                "pages": [{"number": 1, "title": "", "formulas": [formula]}]}, "Claude")
-    assert f'수식 1: {reading}</h3>' in html
-    shown = html.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
-    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳(제목)만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+    assert (len(reading) <= 60) == in_heading
+    if in_heading:
+        assert f'수식 1: {reading}</h3>' in html
+    else:
+        assert '>수식 1</h3>' in html and f'<p class="say">{reading}</p>' in html
+    item = html.split('aria-labelledby="m1"')[1].split("</article>")[0]   # 목차의 줄은 빼고 수식 자리만 본다
+    shown = item.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
+    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+
+
+def test_download_html_long_toc_is_folded_and_empty_corner_header_named():
+    """목차가 12개보다 많으면 접어 둔다(Tab으로 본문까지 링크마다 멈추지 않게). 빈 첫 열 머리글은 '항목'."""
+    figs = [{"no": n, "summary": f"그림 {n}", "img": "data:,"} for n in range(1, 14)]
+    html = export_html.render({"lecture": "t", "n_pages": 1, "n_figures": 13, "n_tables": 1, "pages": [
+        {"number": 1, "title": "", "figures": figs,
+         "tables": [{"no": 1, "title": "가", "summary": "", "rows": [["", "2020"], ["서울", "1"]], "row_header": True}]}]},
+        "Claude")
+    toc = html.split('id="toc-title"')[1].split("</nav>")[0]
+    assert "<details><summary>목차 펼치기 (14개: 표 1개, 그림 13개, 수식 0개)</summary>" in toc
+    assert '<th scope="col">항목</th>' in html
 
 
 # 미적분학 예시 3쪽 그림: 점 옆에 값이 색 글자로 적혀 있는데, AI가 일부에만 '약'을 붙이고 '어림한 값'이라 했다
@@ -278,6 +341,25 @@ def test_values_printed_in_figure_are_confirmed():
     source, rows = confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT)
     assert source == "label"
     assert [r[1] for r in rows[1:]] == ["0", "1", "4", "9", "16", "25"]
+
+
+def test_values_doubted_in_description_are_not_confirmed():
+    """AI가 설명에서 스스로 '확인 필요'라고 한 그림은 값 표를 '원본 글자로 확인함'으로 두지 않는다.
+    (경제학원론 1쪽: 설명은 '2025년 값은 원본과 대조해 확인이 필요합니다', 값 표 제목은 '원본 글자로 확인함'이었다)"""
+    from app.services.verify import confirm_printed_values, doubts_values
+    said = "2025년 값은 그림 끝에서 잘려 '2'만 보이므로 원본과 대조해 확인이 필요합니다."
+    assert doubts_values(said) and not doubts_values("2022년에 가장 높습니다.")
+    # 값에 대한 의심이 아닌 말은 잡지 않는다 (확인하지 않은 말을 AI가 했다고 알리지 않게) — 코드 리뷰
+    for plain in ("y축이 0에서 시작하지 않고 잘린 축이라 차이가 과장되어 보입니다.",
+                  "원본과 대조해 보면 일치합니다.", "이 값들은 확인이 필요하지 않습니다.",
+                  "사진의 오른쪽 끝이 잘려 있습니다."):
+        assert not doubts_values(plain), plain
+    for doubt in ("소수점 아래 자리는 확인이 필요합니다.", "눈금이 흐릿해 읽기 어렵습니다.", "값이 정확하지 않을 수 있습니다."):
+        assert doubts_values(doubt), doubt
+    rows = [["연도", "상승률"], ["2024", "2.3"], ["2025", "2"]]
+    assert confirm_printed_values("label", rows, ["2.3", "2"], said) == ("estimate", rows)
+    assert confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT, said)[0] == "estimate"
+    assert confirm_printed_values("label", rows, ["2.3", "2"], "2022년에 가장 높습니다.")[0] == "label"
 
 
 def test_values_matching_only_axis_ticks_stay_estimates():

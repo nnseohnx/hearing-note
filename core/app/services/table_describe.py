@@ -91,12 +91,15 @@ def has_row_header(rows) -> bool:
     return first_col_text >= len(body) * 0.6
 
 
-def summarize(rows: list[list[str]], caption: str = "") -> dict:
+def summarize(rows: list[list[str]], caption: str = "", page_title: str = "") -> dict:
+    """page_title: 표 캡션이 없을 때 대신 쓸 쪽 제목. ('표 1: 제목 없는 표'만으로는 어떤 표인지 알 수 없다)
+    쪽 제목이 없거나 'N쪽'처럼 만든 이름이면 '제목 없는 표'로 둔다."""
     header, body = rows[0], rows[1:]
     n_rows, n_cols = len(body), len(header)
     row_head = has_row_header(rows)
     # "표 1. 제목" → "제목" (번호는 화면에서 따로 붙임)
-    title = re.sub(r"^\s*(표|Table)\s*\d+\s*[.:)]?\s*", "", caption, flags=re.I) or "제목 없는 표"
+    fallback = "" if re.fullmatch(r"\d+쪽", page_title.strip()) else page_title.strip()
+    title = re.sub(r"^\s*(표|Table)\s*\d+\s*[.:)]?\s*", "", caption, flags=re.I) or fallback or "제목 없는 표"
 
     parts = [f"{n_rows}행 {n_cols}열 표입니다."]
     parts.append("열 머리글은 " + ", ".join(h or "(빈칸)" for h in header) + "입니다.")

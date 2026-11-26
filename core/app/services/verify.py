@@ -121,8 +121,28 @@ def _value_label_text(lines: list[str]) -> str:
     return " ".join(out)
 
 
-def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str]) -> tuple[str, list[list[str]]]:
+# AI가 설명에서 스스로 값이 불확실하다고 한 말. 값을 가리키는 말 가까이에 있을 때만 본다.
+#   잡는 것: '소수점 아래 자리는 확인이 필요합니다', '2025년 값은 끝이 잘려 2만 보입니다', '눈금이 흐릿해 읽기 어렵습니다'
+#   잡지 않는 것: 'y축이 0에서 시작하지 않고 잘린 축이라 차이가 과장되어 보입니다'(그래프 모양 설명),
+#                 '원본과 대조해 보면 일치합니다', '확인이 필요하지 않습니다'(부정)
+_VALUE_WORD = r"(?:값|숫자|수치|눈금|소수|자리)"   # 맨 숫자는 넣지 않는다 ('y축이 0에서 시작하지 않고 잘린 축')
+_UNSURE_WORD = r"(?:잘려|잘린|흐릿|불분명|읽기\s*어렵|정확하지\s*않|확인(?:이|을)?\s*필요(?!\s*하지))"
+DOUBT = re.compile(rf"{_VALUE_WORD}[^.!?\n]{{0,25}}{_UNSURE_WORD}|{_UNSURE_WORD}[^.!?\n]{{0,15}}{_VALUE_WORD}")
+DOUBT_CHECK = ("AI의 설명에 값을 확실히 읽지 못했다는 말이 있어서, 값 표도 원본으로 확인한 값으로 보지 않았습니다. "
+               "원본 그림과 대조해 주세요.")
+
+
+def doubts_values(said: str) -> bool:
+    """AI 설명(요약·자세한 설명)이 값에 대해 스스로 의심을 말했는지. (달라진 점 설명은 보지 않는다:
+    '앞 그림에서 2020년 이후가 잘린 모습'처럼 그림이 바뀐 모양을 말할 뿐이다)"""
+    return bool(DOUBT.search(said or ""))
+
+
+def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str],
+                           said: str = "") -> tuple[str, list[list[str]]]:
     """그림에 적힌 숫자를 옮긴 값 표는 AI가 '어림'이라고 해도 '원본으로 확인함'(label)으로 보고 '약'을 뗀다.
+    단, AI가 설명(said)에서 스스로 '확인 필요'라고 한 그림은 확인함으로 올리지 않고, 확인함(label)이었어도 어림값(estimate)으로 내린다.
+    (경제학원론 1쪽: 설명은 '2025년 값은 확인이 필요합니다', 값 표 제목은 '원본 글자로 확인함'이라 서로 다른 말을 했다)
 
     AI는 일부 값에만 '약'을 붙이곤 한다(그림에 0·1·4·9가 적혀 있는데 '약 0, 약 1, 약 4, 9'). 정확한 값을 어림값처럼 보여 주면
     학생이 믿지 못하므로, 코드가 다시 본다. 확인했다고 보는 조건(모두 맞아야 함):
@@ -133,6 +153,8 @@ def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[
     이미 확인한 표(label)는 '약'만 뗀다. 숫자가 없는 표(none)와 글자 없는 이미지(image)는 건드리지 않는다."""
     if source not in ("label", "estimate"):
         return source, rows
+    if doubts_values(said):
+        return "estimate", rows
     text = " ".join(inner_text)
     if source == "estimate":
         values = [_norm(n) for c in _value_cells(rows) for n in NUM.findall(c)]
@@ -173,7 +195,7 @@ def _extreme_mismatch(text: str, values: dict[str, float], words: tuple, biggest
             continue
         named = [k for k in values if k in sentence]
         if named and winners[0] not in named:
-            out.append(f"설명에서 '{named[0]}'을(를) 가장 {word} 값처럼 말했지만, "
+            out.append(f"설명에서 '{named[0]}' 항목을 가장 {word} 값처럼 말했지만, "
                        f"값 표에서 가장 {word} 항목은 '{winners[0]}'입니다.")
     return out
 

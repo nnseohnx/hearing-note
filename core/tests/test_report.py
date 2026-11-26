@@ -202,6 +202,35 @@ def test_download_html_shows_notices():
     assert 'href="#p2"' in html.split("처리하지 못한 곳이 있습니다")[1].split("</p>")[0]   # 맨 위에서 그 쪽으로 이동
 
 
+def test_download_html_shows_time_limit_once():
+    """시간 한도는 맨 위에 이유와 할 일을 한 번만, 쪽에는 'AI 설명 없음'으로 짧게. '처리하지 못한 곳'(오류)에 넣지 않는다."""
+    r = {"lecture": "강의", "n_pages": 2, "n_tables": 0, "n_figures": 1, "n_formulas": 0,
+         "ai_time_limit": {"message": "변환 시간 한도(5분 50초)를 넘어 … 나누어 올리면 …", "pages": [2]},
+         "pages": [{"number": 2, "title": "나", "figures": [{"no": 1, "summary": "그래프 또는 그림", "img": "data:,"}],
+                    "notices": [{"level": "limit", "message": "그림 1: 변환 시간 한도를 넘어 AI 설명 없이 …"}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "Claude")
+    assert html.count("변환 시간 한도(5분 50초)") == 1
+    assert "AI 설명 없음:</strong> 그림 1:" in html and 'href="#p2"' in html
+    assert "처리하지 못한 곳이 있습니다" not in html and "처리하지 못함" not in html
+
+
+def test_download_html_report_mail_and_particles():
+    """오류 신고 메일에는 '틀린 곳:' 칸과 화면에 나온 내용을 미리 적는다. 받는 주소가 없으면 맨 위에 한 번 알린다.
+    숫자 목록 뒤에 '은(는)'처럼 조사 두 가지를 다 붙이지 않는다 (듣기 어렵다)."""
+    from urllib.parse import quote
+    r = {"lecture": "강의", "n_pages": 1, "n_tables": 0, "n_figures": 1, "n_formulas": 0,
+         "pages": [{"number": 1, "title": "가", "figures": [
+             {"no": 1, "summary": "히드라 개체 수 그래프", "img": "data:,", "warn": ["20", "17"], "data_source": "estimate"}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "Claude")
+    assert "&amp;body=" + quote("틀린 곳: \n\n화면에 나온 내용: 히드라 개체 수 그래프") in html
+    assert "받는 사람 칸이 빈 메일이 열립니다" in html
+    assert "찾지 못한 숫자가 설명에 있습니다: 20, 17." in html
+    for double in ("은(는)", "이(가)", "을(를)"):
+        assert double not in html
+    html2 = export_html.render(ConvertResult.model_validate({**r, "report_to": "help@example.ac.kr"}).model_dump(), "C")
+    assert "받는 사람 칸이 빈 메일이 열립니다" not in html2
+
+
 # ---------------------------------------------------------------- 코드 리뷰에서 나온 경우
 
 def _fake_claude_with(monkeypatch, make):
@@ -246,8 +275,8 @@ def test_ai_failure_is_reported_and_not_reused(tmp_path, monkeypatch):
     """AI 설명이 실패하면 그 쪽에 오류로 알리고, 같은 그림이 다시 나오면 다시 시도한다."""
     import anthropic
     import httpx2
-    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+    res = httpx2.Response(500, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.InternalServerError("boom", response=res, body=None)
                               if n == 1 else {"summary": "두 번째에 성공"})
     chart = _image(400, 280, seed=3)
     pdf = _deck(tmp_path, 6, {0: [((280, 150, 680, 430), chart)], 2: [((280, 150, 680, 430), chart)]})
@@ -255,7 +284,7 @@ def test_ai_failure_is_reported_and_not_reused(tmp_path, monkeypatch):
     assert len(calls) == 2   # 실패한 결과는 다시 쓰지 않는다
     first, second = r["pages"][0], r["pages"][1]
     notice = first["notices"][0]
-    assert notice["level"] == "error" and "그림 1" in notice["message"] and "요청이 너무 많습니다" in notice["message"]
+    assert notice["level"] == "error" and "그림 1" in notice["message"] and "Claude 서버에 문제가 있습니다" in notice["message"]
     assert second["figures"][0]["summary"] == "두 번째에 성공" and second["figures"][0]["same_as"] is None
     assert second["notices"] == []
 
@@ -413,13 +442,29 @@ def test_marked_figure_after_failed_first_is_described_fresh(tmp_path, monkeypat
     """처음 그림의 AI 설명이 실패했으면 그 설명을 앞 설명으로 주지 않는다. (다음 그림을 처음처럼 설명하고 그것을 기준으로)"""
     import anthropic
     import httpx2
-    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+    res = httpx2.Response(500, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.InternalServerError("boom", response=res, body=None)
                               if n == 1 else {"summary": f"설명 {n}"})
     pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
     figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
     assert len(calls) == 2 and "앞 그림" not in calls[1]
     assert figs[1]["based_on"] is None
+
+
+def test_marked_figure_reuses_first_description_when_ai_fails(tmp_path, monkeypatch):
+    """같은 원본 이미지를 앞에서 설명했으면, 뒤 그림의 AI 설명이 실패해도(시간 한도 등) '그래프 또는 그림'으로만 두지 않고
+    앞 설명을 옮기며, 더해진 표시는 확인하지 못했다고 적는다. (곤충생태학 25쪽 그림 35 ← 6쪽 그림 8)"""
+    import anthropic
+    import httpx2
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    _fake_claude_with(monkeypatch, lambda n: {"summary": "히드라 개체군 그래프", "detail": "자세한 설명."}
+                      if n == 1 else anthropic.RateLimitError("busy", response=res, body=None))
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert figs[1]["summary"] == "히드라 개체군 그래프" and figs[1]["based_on"] == {"page": 1, "no": 1}
+    assert "1쪽 그림 1과 같은 원본 그림이라 그 설명을 옮겼습니다" in figs[1]["note"]
+    assert r["pages"][1]["notices"] == []   # 설명을 옮겼으므로 '처리하지 못함'으로 알리지 않는다
 
 
 def test_download_html_shows_based_on():

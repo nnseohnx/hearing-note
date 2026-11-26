@@ -31,7 +31,6 @@ export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableIt
         regionLabel={`표 ${table.no} 원본`}
         rows={table.rows}
         rowHeader={table.row_header}
-        emptyHeaderText="(빈칸)"
       />
       <details>
         <summary>표 {table.no} 내용을 한 줄씩 문장으로 듣기</summary>
@@ -42,7 +41,7 @@ export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableIt
         </ul>
       </details>
       <p className="report">
-        <a href={reportMailto(reportSubject, reportTo)}>표 {table.no} 오류 신고</a>
+        <a href={reportMailto(reportSubject, reportTo, table.summary)}>표 {table.no} 오류 신고</a>
       </p>
     </article>
   );

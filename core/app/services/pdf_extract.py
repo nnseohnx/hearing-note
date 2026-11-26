@@ -195,7 +195,7 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
     테두리(여백 6pt 포함)에 걸쳐 있는 짧은 글자 줄은 그래프의 것으로 보고 영역을 넓힌다.
     (잘린 채로 두면 AI가 받는 그림에서 눈금이 잘리고, '그림 속 글자'도 '0', '천'처럼 조각난다)
     테두리에 닿지 않아도 EDGE_LABEL_GAP 안에서 그래프 옆에 나란히 놓인 짧은 이름표(낱말 EDGE_LABEL_WORDS 개 이하)도 넣는다.
-    '나란히'는 왼쪽·오른쪽 글자면 세로 자리가, 위·아래 글자면 가로 자리가 그래프 안에 다 들어온다는 뜻이다.
+    '나란히'는 왼쪽·오른쪽 글자면 세로 가운데가, 위·아래 글자면 가로 가운데가 그래프 범위 안에 있다는 뜻이다.
     (가로 막대그래프의 항목 이름이 빠지면 AI가 막대 이름을 추측해야 한다)
 
     넣지 않는 것 (본문이나 옆 그림의 글이 섞이지 않게)
@@ -209,9 +209,12 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
         if pad.contains(r):
             continue
         touching = pad.intersects(r) and not (r & pad).is_empty
+        # '나란히': 글자의 가운데가 그래프 범위 안. (맨 끝 눈금 '2025'는 축 끝을 가운데로 찍혀 절반이 범위 밖으로 나가므로,
+        # 글자 전체가 범위 안이어야 한다고 하면 그 눈금만 빠져 잘린 그림에서 '202'로 보였다)
+        mid_x, mid_y = (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2
         beside = (len(text.split()) <= EDGE_LABEL_WORDS
-                  and ((r.y0 >= rect.y0 and r.y1 <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= EDGE_LABEL_GAP)
-                       or (r.x0 >= rect.x0 and r.x1 <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
+                  and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= EDGE_LABEL_GAP)
+                       or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
         if not (touching or beside):
             continue
         if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX:
@@ -358,16 +361,195 @@ def _inner_text(page, rect, shapes=()) -> list[str]:
     return out
 
 
-def _cell_text(page, cell) -> str:
-    """표 한 칸의 글자를 단어 단위로 읽어 순서대로 잇는다. (글자 순서가 뒤섞이는 PDF 대비)
-    단어의 가운데가 칸 안에 있는 것만 넣는다. (표에 조금 겹쳐 놓인 설명 상자의 글이 끝 칸에 섞이지 않게)"""
+# ---- 쪽마다 되풀이되는 머리말·꼬리말과 쪽 제목 ----
+RUNNING_SHARE = 0.5       # 문서의 절반 이상 쪽에서
+RUNNING_MIN_PAGES = 3     # (그리고 3쪽 이상에서)
+RUNNING_EDGE = 0.15       # 쪽 위·아래 끝 15% 안에 똑같이 되풀이되는 글 줄은 머리말·꼬리말로 본다
+TITLE_ZONE = 0.35         # 쪽 제목은 쪽 위쪽 35% 안의 가장 큰 글자 줄에서 고른다
+MAX_TITLE_CHARS = 60
+
+
+def _norm_line(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+_ATTACH_BEFORE = set("?!.,:;)]}」』%")   # 앞 낱말에 붙여 쓰는 문장 부호 ('하는가' + '?')
+_ATTACH_AFTER = set("([{「『")
+
+
+def _visual_lines(pieces) -> list[tuple[str, pymupdf.Rect, float]]:
+    """같은 높이·같은 크기로 나란히 놓인 조각을 눈에 보이는 한 줄로 잇는다.
+    낱말마다 줄을 따로 쓴 PDF(곤충생태학)는 '왜' / '집중분포' / '하는가' / '?'가 따로 뽑힌다. 조각마다 따로 거르면
+    한 글자 낱말과 '?'가 빠져 '왜 집중분포 하는가?'가 '집중분포 하는가'(질문이 서술로)가 된다. 그래서 먼저 잇고 나서 거른다.
+    이어 붙일 때는 띄어 쓰되, 문장 부호는 앞뒤 낱말에 붙인다."""
+    out: list = []
+    near: list[int] = []   # 지금 조각과 높이가 비슷할 수 있는 줄만 견준다 (글자마다 줄이 갈린 쪽도 오래 걸리지 않게)
+    reach = 0.3 * max((p[2] for p in pieces), default=0)
+    for text, rect, size in sorted(pieces, key=lambda p: (p[1].y0, p[1].x0)):
+        near = [k for k in near if out[k][1].y0 >= rect.y0 - reach]
+        for k in near:
+            t, r, s = out[k]
+            if (abs(s - size) <= 0.5 and abs(r.y0 - rect.y0) <= 0.3 * size
+                    and -size <= rect.x0 - r.x1 <= size):
+                glue = "" if text[:1] in _ATTACH_BEFORE or t[-1:] in _ATTACH_AFTER else " "
+                out[k] = (t + glue + text, r | rect, max(s, size))
+                break
+        else:
+            out.append((text, pymupdf.Rect(rect), size))
+            near.append(len(out) - 1)
+    return out
+
+
+def _dict_lines(page) -> list[tuple[str, pymupdf.Rect, float]]:
+    """쪽의 글자 줄 (글, 자리, 가장 큰 글자 크기). 한 줄 안의 조각(span)은 붙이고, 같은 높이에 나란히 놓인 줄 조각도
+    눈에 보이는 한 줄로 잇는다 (_visual_lines)."""
+    pieces = []
+    for b in page.get_text("dict")["blocks"]:
+        for line in b.get("lines", []):
+            spans = [s for s in line["spans"] if s["text"].strip()]
+            if spans:
+                pieces.append((_norm_line(_join_spans(spans)), pymupdf.Rect(line["bbox"]), max(s["size"] for s in spans)))
+    return _visual_lines(pieces)
+
+
+def _join_spans(spans) -> str:
+    """한 줄의 조각(span)을 잇는다. 조각 사이가 눈에 띄게 떨어져 있으면(글자 크기의 0.2배 넘게) 띄어 쓴다.
+    (낱말마다 따로 쓴 제목이 한 줄로 묶이면 'Why' + 'clumped' 가 'Whyclumped' 로 붙었다) 문장 부호는 붙인다."""
+    text = ""
+    for prev, span in zip([None, *spans], spans):
+        t = span["text"]
+        if prev is not None and text and not text[-1].isspace() and not t[:1].isspace():
+            gap = span["bbox"][0] - prev["bbox"][2]
+            if gap > 0.2 * span["size"] and t[:1] not in _ATTACH_BEFORE and text[-1] not in _ATTACH_AFTER:
+                text += " "
+        text += t
+    return text
+
+
+def _at_edge(rect, page_rect) -> bool:
+    h = page_rect.height
+    return rect.y1 <= page_rect.y0 + h * RUNNING_EDGE or rect.y0 >= page_rect.y1 - h * RUNNING_EDGE
+
+
+def _running_lines(page_lines, page_rects) -> set[str]:
+    """여러 쪽의 위·아래 끝에 똑같이 되풀이되는 글 줄 (머리말·꼬리말: 'Applied Numerical Methods', '6장 방정식의 근').
+    쪽 제목과 표에서 뺀다. 그대로 두면 44쪽 중 40쪽의 제목이 꼬리말이 되어 제목 이동으로 쪽을 구별할 수 없고,
+    표 아래에 붙은 꼬리말이 표의 행으로 들어간다."""
+    counts: dict[str, int] = defaultdict(int)
+    for lines, prect in zip(page_lines, page_rects):
+        for text in {t for t, r, _ in lines if _at_edge(r, prect)}:
+            counts[text] += 1
+    need = max(RUNNING_MIN_PAGES, RUNNING_SHARE * len(page_lines))
+    return {t for t, c in counts.items() if c >= need}
+
+
+COVER_TITLE_RATIO = 1.4   # 쪽 전체에서 가장 큰 줄이 위쪽의 가장 큰 줄보다 이만큼 크면 그 줄이 제목이다 (표지)
+
+
+def _page_title(lines, page_rect, running: set[str], number: int) -> str:
+    """쪽 제목: 쪽 위쪽의 가장 큰 글자 줄. (예전에는 글자 흐름의 첫 줄이라, 꼬리말을 먼저 적은 PDF는 모든 쪽 제목이 꼬리말이었다)
+    lines 는 눈에 보이는 줄로 이은 것이다(_dict_lines). 글자가 두 자 이상인 줄만 본다.
+    쪽 전체의 가장 큰 줄이 위쪽의 가장 큰 줄보다 COVER_TITLE_RATIO 배 이상 크면 그 줄을 쓴다
+    (표지: 'DX 전략' 32pt 가 쪽 가운데에, 과목 이름 '글로벌마케팅' 18pt 가 왼쪽 위에 있다).
+    위쪽에 줄이 없으면 쪽 전체에서 가장 큰 줄, 글자 줄이 없으면 'N쪽'."""
+    body = [(t, r, s) for t, r, s in lines
+            if not (t in running and _at_edge(r, page_rect)) and len(re.findall(r"[가-힣A-Za-z0-9]", t)) >= 2]
+    if not body:
+        return f"{number}쪽"
+    top = [(t, r, s) for t, r, s in body if r.y0 <= page_rect.y0 + page_rect.height * TITLE_ZONE]
+    biggest = max(s for _, _, s in body)
+    pool = top if top and biggest < COVER_TITLE_RATIO * max(s for _, _, s in top) else body
+    size = max(s for _, _, s in pool)
+    first = min((x for x in pool if x[2] >= size - 0.5), key=lambda x: x[1].y0)
+    return first[0][:MAX_TITLE_CHARS]
+
+
+_PRIVATE_ONLY = re.compile(r"^[-\s]+$")   # 글꼴 전용 자리의 글자만 든 칸 (Symbol 글꼴의 ⋮ 가 ''로)
+UNREADABLE_CELL = "(읽을 수 없는 기호)"
+
+
+def _trim_table(rows: list[list[str]], running: set[str], top: bool = True, bottom: bool = True) -> list[list[str]]:
+    """표 맨 위·맨 아래에 끌려 들어온 머리말·꼬리말 행과, 모든 칸이 빈 열을 뺀다.
+    (표의 세로줄이 쪽 끝까지 내려가면 find_tables()가 꼬리말 'Applied Numerical Methods 6장 방정식의 근:'을 행으로 넣는다)
+    행의 모든 낱말이 머리말·꼬리말의 낱말일 때만 뺀다. (낱말의 문장 부호는 떼고 본다: '근:' 과 ':' + '개방법')
+    top·bottom: 표가 쪽 위·아래 끝(RUNNING_EDGE)에 닿아 있을 때만 그쪽 행을 본다. (머리말 낱말과 같은 '개체군' 한 칸짜리
+    진짜 머리 행이 쪽 가운데 표에서 빠지지 않게)
+    글꼴 전용 자리의 글자만 든 칸은 아무 소리도 나지 않으므로 '(읽을 수 없는 기호)'로 적는다."""
+    def tokens(text):
+        return [t for t in (re.sub(r"[^\w]", "", w) for w in text.split()) if t]
+
+    words = {w for t in running for w in tokens(t)}
+
+    def is_running(row):
+        cells = tokens(" ".join(c for c in row if c))
+        return bool(cells) and all(w in words for w in cells)
+
+    while bottom and rows and is_running(rows[-1]):
+        rows = rows[:-1]
+    while top and rows and is_running(rows[0]):
+        rows = rows[1:]
+    keep = [k for k in range(max((len(r) for r in rows), default=0)) if any(k < len(r) and r[k] for r in rows)]
+    return [[(UNREADABLE_CELL if (k < len(r) and r[k] and _PRIVATE_ONLY.match(r[k])) else (r[k] if k < len(r) else ""))
+             for k in keep] for r in rows]
+
+
+def _cell_words(page, cell) -> list:
+    """표 한 칸의 단어(PyMuPDF words). 단어의 가운데가 칸 안에 있는 것만 넣는다.
+    (표에 조금 겹쳐 놓인 설명 상자의 글이 끝 칸에 섞이지 않게)"""
     if cell is None:
-        return ""
+        return []
     rect = pymupdf.Rect(cell)
-    ws = [w for w in page.get_text("words", clip=rect)
-          if rect.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2))]
-    ws.sort(key=lambda w: (round(w[3] / 3), w[0]))
-    return " ".join(w[4] for w in ws)
+    return [w for w in page.get_text("words", clip=rect)
+            if rect.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2))]
+
+
+def _word_lines(words) -> list[list]:
+    """단어를 글자 줄로 묶는다. 세로 가운데가 앞 줄과 가까우면(큰 글자 높이의 절반 안) 같은 줄이다.
+    아래첨자·위첨자는 바닥선이 몇 pt 어긋나도 같은 줄에 남아, 줄 안에서 왼쪽부터 읽힌다.
+    (예전에는 바닥선을 3pt 단위로 나눠 'ε_a (%)'가 'ε (%) a'·'tε (%)'처럼 첨자가 앞뒤로 흩어졌다)"""
+    lines: list[list] = []
+    for w in sorted(words, key=lambda w: (w[1] + w[3]) / 2):
+        mid, h = (w[1] + w[3]) / 2, w[3] - w[1]
+        if lines:
+            last = lines[-1]
+            last_mid = sum((v[1] + v[3]) / 2 for v in last) / len(last)
+            if abs(mid - last_mid) <= 0.5 * max(h, max(v[3] - v[1] for v in last)):
+                last.append(w)
+                continue
+        lines.append([w])
+    return [sorted(line, key=lambda w: w[0]) for line in lines]
+
+
+def _cell_text(page, cell) -> str:
+    """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)"""
+    return " ".join(w[4] for line in _word_lines(_cell_words(page, cell)) for w in line)
+
+
+STACKED_MIN_LINES = 3      # 한 행 안에 글자 줄이 이만큼 이상 쌓여야 '여러 행이 한 칸에 모인 것'으로 본다
+STACKED_MAX_WORDS = 4      # 나눈 칸 하나의 낱말이 평균 이만큼 이하여야 한다 (길게 줄바꿈된 글은 나누지 않는다)
+STACKED_NUMERIC_SHARE = 0.6   # 나눈 칸 가운데 숫자 칸이 이만큼 이상이어야 한다 (반복 계산표·자료표)
+_NUMERIC_CELL = re.compile(r"^[\s\d.,:%×xX+\-−<>()eE⋮…·]+$")
+
+
+def _stacked_rows(page, cells) -> list[list[str]] | None:
+    """몸통에 가로줄이 없는 표는 find_tables()가 여러 행을 한 칸에 줄바꿈으로 모아 '1행'으로 돌려준다.
+    (수치해석 교재의 반복 계산표: 'i' 칸에 '0 1 2 … 10', 'x_i' 칸에 값 11개가 한 칸에 들어간다)
+    이런 행을 글자 줄 높이로 다시 나눈다. 줄은 행 전체(모든 칸)의 단어로 정하므로, 어떤 칸이 비어 있어도(0행의 ε_a)
+    값이 한 칸씩 밀리지 않는다. 숫자 칸이 대부분이고 칸마다 짧을 때만 나눈다 (긴 글이 줄바꿈된 행은 그대로).
+    나눌 행이 아니면 None."""
+    words = [_cell_words(page, c) for c in cells]
+    lines = _word_lines([w for ws in words for w in ws])
+    if len(lines) < STACKED_MIN_LINES:
+        return None
+    line_of = {id(w): k for k, line in enumerate(lines) for w in line}
+    rows = [[" ".join(w[4] for w in sorted((w for w in ws if line_of[id(w)] == k), key=lambda w: w[0]))
+             for ws in words] for k in range(len(lines))]
+    filled = [c for r in rows for c in r if c]
+    if (sum(1 for ws in words if len({line_of[id(w)] for w in ws}) >= STACKED_MIN_LINES) < 2
+            or sum(len(c.split()) for c in filled) > STACKED_MAX_WORDS * len(filled)
+            or sum(1 for c in filled if _NUMERIC_CELL.match(c)) < STACKED_NUMERIC_SHARE * len(filled)):
+        return None
+    return rows
 
 
 def _render(page, rect) -> bytes:
@@ -1053,6 +1235,30 @@ def _crosses(d_rect, rect) -> bool:
     return (d_rect.x0 <= rect.x1 and rect.x0 <= d_rect.x1 and d_rect.y0 <= rect.y1 and rect.y0 <= d_rect.y1)
 
 
+def _nested_subscripts(glyphs, kinds) -> list[bool]:
+    """첨자 안의 아래첨자인 글자. 같은 첨자 덩이(이어진 같은 종류 첨자) 안에서 덩이의 큰 글자보다 작고(0.9배 미만)
+    그 글자들보다 눈에 띄게 아래에 있으면(크기의 0.1배 넘게) 첨자의 아래첨자다. 덩이의 첫 글자는 아니다.
+    (수치해석 4쪽 e^{−x_i}: 'i'가 위첨자 '−x'보다 작고 낮은데, 예전에는 같은 위첨자로 묶여 'e^{−xi}'가 되고
+    '마이너스 x i 제곱'으로 읽혀 아래첨자가 사라졌다)"""
+    out = [False] * len(glyphs)
+    k = 0
+    while k < len(glyphs):
+        if kinds[k] is None:
+            k += 1
+            continue
+        j = k
+        while j < len(glyphs) and kinds[j] == kinds[k]:
+            j += 1
+        top = max(c.size for c in glyphs[k:j])
+        big = sorted(c.cy for c in glyphs[k:j] if c.size >= 0.9 * top)
+        big_cy = big[len(big) // 2]
+        for m in range(k + 1, j):
+            c = glyphs[m]
+            out[m] = c.size < 0.9 * top and c.cy > big_cy + 0.1 * c.size
+        k = j
+    return out
+
+
 def _glyph_rows(page, avoid, drawings=(), skip_rects=(), raw=None) -> list[_GlyphRow]:
     """글자가 하나씩(또는 숫자 덩어리로) 따로 줄로 뽑힌 식을 위치로 다시 한 줄로 모은다. (수치해석 6장 대부분의 쪽)
     수식 그림을 글자 종류별로(괄호 전부, '1' 전부 …) 오른쪽부터 써 넣은 PDF는 PyMuPDF가 글자마다 줄을 새로 열어서,
@@ -1145,18 +1351,24 @@ def _glyph_rows(page, avoid, drawings=(), skip_rects=(), raw=None) -> list[_Glyp
         base = sorted(c.cy for c in glyphs if 0.85 * base_size <= c.size <= 1.2 * base_size)
         base_cy = base[len(base) // 2]
         kinds = [("_" if c.cy > base_cy else "^") if c.size < 0.85 * base_size else None for c in glyphs]
-        text, open_kind, prev = "", None, None
-        for c, kind in zip(glyphs, kinds):
+        nested = _nested_subscripts(glyphs, kinds)
+        text, open_kind, open_nested, prev = "", None, False, None
+        for c, kind, sub in zip(glyphs, kinds, nested):
             gap = prev is not None and c.rect.x0 - prev.rect.x1 > 0.2 * c.size
             if kind != open_kind:
+                text += "}" if open_nested else ""
                 text += "}" if open_kind else ""
                 text += " " if gap else ""
                 text += (kind + "{") if kind else ""
-                open_kind = kind
+                open_kind, open_nested = kind, False
             elif gap:
                 text += " "
+            if sub != open_nested:   # 첨자 안의 아래첨자 (e^{−x_i} 의 i)
+                text += "_{" if sub else "}"
+                open_nested = sub
             text += c.c
             prev = c
+        text += "}" if open_nested else ""
         text += "}" if open_kind else ""
         rect = pymupdf.Rect()
         for c in glyphs:
@@ -1903,11 +2115,23 @@ def _extract_doc(doc) -> list[Page]:
             image_infos.append([])
             image_failed.add(page.number)
     repeated = _repeated_images(image_infos)
+    # 쪽 제목과 표 다듬기에 쓰는 글자 줄. 머리말·꼬리말은 모든 쪽을 봐야 알 수 있어 먼저 한 번 읽는다
+    doc_lines = []
+    for page in doc:
+        try:
+            doc_lines.append(_dict_lines(page))
+        except Exception:   # 못 읽은 쪽은 제목을 예전처럼 글자 흐름의 첫 줄로 정한다
+            doc_lines.append(None)
+    running = _running_lines([pl or [] for pl in doc_lines], [page.rect for page in doc])
     pages = []
     for page in doc:
         text = page.get_text("text").strip()
         lines = [l.strip() for l in text.splitlines() if l.strip()]
-        p = Page(number=page.number + 1, title=lines[0][:60] if lines else f"{page.number + 1}쪽", text=text)
+        if doc_lines[page.number] is not None:
+            title = _page_title(doc_lines[page.number], page.rect, running, page.number + 1)
+        else:
+            title = lines[0][:MAX_TITLE_CHARS] if lines else f"{page.number + 1}쪽"
+        p = Page(number=page.number + 1, title=title, text=text)
         filtered = defaultdict(set)
         if page.number in image_failed:
             p.errors.append("이미지를 읽는 중에 오류가 나서 이 쪽의 이미지 그림을 찾지 못했습니다. " + CHECK_ORIGINAL)
@@ -1928,8 +2152,17 @@ def _extract_doc(doc) -> list[Page]:
             else:
                 tables = page.find_tables()
             for t in tables.tables:
-                rows = [[_cell_text(page, c) for c in r.cells] for r in t.rows]
-                rows = [r for r in rows if any(r)]
+                rows = []
+                for r in t.rows:
+                    try:
+                        stacked = _stacked_rows(page, r.cells)
+                    except Exception:   # 나누다 실패하면 예전처럼 한 행으로 둔다
+                        stacked = None
+                    rows += stacked or [[_cell_text(page, c) for c in r.cells]]
+                box, height = pymupdf.Rect(t.bbox), page.rect.height
+                rows = _trim_table([r for r in rows if any(r)], running,
+                                   top=box.y0 <= page.rect.y0 + height * RUNNING_EDGE,
+                                   bottom=box.y1 >= page.rect.y1 - height * RUNNING_EDGE)
                 if len(rows) >= 2:
                     rect = pymupdf.Rect(t.bbox)
                     # 색칠한 칸 표와 거의 같은 자리이거나 그 안에 든 것: 겹친 상자 때문에 칸이 틀어진 것이므로 바둑판 쪽을 쓴다

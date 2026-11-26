@@ -46,12 +46,19 @@ export interface ConvertResult {
   n_formulas: number;
   /** AI가 장식으로 판단한 그림 수 (n_figures에는 들어가지 않는다) */
   n_decorations?: number;
+  /** 변환 시간 한도를 넘어 AI 없이 처리한 것이 있으면 이유·할 일과 그 쪽들. 없으면 null */
+  ai_time_limit?: AiTimeLimit | null;
   /** 규칙으로 거른 그림의 이유와 개수 (많은 순) */
   filtered?: FilterCount[];
   /** 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어 있다 */
   pages: ResultPage[];
   /** 오류 신고 메일을 받을 주소. 비어 있으면 받는 사람 없이 메일 창이 열린다 */
   report_to?: string;
+}
+
+export interface AiTimeLimit {
+  message: string;
+  pages: number[];
 }
 
 export interface FilterCount {
@@ -91,8 +98,8 @@ export interface ResultDecoration {
 }
 
 export interface ResultNotice {
-  /** error = 오류가 나서 처리하지 못함, check = 확인 필요 */
-  level: "error" | "check";
+  /** error = 오류가 나서 처리하지 못함, check = 확인 필요, limit = 변환 시간 한도를 넘어 AI 없이 처리함 */
+  level: "error" | "check" | "limit";
   message: string;
   /** 예: 읽지 않은 수식 조각의 원문 */
   items: string[];

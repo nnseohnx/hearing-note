@@ -10,17 +10,21 @@ import { paths } from "../routes/paths";
 import type { ConvertResult } from "../types/api";
 
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
+// 걸리는 시간은 실제로 잰 값으로 말한다. (예전 "1~2분"은 44쪽 수치해석 5분, 75쪽 곤충생태학 6분과 맞지 않았다)
 const BUSY_MESSAGE =
-  "처리 중입니다. 그래프가 많으면 1~2분 걸릴 수 있습니다. 끝나면 결과 화면으로 이동합니다.";
+  "처리 중입니다. 몇 쪽짜리 자료는 1분 안팎, 그림이 100개쯤인 자료는 6분쯤 걸립니다. 끝나면 결과 화면으로 이동합니다.";
+// 오래 걸릴 때 스크린리더 사용자도 아직 처리 중인지 알 수 있게, 이만큼(초)마다 지난 시간을 조용히 알린다
+const PROGRESS_ANNOUNCE_SECONDS = 60;
 // 설명 방식 확인: 서버가 막 켜지는 중이면 처음 몇 번은 실패할 수 있어서, 2초·4초 간격으로 모두 3번까지 묻는다
 const PROVIDER_TRIES = 3;
 const PROVIDER_RETRY_MS = 2000;
 
-/** 지난 시간을 "1분 5초"처럼 말한다 */
+/** 지난 시간을 "1분 5초"처럼 말한다. 딱 맞는 분은 "1분"으로 ("1분 0초"는 어색하게 들린다) */
 function elapsedText(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`;
+  if (minutes === 0) return `${rest}초`;
+  return rest === 0 ? `${minutes}분` : `${minutes}분 ${rest}초`;
 }
 
 /**
@@ -33,13 +37,16 @@ function doneMessage(result: ConvertResult): string {
     (page.notices ?? []).some((notice) => notice.level === "error"),
   ).length;
   const failed = errorPages > 0 ? ` 처리하지 못한 곳이 ${errorPages}쪽 있습니다.` : "";
+  const limited = result.ai_time_limit
+    ? ` 변환 시간 한도를 넘어 ${result.ai_time_limit.pages.length}쪽의 일부 그림·수식은 AI 설명 없이 처리했습니다.`
+    : "";
   const decorations = result.n_decorations
     ? ` 장식으로 본 그림 ${result.n_decorations}개는 각 쪽 끝에 적었습니다.`
     : "";
   if (tables + figures + formulas === 0) {
-    return `변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.${decorations}${failed}`;
+    return `변환이 끝났습니다. 표, 그래프, 수식을 찾지 못했습니다.${decorations}${failed}${limited}`;
   }
-  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.${decorations}${failed}`;
+  return `변환이 끝났습니다. 표 ${tables}개, 그림 ${figures}개, 수식 ${formulas}개를 찾았습니다.${decorations}${failed}${limited}`;
 }
 
 /** 첫 화면: PDF를 올리고 변환을 시작한다 */
@@ -113,6 +120,13 @@ export function UploadPage() {
     return () => window.clearInterval(timer);
   }, [busy]);
 
+  // 지난 시간은 눈으로만 보였다. 1분마다 알림 영역으로도 알린다 (몇 분 동안 아무 소리가 없으면 멈춘 것인지 알 수 없다)
+  useEffect(() => {
+    if (busy && elapsed > 0 && elapsed % PROGRESS_ANNOUNCE_SECONDS === 0) {
+      announce(`아직 처리 중입니다. ${elapsedText(elapsed)} 지났습니다.`);
+    }
+  }, [busy, elapsed, announce]);
+
   // 화면을 떠나면 기다리던 요청도 멈춘다
   useEffect(
     () => () => {
@@ -172,6 +186,9 @@ export function UploadPage() {
         announce("변환을 취소했습니다. 같은 파일이나 다른 파일로 다시 시작할 수 있습니다.");
         return;
       }
+      // 오류는 role="alert" 문단이 읽어 준다. 알림 영역에 남은 "처리 중입니다"는 지운다
+      // (그대로 두면 스크린리더로 화면을 훑을 때 실패한 뒤에도 처리 중이라고 들린다)
+      announce("");
       setError(errorMessage(caught));
     } finally {
       abort.current = null;
@@ -267,6 +284,10 @@ export function UploadPage() {
           <li>
             <strong>자세히 듣기:</strong> '자세한 설명' 단추에서 <kbd>Enter</kbd> 또는{" "}
             <kbd>Space</kbd>를 누르면 펼쳐집니다.
+          </li>
+          <li>
+            <strong>수식 구조 탐색:</strong> 수식마다 'MathML' 단추를 펼치면 분수·첨자를 한 부분씩 탐색할 수
+            있습니다. NVDA는 MathCAT 추가 기능을 설치해야 하고, JAWS와 VoiceOver는 그대로 됩니다.
           </li>
           <li>
             <strong>저시력 사용자:</strong> 위쪽 '고대비'와 '가+' 단추로 화면을 바꿀 수 있고, 설정은

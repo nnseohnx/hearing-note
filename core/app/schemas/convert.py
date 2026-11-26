@@ -67,8 +67,9 @@ class DecorationItem(BaseModel):
 
 
 class Notice(BaseModel):
-    """그 쪽에서 빠졌거나 확인이 필요한 것. error=오류가 나서 처리하지 못함, check=확인 필요"""
-    level: Literal["error", "check"]
+    """그 쪽에서 빠졌거나 확인이 필요한 것. error=오류가 나서 처리하지 못함, check=확인 필요,
+    limit=변환 시간 한도를 넘어 AI 없이 처리함 (이유와 할 일은 ConvertResult.ai_time_limit 에 한 번만)"""
+    level: Literal["error", "check", "limit"]
     message: Text
     items: list[Text] = []     # 예: 읽지 않은 수식 조각의 원문
 
@@ -121,6 +122,12 @@ class PageItem(BaseModel):
     notices: list[Notice] = []
 
 
+class AiTimeLimit(BaseModel):
+    """변환 시간 한도를 넘어 AI 없이 처리한 그림·수식이 있을 때: 이유와 할 일(message), 그런 쪽(pages)."""
+    message: Text
+    pages: list[int] = []
+
+
 class ConvertResult(BaseModel):
     lecture: str
     n_pages: int
@@ -128,6 +135,7 @@ class ConvertResult(BaseModel):
     n_figures: int
     n_formulas: int
     n_decorations: int = 0
+    ai_time_limit: AiTimeLimit | None = None
     filtered: list[FilterCount] = []
     pages: list[PageItem] = []
     # 오류 신고 메일을 받을 주소(환경변수 HEARING_NOTE_REPORT_EMAIL). 비어 있으면 받는 사람 없이 메일 창이 열린다

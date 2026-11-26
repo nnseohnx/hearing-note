@@ -28,8 +28,8 @@ export function DecorationList({ decorations, pageNumber }: DecorationListProps)
             {/* 장식 그림의 설명도 원본에 없는 숫자는 숨기지 않고 "확인 필요"로 알린다 */}
             {(decoration.warn ?? []).length > 0 && (
               <p className="warn">
-                <strong>확인 필요:</strong> 설명에 나온 숫자 {(decoration.warn ?? []).join(", ")}은(는)
-                원본 글에서 찾지 못했습니다.
+                <strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다:{" "}
+                {(decoration.warn ?? []).join(", ")}.
               </p>
             )}
             {decoration.detail && (

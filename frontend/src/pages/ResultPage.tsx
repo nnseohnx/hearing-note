@@ -49,6 +49,7 @@ export function ResultPage() {
   const { job, provider, result } = response;
   const errorPages = pagesWith(result.pages, "error");
   const checkPages = pagesWith(result.pages, "check");
+  const timeLimit = result.ai_time_limit;
   const filtered = result.filtered ?? [];
   const nDecorations = result.n_decorations ?? 0;
   const hasItems = result.n_tables + result.n_figures + result.n_formulas > 0;
@@ -71,6 +72,13 @@ export function ResultPage() {
         </p>
       )}
       {/* 빠진 것은 빠졌다고 맨 위에서 먼저 알린다 (조용히 넘어가지 않기) */}
+      {timeLimit && (
+        // 시간 한도는 오류가 아니다. 이유와 할 일(PDF 나누기)은 여기서 한 번만 말하고, 쪽마다는 짧게 적는다
+        <p className="warn">
+          <strong>AI 설명을 다 만들지 못했습니다:</strong> {timeLimit.message} 해당 쪽:{" "}
+          <PageLinks numbers={timeLimit.pages} />.
+        </p>
+      )}
       {errorPages.length > 0 && (
         <p className="error">
           <strong>처리하지 못한 곳이 있습니다:</strong> <PageLinks numbers={errorPages} />. 오류가 나서
@@ -101,6 +109,13 @@ export function ResultPage() {
       )}
 
       <ResultActions job={job} lecture={result.lecture} />
+      {!result.report_to && hasItems && (
+        // 받는 주소를 정하지 않은 서버에서는 오류 신고 메일이 받는 사람 없이 열린다. 그림마다 적지 않고 여기서 한 번만 알린다
+        <p className="help">
+          표·그림·수식마다 있는 "오류 신고" 링크를 누르면 받는 사람 칸이 빈 메일이 열립니다. 강의 담당자나
+          장애학생지원센터의 주소를 적어 보내 주세요. 메일에는 화면에 나온 내용이 미리 적혀 있습니다.
+        </p>
+      )}
 
       {hasItems ? (
         <ResultToc pages={result.pages} />
