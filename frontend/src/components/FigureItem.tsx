@@ -31,7 +31,6 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
       regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
       rows={figure.data}
       rowHeader
-      emptyHeaderText="(빈칸)"
     />
   );
 

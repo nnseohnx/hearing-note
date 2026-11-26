@@ -84,7 +84,10 @@ input[type=text], input[type=file] { font: inherit; width: 100%; min-height: 44p
 
 .table-wrap { overflow-x: auto; margin: .75rem 0; }
 table { border-collapse: collapse; min-width: 50%; background: var(--bg); }
-caption { text-align: left; font-weight: 700; padding: .25rem 0; }
+/* 표가 화면보다 넓으면 표 제목도 표만큼 넓어져, 휴대폰에서 글자를 키우면 제목이 화면 밖으로 잘렸다.
+   제목은 화면 폭 안에서 줄을 바꾸고, 표를 옆으로 넘겨도 왼쪽에 머물게 한다 */
+caption { text-align: left; font-weight: 700; padding: .25rem 0;
+  position: sticky; left: 0; max-width: calc(100vw - 3rem); }
 th, td { border: 1px solid var(--line); padding: .35rem .7rem; text-align: left; vertical-align: top; }
 thead th { background: var(--soft); }
 

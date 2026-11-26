@@ -277,19 +277,39 @@ def test_pdf_is_closed_after_extract(tmp_path):
     assert not os.path.exists(pdf)
 
 
-def test_download_html_reads_formula_once():
-    """내려받기 HTML: 수식 읽기 문장은 제목(h3)에 한 번만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+@pytest.mark.parametrize("source, in_heading", [("x^{2} + 1 = 0", True), ("{f(x + h) − f(x)} / h", False)],
+                         ids=["짧은수식", "긴수식"])
+def test_download_html_reads_formula_once(source, in_heading):
+    """내려받기 HTML: 수식 읽기 문장은 한 곳에만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+    짧으면 제목(h3)에, 60자보다 길면 제목은 '수식 N'만 두고 바로 아래 문단에. (긴 제목은 제목 이동마다 끝까지 듣게 된다)
     (소리 내어 읽기 단추가 읽는 숨긴 글은 화면·스크린리더에 나오지 않으므로 빼고 센다)"""
     from app.services.math_describe import describe
-    reading = "중괄호 열고 f 괄호 열고 x 플러스 h 괄호 닫고 마이너스 f 괄호 열고 x 괄호 닫고 중괄호 닫고 나누기 h"
-    d = describe("{f(x + h) − f(x)} / h")
-    formula = {"no": 1, "source": "{f(x + h) − f(x)} / h", "latex": d["latex"], "reading": d["reading"],
+    d = describe(source)
+    reading = d["reading"]
+    formula = {"no": 1, "source": source, "latex": d["latex"], "reading": reading,
                "mathml": d["mathml"], "unknown": [], "ok": True}
     html = export_html.render({"lecture": "t", "n_pages": 1, "n_formulas": 1,
                                "pages": [{"number": 1, "title": "", "formulas": [formula]}]}, "Claude")
-    assert f'수식 1: {reading}</h3>' in html
-    shown = html.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
-    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳(제목)만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+    assert (len(reading) <= 60) == in_heading
+    if in_heading:
+        assert f'수식 1: {reading}</h3>' in html
+    else:
+        assert '>수식 1</h3>' in html and f'<p class="say">{reading}</p>' in html
+    item = html.split('aria-labelledby="m1"')[1].split("</article>")[0]   # 목차의 줄은 빼고 수식 자리만 본다
+    shown = item.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
+    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+
+
+def test_download_html_long_toc_is_folded_and_empty_corner_header_named():
+    """목차가 12개보다 많으면 접어 둔다(Tab으로 본문까지 링크마다 멈추지 않게). 빈 첫 열 머리글은 '항목'."""
+    figs = [{"no": n, "summary": f"그림 {n}", "img": "data:,"} for n in range(1, 14)]
+    html = export_html.render({"lecture": "t", "n_pages": 1, "n_figures": 13, "n_tables": 1, "pages": [
+        {"number": 1, "title": "", "figures": figs,
+         "tables": [{"no": 1, "title": "가", "summary": "", "rows": [["", "2020"], ["서울", "1"]], "row_header": True}]}]},
+        "Claude")
+    toc = html.split('id="toc-title"')[1].split("</nav>")[0]
+    assert "<details><summary>목차 펼치기 (14개: 표 1개, 그림 13개, 수식 0개)</summary>" in toc
+    assert '<th scope="col">항목</th>' in html
 
 
 # 미적분학 예시 3쪽 그림: 점 옆에 값이 색 글자로 적혀 있는데, AI가 일부에만 '약'을 붙이고 '어림한 값'이라 했다

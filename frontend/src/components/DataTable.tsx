@@ -10,7 +10,8 @@ interface DataTableProps {
   rows: Rows;
   /** true이면 각 행의 첫 칸을 행 머리글(th scope="row")로 만든다 */
   rowHeader: boolean;
-  /** 열 머리글이 비어 있을 때 대신 보여 줄 글자 */
+  /** 열 머리글이 비어 있을 때 대신 보여 줄 글자. 없으면 첫 열은 "항목", 나머지는 "(빈칸)"
+   * (빈 머리글은 스크린리더가 아무 말도 하지 않아, 칸을 옮길 때 어느 열인지 알 수 없다) */
   emptyHeaderText?: string;
 }
 
@@ -52,7 +53,7 @@ export function DataTable({ caption, regionLabel, rows, rowHeader, emptyHeaderTe
           <tr>
             {head.map((cell, index) => (
               <th key={index} scope="col">
-                {cell || emptyHeaderText}
+                {cell || emptyHeaderText || (index === 0 ? "항목" : "(빈칸)")}
               </th>
             ))}
           </tr>

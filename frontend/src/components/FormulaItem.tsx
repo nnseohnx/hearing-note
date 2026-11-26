@@ -11,8 +11,13 @@ interface FormulaItemProps {
   reportTo?: string;
 }
 
+/** 읽기 문장이 이보다 길면 제목에 넣지 않는다. 제목으로 이동(H)할 때마다 긴 문장을 끝까지 듣게 되고,
+ * 제목 목록(NVDA+F7)도 훑어보기 어렵다. (수치해석 6장: 100자 넘는 제목 20개, 가장 긴 것 230자) */
+const FORMULA_HEADING_MAX = 60;
+
 /**
- * 결과 화면의 수식 하나: 읽는 문장은 제목(h3)에 한 번만 두고, 구조(MathML)와 원문은 접어 둔다.
+ * 결과 화면의 수식 하나: 읽는 문장은 한 번만 둔다. 짧으면 제목(h3)에, 길면 제목은 "수식 N"만 두고 바로 아래 문단에.
+ * 구조(MathML)와 원문은 접어 둔다.
  * 뜻이 여러 가지인 기호가 있으면 "맥락으로 고름"(AI가 쪽 글을 보고 후보 중에서 고름) 또는
  * "확인 필요"(고르지 못해 기본 읽기)를 제목(읽기 문장) 바로 뒤에 알리고, 다른 후보는 접어 둔다.
  */
@@ -24,13 +29,15 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
   const picked = choices.filter((c) => c.chosen_by === "context" && c.chosen !== null);
   const unsure = choices.filter((c) => !picked.includes(c));
   const reasons = [...new Set(unsure.map((c) => c.reason).filter(Boolean))];
+  const long = formula.reading.length > FORMULA_HEADING_MAX;
 
   return (
     <article className="item" aria-labelledby={headingId}>
-      {/* 읽기 문장을 제목에 다 넣는다. 제목과 본문에 같은 문장을 두면 스크린리더가 두 번 읽는다 (목차에서만 줄여 보여 줌) */}
+      {/* 읽기 문장은 한 곳에만 둔다. 제목과 본문에 같은 문장을 두면 스크린리더가 두 번 읽는다 */}
       <h3 id={headingId} tabIndex={-1}>
-        수식 {formula.no}: {formula.reading}
+        {long ? `수식 ${formula.no}` : `수식 ${formula.no}: ${formula.reading}`}
       </h3>
+      {long && <p className="say">{formula.reading}</p>}
       {formula.unknown.length > 0 && (
         <p className="warn">
           <strong>확인 필요:</strong> 읽기 규칙에 없는 기호 {formula.unknown.join(", ")}이(가) 있어
@@ -101,6 +108,10 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
       {formula.mathml && (
         <details>
           <summary>수식 {formula.no} 구조로 탐색하기 (MathML)</summary>
+          <p className="help">
+            분수·첨자를 한 부분씩 탐색할 수 있습니다. NVDA는 MathCAT 추가 기능을 설치해야 하고,
+            JAWS와 VoiceOver는 따로 설치하지 않아도 됩니다. 탐색이 안 되면 위의 읽기 문장을 들어 주세요.
+          </p>
           {/* mathml은 우리 Core가 직접 만들고 특수문자를 처리(escape)한 값이라 그대로 넣는다. 다른 값은 모두 글자로만 보여 준다. */}
           <div className="math" dangerouslySetInnerHTML={{ __html: formula.mathml }} />
         </details>

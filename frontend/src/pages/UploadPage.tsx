@@ -272,6 +272,10 @@ export function UploadPage() {
             <kbd>Space</kbd>를 누르면 펼쳐집니다.
           </li>
           <li>
+            <strong>수식 구조 탐색:</strong> 수식마다 'MathML' 단추를 펼치면 분수·첨자를 한 부분씩 탐색할 수
+            있습니다. NVDA는 MathCAT 추가 기능을 설치해야 하고, JAWS와 VoiceOver는 그대로 됩니다.
+          </li>
+          <li>
             <strong>저시력 사용자:</strong> 위쪽 '고대비'와 '가+' 단추로 화면을 바꿀 수 있고, 설정은
             다음에도 유지됩니다.
           </li>
