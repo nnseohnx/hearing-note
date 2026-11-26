@@ -1,25 +1,127 @@
 # 들리는 강의노트 (hearing-note)
 
-강의자료 PDF 속 **표·그래프·수식을 말로 바꿔 주는 웹 서비스**입니다.
-시각장애 학생이 평소 쓰는 스크린리더(NVDA, 센스리더, VoiceOver)로 바로 탐색할 수 있게 만들었습니다.
+**강의자료 PDF 속 표·그래프·수식을, 시각장애 학생이 평소 쓰는 스크린리더로 바로 들을 수 있게 바꿔 주는 웹 서비스**
 
-팀: 너의 목소리가 보이조
+![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Spring Boot 3.3](https://img.shields.io/badge/Spring%20Boot-3.3.10-6DB33F?logo=springboot&logoColor=white)
+![Java 17](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)
+![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Node.js 22](https://img.shields.io/badge/Node.js-22%20LTS-339933?logo=nodedotjs&logoColor=white)
+
+> 강의자료 PDF를 올리면 그 안의 **표는 머리글이 살아 있는 진짜 HTML 표**로, **그래프는 말로 된 설명과 값 표**로,
+> **수식은 한국어 읽기 문장과 MathML**로 바꿔, 제목(H 키)과 표(T 키)로 탐색할 수 있는 접근성 HTML 한 장으로 돌려줍니다.
+> 앱이 스스로 소리를 내지 않고, 사용자가 이미 익숙한 NVDA·센스리더·VoiceOver를 그대로 씁니다.
+
+팀 **너의 목소리가 보이조** · 2026.11.05 ~ 12.04
+
+---
+
+## 목차
+
+1. [도구 개요](#1-도구-개요): 왜 만들었나, 누가 쓰나, 무엇을 하나, 변환 예시
+2. [축 구성](#2-축-구성): 전체 구조와 처리 흐름
+3. [빌드·실행](#3-빌드실행): 빠른 시작, 사용 방법, 축별 명령, 테스트
+4. [환경 변수](#4-환경-변수)
+5. [외부 의존성](#5-외부-의존성)
+6. [시각장애 사용자를 위해 지킨 것](#6-시각장애-사용자를-위해-지킨-것)
+7. [개인정보와 자료 처리](#7-개인정보와-자료-처리)
+8. [폴더 구조](#8-폴더-구조)
+9. [문서 모음과 개발에 참여하기](#9-문서-모음과-개발에-참여하기)
 
 ---
 
 ## 1. 도구 개요
 
-- **목적:** 강의자료를 올리면 그림·표·수식을 스크린리더로 바로 탐색할 수 있는 접근성 HTML로 바꿔 줍니다.
-- **주요 사용자:** 스크린리더를 쓰는 시각장애 대학생, 저시력 학생, 대체자료를 만드는 장애학생지원센터 담당자
-- **제공 기능**
+### 왜 이 주제를 골랐나요
+
+시각장애 학생은 스크린리더로 강의자료를 듣습니다. 글은 그럭저럭 읽히지만, **표·그래프·수식이 나오면 막힙니다.**
+
+| 문제 | 근거 |
+|---|---|
+| **스크린리더 사용자는 "구조"로 읽는다.** 긴 문서는 제목에서 제목으로 건너뛰며 훑는데, 강의자료 PDF에는 제목·표 머리글 구조가 거의 없다. | WebAIM 스크린리더 사용자 조사(2024, 1,539명): 긴 페이지 탐색 방법 1위가 제목 이동(71.6%) |
+| **PDF와 표 자체가 장벽이다.** 그래프는 그림 한 장으로만 들어 있어 "그림"이라고만 읽히고, 표는 칸이 어느 머리글에 속하는지 알 수 없다. | 같은 조사(2019): 75.1%가 PDF가 접근성 문제를 일으킬 가능성이 높다고 답함, 데이터 표는 꾸준히 문제 항목 상위권 |
+| **수식은 가장 어렵다.** 대체텍스트 한 줄로는 분수·첨자 같은 구조를 전할 수 없고, 한국어로 수식을 읽어 주는 도구도 드물다. | 국내 수식 낭독 연구, NVDA의 MathCAT에는 한국어 번역이 없음 |
+| **사람이 만드는 대체자료는 느리다.** 매주 바뀌는 강의 슬라이드를 따라가지 못한다. | 국립장애인도서관 대체자료 제작 평균 67일, 민간 점역도 빨라야 2주라는 보도(2026) |
+
+그래서 **새 읽기 앱을 만드는 대신**, 학생이 이미 쓰는 스크린리더로 바로 탐색할 수 있는 **구조화된 HTML 자료를 자동으로 만들어 주는 것**을 목표로 잡았습니다.
+학생은 대체자료를 기다리지 않고 수업 전에 같은 자료로 공부할 수 있고, 대체자료를 만드는 담당자는 처음부터 만드는 대신 초안을 검수하면 됩니다.
+
+> 근거 자료의 전체 목록(논문·조사·보도)과 선행 연구 대비 차별점은 [프로젝트 수행 계획 3절·12절](docs/PROJECT_PLAN.md#3-목적과-필요성)에 있습니다.
+
+### 핵심 생각 세 가지
+
+1. **익숙한 도구를 그대로 쓴다.** 앱이 스스로 말하지 않습니다. 표준 HTML(제목·표·펼치기)만으로 만들어, 사용자의 스크린리더 단축키가 그대로 통합니다.
+2. **요약 먼저, 자세히는 원할 때.** 표와 그림마다 한 줄 요약을 먼저 들려주고, 자세한 설명은 펼쳐서 듣습니다.
+3. **AI가 지어낸 숫자는 믿지 않는다.** 시각장애 사용자는 AI 설명의 오류를 스스로 찾기 어렵습니다. 설명 속 숫자가 원본에 없으면 **"확인 필요"** 로 표시하고, 근거 문장과 "오류 신고" 링크를 함께 붙입니다.
+
+### 누가 쓰나요
+
+- 스크린리더(NVDA, 센스리더, VoiceOver)를 쓰는 **시각장애 대학생**
+- 고대비·큰 글자가 필요한 **저시력 학생**
+- 대체자료를 만드는 **장애학생지원센터 담당자** (초안 도구로)
+
+### 제공 기능
 
 | 대상 | 하는 일 | AI 키 필요? |
 |---|---|---|
-| **표** | 크기, 머리글, 가장 큰 값과 작은 값을 먼저 요약하고 진짜 HTML 표(머리글 포함)로 보여 줍니다. 한 줄씩 문장으로 듣기도 됩니다. | 필요 없음 |
-| **그래프·그림** | 그래프 종류, 축, 추세, 핵심 값을 설명하고 읽은 값을 표로 정리합니다. 원본에 없는 숫자는 **"확인 필요"**로 표시합니다. 같은 원본 그림에 화살표·강조 상자만 더한 그림은 앞 그림과 달라진 점부터 말하고, 처음 설명으로 가는 링크를 붙입니다. 스캔·캡처한 표 이미지는 모든 칸을 옮긴 표로 보여 줍니다. | 있으면 Claude가 설명, 없으면 그림 속 글자만 표시 |
-| **수식** | 한국어로 읽어 주고, 구조를 탐색할 수 있는 MathML을 함께 줍니다. `\|A\|`처럼 뜻이 여러 가지인 기호는 그 쪽의 글을 보고 규칙이 만든 후보 중에서 고르고 **"맥락으로 고름"**으로 표시합니다. | 없어도 읽음. 있으면 Claude가 후보 중에서 고르고, 없으면 기본 읽기 + **"확인 필요"** |
-| **내려받기** | 결과를 파일 하나짜리 접근성 HTML로 내려받습니다. | 필요 없음 |
+| **표** | 크기, 머리글, 가장 큰 값과 작은 값을 먼저 요약하고 진짜 HTML 표(`caption`, `th scope`)로 보여 줍니다. 한 줄씩 문장으로 듣기도 됩니다. | 필요 없음 |
+| **그래프·그림** | 그래프 종류, 축, 추세, 핵심 값을 설명하고 읽은 값을 표로 정리합니다. 앞뒤 쪽의 글을 맥락으로 함께 봅니다. 원본에 없는 숫자는 **"확인 필요"** 로 표시합니다. 같은 원본 그림에 화살표·강조 상자만 더한 그림은 앞 그림과 달라진 점부터 말하고, 처음 설명으로 가는 링크를 붙입니다. 스캔·캡처한 표 이미지는 모든 칸을 옮긴 표로 보여 줍니다. | 있으면 Claude가 설명, 없으면 그림 속 글자만 표시 |
+| **수식** | 한국어로 읽어 주고, 분수·첨자를 한 부분씩 탐색할 수 있는 MathML을 함께 줍니다. `\|A\|`처럼 뜻이 여러 가지인 기호는 그 쪽의 글을 보고 규칙이 만든 후보 중에서 고르고 **"맥락으로 고름"** 으로 표시합니다. | 없어도 읽음. 있으면 Claude가 후보 중에서 고르고, 없으면 기본 읽기 + **"확인 필요"** |
+| **처리하지 못한 곳 알림** | 읽지 못한 쪽, 수식 조각, 자동으로 거른 장식 그림을 결과 맨 위와 그 쪽 맨 앞에 말로 알립니다. 빠진 것을 눈으로 훑어 알아채기 어려운 사용자를 위해서입니다. | 필요 없음 |
+| **내려받기** | 결과를 파일 하나짜리 접근성 HTML로 내려받아 두고 다시 들을 수 있습니다. | 필요 없음 |
 | **오류 신고** | 표·그림·수식마다 "오류 신고" 메일 링크를 붙입니다. 받는 주소는 `HEARING_NOTE_REPORT_EMAIL`로 정합니다. | 필요 없음 |
+| **차트 데이터 시범** | AI Hub 차트 표본으로 AI 설명과 사람이 쓴 정답 설명을 나란히 비교해 봅니다. | 비교하려면 필요 |
+
+### 변환 예시
+
+아래는 저장소에 들어 있는 연습용 자료 [`samples/강의예시/통계학_01.pdf`](samples/강의예시/통계학_01.pdf)를 **AI 키 없이** 실제로 변환한 결과입니다(숫자는 연습용으로 지어낸 값).
+
+**표** (3쪽 "분반별 중간고사 결과")
+
+> **표 1: 분반별 중간고사 평균과 최고점** (제목3)
+>
+> 3행 4열 표입니다. 열 머리글은 분반, 학생 수, 평균, 최고점입니다. 행 항목은 1분반, 2분반, 3분반입니다.
+> 학생 수는 3분반이 45로 가장 크고, 2분반이 38로 가장 작습니다. 평균은 3분반이 74.9로 가장 크고, 2분반이 68.2로 가장 작습니다. …
+>
+> | 분반 | 학생 수 | 평균 | 최고점 |
+> |---|---|---|---|
+> | 1분반 | 42 | 71.5 | 98 |
+> | 2분반 | 38 | 68.2 | 95 |
+> | 3분반 | 45 | 74.9 | 100 |
+>
+> 한 줄씩 듣기: "1분반: 학생 수 42, 평균 71.5, 최고점 98" …
+
+표 안에서 칸을 옮기면 스크린리더가 "2분반, 평균, 68.2"처럼 머리글을 함께 읽어 줍니다.
+
+**수식** (4쪽 "평균: 자료의 중심")
+
+| 원본 | 한국어 읽기 |
+|---|---|
+| x̄ = (1/n) Σ xᵢ | x 바 이퀄 괄호 열고 1 나누기 n 괄호 닫고 합 x 아래첨자 i |
+| x̄ = (2 + 4 + 9) / 3 = 5 | x 바 이퀄 괄호 열고 2 플러스 4 플러스 9 괄호 닫고 나누기 3 이퀄 5 |
+
+읽기 문장 아래의 "MathML" 단추를 펼치면 수식을 구조로 탐색할 수 있습니다.
+
+**그래프** (1쪽 "학과별 통계학 수강생 수")
+
+- AI 키가 **없으면**: 그림 제목과 그림 속 글자("명, 70, 61, 56, … 경영 · 경제 · 심리 · 컴퓨터 · 간호")만 보여 주고 AI 설명이 없다고 알립니다.
+- AI 키가 **있으면**: 한 줄 요약을 제목3에 두고, 펼치기 안에 그래프 구성·추세·강의 속 의미와 읽은 값 표, 근거 문장을 둡니다. 원본 글자로 확인하지 못한 숫자는 "확인 필요"로 표시합니다.
+
+결과 화면의 제목 구조는 이렇게 됩니다. 스크린리더에서 H 키만 눌러도 원하는 곳으로 갈 수 있습니다.
+
+```
+제목1  통계학 01: 표·그래프 설명
+  제목2  목차
+  제목2  1쪽: 학과별 통계학 수강생 수
+    제목3  그림 1 (…): (한 줄 요약)
+  제목2  3쪽: 분반별 중간고사 결과
+    제목3  표 1: 분반별 중간고사 평균과 최고점
+  제목2  4쪽: 평균: 자료의 중심
+    제목3  수식 1: x 바 이퀄 괄호 열고 …
+```
+
+### 프로젝트 정보
 
 | 항목 | 내용 |
 |---|---|
@@ -27,116 +129,176 @@
 | 기간 | 2026.11.05 ~ 12.04 (4일 단위 스프린트 8회) |
 | 지도 / 멘토 | 김도헌 교수님 / ㈜플랜아이 |
 | 중요 날짜 | 11.20 MVP(필수 기능 통합) · 12.01 기능 동결 · 12.04 최종 발표 |
+| 분야 | 컴퓨터비전, 자연어처리, 생성형 AI, 웹 접근성 |
 
 **목표 수치:** 그림 요약 일치율 80% · 맥락 포함 설명 선호율 70% · 표 구조 일치율 90% · 수식 읽기 단위 테스트 100건 · MathML 변환 90% · 접근성 검사 치명 오류 0건 · 사용자 과제 성공률 80%
 
-👉 배경, 시스템 구성, 일정, WBS, 위험 대응은 **[프로젝트 수행 계획](docs/PROJECT_PLAN.md)** 에 정리했습니다.
+👉 시스템 구성, 일정, WBS, 위험 대응은 **[프로젝트 수행 계획](docs/PROJECT_PLAN.md)** 에 정리했습니다.
 
 ## 2. 축 구성
 
-- [x] **Frontend** (`frontend/`): 화면. React + TypeScript + Vite
-- [x] **Backend** (`backend/`): 화면과 Core를 이어 주는 서버. Java + Spring Boot
-- [x] **Core** (`core/`): PDF 분석과 설명 만들기. Python + FastAPI
+- [x] **Frontend** (`frontend/`): 화면. React 18 + TypeScript + Vite
+- [x] **Backend** (`backend/`): 화면과 Core를 이어 주는 서버. Java 17 + Spring Boot 3.3
+- [x] **Core** (`core/`): PDF 분석과 설명 만들기. Python 3.11 + FastAPI
 
-```
-브라우저(Frontend) ──/api/tools/hearing-note/...──▶ Backend ──/v1/...──▶ Core
+```mermaid
+flowchart LR
+    U["사용자<br/>(스크린리더)"] -->|PDF 올리기| F["Frontend<br/>React · 5173"]
+    F -->|"/api/tools/hearing-note/..."| B["Backend<br/>Spring Boot · 8080"]
+    B -->|"/v1/..."| C["Core<br/>FastAPI · 8000"]
+    C -. 선택: 그림 설명·수식 뜻 고르기 .-> A["Claude API"]
+    C -->|결과 HTML| O[("core/output/")]
 ```
 
-화면은 항상 Backend만 부르고, Core를 직접 부르지 않습니다. 주소와 응답 모양은 [API_SPEC.md](API_SPEC.md)에 있습니다.
+- 화면은 항상 Backend만 부르고, Core를 직접 부르지 않습니다. 주소와 응답 모양은 [API_SPEC.md](API_SPEC.md)에 있습니다.
+- Backend는 얇게 유지합니다. 요청을 검사하고, Core를 부르고, 공통 응답(`success`, `code`, `message`, `data`)으로 감싸는 일만 합니다.
+- 실제 계산은 모두 Core의 `core/app/services/` 안에 웹 프레임워크와 무관한 파이썬 함수로 있습니다.
+
+### Core 안에서 PDF가 처리되는 순서
+
+| 단계 | 하는 일 | 코드 (`core/app/services/`) |
+|---|---|---|
+| 1. 파싱 | 쪽마다 글, 그림·표·수식 영역을 찾고 읽기 순서를 정함 | `pdf_extract.py` |
+| 2. 나누기 | 요소별로 일을 나누고, 그림마다 앞뒤 쪽 글·캡션·강의 제목을 "맥락"으로 묶음 | `pipeline.py` |
+| 3-1. 그림 | 그림 종류 판단 → 한 줄 요약·자세한 설명·값 표·근거 문장 (Claude) | `figure_describe.py` |
+| 3-2. 표 | 머리글 판정 → 요약 → 한 줄씩 문장 (AI 없이 규칙으로) | `table_describe.py` |
+| 3-3. 수식 | LaTeX 정리 → MathML + 한국어 읽기 (규칙 사전), 뜻이 갈리는 기호만 Claude가 후보 중에서 고름 | `math_describe.py`, `math_context.py` |
+| 4. 검증 | 설명 속 숫자와 근거 문장을 원본 글자와 대조, 맞지 않으면 "확인 필요" | `verify.py` |
+| 5. 조립 | 화면용 JSON과 내려받기용 접근성 HTML 만들기 | `export_html.py`, `core/app/templates/` |
+
+수식 읽기 규칙은 [docs/수식_읽기_규칙.md](docs/수식_읽기_규칙.md)에 정리했습니다.
 
 ## 3. 빌드·실행
 
-### 한 번에 실행하기 (Windows)
+### 준비물
 
-1. 아래 세 가지를 설치합니다.
-   - **Python 3.11.x** (3.12는 안 됩니다)
-   - **Node.js 22.x LTS**
-   - **JDK 17** (예: `winget install EclipseAdoptium.Temurin.17.JDK`)
-2. 이 폴더에서 **`실행.bat`을 더블클릭**합니다.
+| 프로그램 | 버전 | 설치 확인 |
+|---|---|---|
+| Python | **3.11.x** (3.12는 안 됩니다) | `py -3.11 --version` (Mac/Linux: `python3.11 --version`) |
+| Poetry | 2.x | `py -3.11 -m poetry --version` (없으면 `실행.bat`이 설치함) |
+| Node.js · npm | **22.x LTS** | `node --version` |
+| JDK | **17** (예: `winget install EclipseAdoptium.Temurin.17.JDK`) | `java -version` |
+
+### 빠른 시작 (Windows, 더블클릭 한 번)
+
+1. 위 준비물을 설치합니다.
+2. 저장소 맨 위 폴더의 **`실행.bat`을 더블클릭**합니다.
    - 처음 실행할 때 필요한 라이브러리를 자동으로 설치합니다(몇 분 걸립니다).
-   - 창이 3개 열리고(Core, Backend, Frontend), 30초 뒤 브라우저에서 http://localhost:5173/ 이 열립니다.
+   - 창이 3개(Core 8000, Backend 8080, Frontend 5173) 열리고, 30초 뒤 브라우저에서 http://localhost:5173/ 이 열립니다.
+   - Backend는 처음에 준비되는 데 1~2분 걸릴 수 있습니다. 화면에 "그래프 설명 방식을 확인하지 못했습니다"가 나오면 잠시 뒤 "다시 확인하기"를 누릅니다.
    - 창을 닫으면 그 서버가 꺼집니다.
-3. `samples` 폴더의 예시 PDF를 올려 봅니다. `samples/강의예시/`에 연습용 강의자료가 있습니다.
+3. 필요한 프로그램이 다 있는지만 확인하려면 터미널에서 `실행.bat check`를 실행합니다.
 
-필요한 프로그램이 다 있는지만 확인하려면 터미널에서 `실행.bat check`를 실행합니다.
+AI 설명까지 써 보려면 [4. 환경 변수](#ai-설명-켜기-선택)의 "AI 설명 켜기"를 먼저 합니다. 키가 없어도 표·수식 변환과 그림 속 글자 보기는 됩니다.
 
-### Frontend
+### 사용 방법
 
-- Node.js: 22.x LTS, npm
-- 명령 (`frontend` 폴더에서)
+1. 첫 화면에서 **강의 제목**(선택)을 적습니다. 적으면 그래프 설명이 강의 내용에 더 맞춰지고, 비우면 파일 이름을 씁니다.
+2. **PDF 파일**을 고르고 **"표·그래프 설명 만들기"** 를 누릅니다.
+   - 처리 중에는 "처리 중입니다…"와 지난 시간이 조용히 안내되고, "변환 취소"로 멈출 수 있습니다.
+   - 글자를 선택할 수 있는 PDF를 올립니다.
+3. 끝나면 결과 화면으로 넘어가고 초점이 결과 제목으로 옮겨집니다. "표 1개, 그림 3개, 수식 3개를 찾았습니다"처럼 무엇을 찾았는지 먼저 알려 줍니다.
+4. 맨 앞 **목차**에서 원하는 쪽·표·그림·수식으로 바로 갈 수 있습니다.
+5. **"결과를 HTML 파일로 내려받기"** 로 결과를 파일 하나로 저장해 두고 나중에 다시 들을 수 있습니다.
+6. 설명이 틀렸으면 그 항목의 **"오류 신고"** 링크로 알려 주세요.
+
+> 결과는 변환한 브라우저 탭에만 보관됩니다. 탭을 닫으면 사라지니, 다시 볼 자료는 내려받아 두세요.
+
+연습용 자료는 [`samples/강의예시/`](samples/강의예시/)에 있습니다. 쪽마다 무엇이 들어 있는지는 같은 폴더의 `목록표.csv`에 적었습니다.
+
+**결과 화면에서 쓰는 스크린리더 단축키**
+
+| 하고 싶은 것 | NVDA · 센스리더 | VoiceOver (Mac) |
+|---|---|---|
+| 다음 제목(쪽·표·그림·수식)으로 | <kbd>H</kbd> | <kbd>VO</kbd>+<kbd>Command</kbd>+<kbd>H</kbd> |
+| 다음 표로 | <kbd>T</kbd> | <kbd>VO</kbd>+<kbd>Command</kbd>+<kbd>T</kbd> |
+| 표 안에서 칸 이동 (머리글과 함께 읽음) | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+방향키 | <kbd>VO</kbd>+방향키 |
+| 자세한 설명 펼치기 | <kbd>Enter</kbd> 또는 <kbd>Space</kbd> | <kbd>VO</kbd>+<kbd>Space</kbd> |
+
+- **iPhone VoiceOver:** 로터에서 '제목'을 고른 뒤 위아래로 쓸어 넘기면 제목 사이를 이동합니다.
+- **수식 구조 탐색:** 수식마다 "MathML"을 펼치면 분수·첨자를 한 부분씩 탐색할 수 있습니다. NVDA는 MathCAT 추가 기능을 설치해야 하고, JAWS와 VoiceOver는 그대로 됩니다.
+- **화면 설정(맨 위):** "고대비"(검정 바탕에 노란 글자), "가− / 가 / 가+"(글자 크기, 최대 2배), "읽어주기 버튼 보이기"(저시력 사용자용, 기본은 꺼짐). 설정은 다음에 와도 유지됩니다.
+
+### 축별로 따로 실행하기
+
+Mac/Linux이거나 서버를 하나씩 켜고 싶을 때 씁니다. 세 서버를 **Core → Backend → Frontend** 순서로 각각 다른 터미널에서 켭니다.
+
+**Core** (`core` 폴더에서. Mac/Linux는 `py -3.11 -m poetry` 대신 `poetry`)
 
 ```bash
-npm ci
+py -3.11 -m poetry install
+py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-```bash
-npm run build
-```
-
-```bash
-npm run lint
-```
-
-```bash
-npm run dev
-```
-
-### Backend
-
-- Java 17, Spring Boot 3.3.10, Gradle(저장소에 들어 있는 `gradlew` 사용)
-- `JAVA_HOME`이 JDK 17을 가리켜야 합니다.
-- 명령 (`backend` 폴더에서. Mac/Linux는 `./gradlew`)
-
-```bash
-.\gradlew.bat clean build
-```
+**Backend** (`backend` 폴더에서. `JAVA_HOME`이 JDK 17을 가리켜야 합니다. Mac/Linux는 `./gradlew`)
 
 ```bash
 .\gradlew.bat bootRun
 ```
 
-### Core
-
-- Python 3.11.x, Poetry
-- 명령 (`core` 폴더에서. Mac/Linux는 `py -3.11 -m poetry` 대신 `poetry`)
+**Frontend** (`frontend` 폴더에서)
 
 ```bash
-py -3.11 -m poetry install
+npm ci
+npm run dev
 ```
 
-```bash
-py -3.11 -m poetry run pytest
-```
+그다음 브라우저에서 http://localhost:5173/ 을 엽니다(`/tools/hearing-note`로 넘어갑니다).
 
-```bash
-py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
+### 빌드와 테스트
 
-축마다 더 자세한 설명은 [frontend/README.md](frontend/README.md), [backend/README.md](backend/README.md), [core/README.md](core/README.md)에 있습니다.
+| 축 | 명령 (각 폴더에서) | 무엇을 보나 |
+|---|---|---|
+| Core | `py -3.11 -m poetry run pytest` | PDF 파싱, 표 요약, 수식 읽기, 숫자 검증, 구조 규칙 등 자동 테스트 1,447개(2026-11-26 기준). Claude는 가짜 응답으로 대신해 실제 호출·요금이 없습니다 |
+| Frontend | `npm run build`, `npm run lint` | 타입 검사와 빌드, 접근성 규칙(`jsx-a11y`) 포함 lint |
+| Backend | `.\gradlew.bat clean build` | 빌드와 테스트 |
+
 실제로 돌려 본 결과는 [TEST_RESULT.md](TEST_RESULT.md)에 적습니다.
+축마다 더 자세한 설명은 [frontend/README.md](frontend/README.md), [backend/README.md](backend/README.md), [core/README.md](core/README.md)에 있습니다.
+
+### 평가·보조 도구 (Core)
+
+품질을 재고 결과를 사람이 검토할 때 쓰는 명령입니다. 사용법은 [core/README.md "보조 도구"](core/README.md#보조-도구)와 [data/README.md](data/README.md)에 있습니다.
+
+| 도구 | 하는 일 |
+|---|---|
+| `app.tools.run_testset` | 테스트셋 PDF를 한꺼번에 변환해 정답표와 비교 |
+| `app.tools.eval_tables` | AI Hub 표 표본으로 표 구조(크기·칸 글자) 채점 |
+| `app.tools.eval_aihub` | AI Hub 차트 표본으로 그래프 설명 평가 |
+| `app.tools.review_run` | 원본(그림·수식 자리·쪽 이미지) 옆에 결과와 Claude 호출 시간·비용을 나란히 보여 주는 비교 화면 |
+| `app.tools.context_compare` | 같은 그림을 맥락 포함·미포함으로 설명해 블라인드 평가지 만들기와 채점 |
+| `app.tools.make_samples` | 연습용 강의자료 PDF와 정답표 만들기 |
 
 ## 4. 환경 변수
 
 모두 **선택**입니다. 하나도 넣지 않아도 실행됩니다. 실제 값은 저장소에 올리지 않습니다.
-전체 목록과 예시 형식은 [ENV.template.md](ENV.template.md)에 있습니다.
+자세한 설명과 기본값은 [ENV.template.md](ENV.template.md)에 있습니다.
 
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
 | `ANTHROPIC_API_KEY` | (Core) Claude로 그림 설명을 만들고, 수식에서 뜻이 여러 가지인 기호의 뜻을 고를 때 쓰는 키 | `sk-ant-` 로 시작하는 글자 |
 | `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | 모델 이름 |
-| `HEARING_NOTE_CORE_URL` | (Backend) Core 서버 주소 | `http://호스트:포트` |
-| `HEARING_NOTE_CORE_TIMEOUT_SECONDS` | (Backend, Core) Backend가 Core를 기다리는 시간(초, 기본 600). Core는 이 값 − 250초(최소 60초)까지만 AI를 부르므로 두 곳에 같은 값을 넣기 | 숫자 |
+| `HEARING_NOTE_OUTPUT_DIR` | (Core) 내려받기용 결과 HTML을 저장할 폴더. 없으면 `core/output` | 폴더 경로 |
+| `HEARING_NOTE_MAX_UPLOAD_MB` | (Core) 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |
+| `HEARING_NOTE_AIHUB_DIR` | (Core) AI Hub 차트 데이터(`목록.csv`)가 있는 폴더. 없으면 `data/charts` 등에서 찾음 | 폴더 경로 |
 | `HEARING_NOTE_REPORT_EMAIL` | (Core) 결과의 "오류 신고" 메일을 받을 주소. 없으면 받는 사람 없이 메일 창이 열림 | `이름@도메인` |
-| `HEARING_NOTE_REQUIRE_AUTH` | (Backend) `true`이면 Bearer 토큰이 없는 요청을 막음 | `true` 또는 `false` |
-| `VITE_API_BASE_PATH` | (Frontend) 화면이 부르는 Backend 주소의 앞부분 | `/api/...` |
+| `HEARING_NOTE_CORE_URL` | (Backend) Core 서버 주소. 없으면 내 컴퓨터의 8000번 | `http://호스트:포트` |
+| `HEARING_NOTE_CORE_TIMEOUT_SECONDS` | (Backend, Core) Backend가 Core를 기다리는 시간(초, 기본 600). Core는 이 값 − 250초(최소 60초)까지만 AI를 부르므로 두 곳에 같은 값을 넣기 | 숫자 |
+| `HEARING_NOTE_REQUIRE_AUTH` | (Backend) `true`이면 Bearer 토큰이 없는 요청을 막음. 없으면 `false` | `true` 또는 `false` |
+| `SERVER_PORT` | (Backend) Backend가 쓰는 포트. 없으면 8080 | 숫자 |
+| `VITE_API_BASE_PATH` | (Frontend) 화면이 부르는 Backend 주소의 앞부분. 없으면 `/api/tools/hearing-note` | `/api/...` |
+| `VITE_ROUTE_BASE_PATH` | (Frontend) 화면 주소의 앞부분. 없으면 `/tools/hearing-note` | `/tools/...` |
+| `VITE_DEV_BACKEND_URL` | (Frontend) 개발 서버가 `/api` 요청을 넘겨줄 Backend 주소. 없으면 내 컴퓨터의 8080번 | `http://호스트:포트` |
+| `VITE_TOKEN_STORAGE_KEY` | (Frontend) 브라우저 저장소에서 로그인 토큰을 찾을 이름. 없으면 `accessToken` (**확인 필요**) | 영문 글자 |
 
-### AI 그래프 설명 켜기 (선택)
+### AI 설명 켜기 (선택)
 
-1. `.env.example`을 복사해서 이름을 `.env`로 바꿉니다.
+1. 저장소 맨 위의 `.env.example`을 복사해서 이름을 `.env`로 바꿉니다.
 2. `ANTHROPIC_API_KEY`에 Claude API 키를 넣습니다. (console.anthropic.com 에서 발급, 사용한 만큼 요금이 나옵니다)
-3. Core 서버를 다시 켭니다.
+3. Core 서버를 다시 켭니다. 첫 화면 아래에 "현재 그래프 설명 방식"이 바뀌었는지 확인합니다.
 
 > `.env`는 `.gitignore`에 들어 있어서 깃허브에 올라가지 않습니다. 키를 코드에 직접 쓰지 마세요.
+> 참고로 예시 PDF 2개와 22쪽 강의 PDF 1개를 실제로 변환했을 때 Claude 호출 비용은 모두 합쳐 약 0.02달러였습니다(`claude-haiku-5-5`, [TEST_RESULT.md](TEST_RESULT.md)).
 
 ## 5. 외부 의존성
 
@@ -146,42 +308,87 @@ py -3.11 -m poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
   똑같은 그림이 다시 나오면 부르지 않습니다. 수식은 그런 기호가 있는 쪽마다 한 번(그 쪽의 글) 보냅니다. 키가 없으면 부르지 않습니다.
 - **기타:** PDF를 읽는 데 PyMuPDF를 씁니다. PyMuPDF는 AGPL 라이선스이므로 서비스에 넣어도 되는지 **확인 필요**입니다.
 
----
+주요 라이브러리
 
-## 시각장애 사용자를 위해 지킨 것
+| 축 | 라이브러리 |
+|---|---|
+| Core | FastAPI, Uvicorn, Pydantic v2, httpx, PyMuPDF, anthropic(공식 SDK), Jinja2(내려받기 HTML), python-dotenv |
+| Backend | Spring Boot Web, WebFlux(`WebClient`로 Core 호출) |
+| Frontend | React 18, React Router, Axios, Tailwind CSS, ESLint(`jsx-a11y`) |
 
-- **제목 구조:** 쪽은 제목2, 표·그림·수식은 제목3입니다. 스크린리더 사용자는 제목 이동(H 키)으로 가장 많이 탐색합니다.
-- **표 구조:** `caption`, `th scope`를 넣어서 칸을 이동할 때 머리글을 함께 읽어 줍니다.
+## 6. 시각장애 사용자를 위해 지킨 것
+
+- **제목 구조:** 문서는 제목1, 쪽은 제목2, 표·그림·수식은 제목3입니다. 건너뛰는 단계가 없습니다. 스크린리더 사용자는 제목 이동(H 키)으로 가장 많이 탐색합니다.
+- **표 구조:** `caption`, `th scope="col"`/`"row"`를 넣어서 칸을 이동할 때 머리글을 함께 읽어 줍니다. 배치용 표는 쓰지 않습니다.
 - **요약 먼저, 자세히는 펼쳐서:** 상세 설명은 `details`(펼치기) 안에 넣었습니다.
 - **앱이 스스로 말하지 않습니다:** 스크린리더와 소리가 겹치지 않게 했습니다. '읽어주기'는 저시력 사용자를 위한 선택 기능이고 기본은 꺼져 있습니다.
-- **저시력 사용자 지원:** 고대비(검정 바탕에 노란 글자), 글자 크기 최대 2배, 큰 버튼(44px), 잘 보이는 키보드 초점을 넣었습니다. 설정은 다음에도 유지됩니다.
-- **키보드만으로 모두 사용 가능:** "본문 바로가기" 링크가 있습니다.
+- **저시력 사용자 지원:** 고대비(검정 바탕에 노란 글자), 글자 크기 최대 2배, 큰 버튼(44px 이상), 잘 보이는 키보드 초점. 고대비에서도 글자 대비 4.5:1 이상을 지킵니다.
+- **키보드만으로 모두 사용 가능:** "본문 바로가기" 링크가 있고, 모든 입력에 이름표(label)가 있습니다.
 - **화면이 바뀔 때:** 새 화면의 제목으로 초점을 옮겨서 스크린리더가 바로 읽기 시작합니다.
 - **진행 상태 알림:** "처리 중", "변환이 끝났습니다. 표 1개, 그림 3개…" 같은 안내는 알림 영역 하나로만 조용히(`aria-live="polite"`) 알립니다. 읽던 내용을 끊지 않습니다.
+- **실패를 숨기지 않습니다:** 자동 처리가 일부 실패해도 나머지 결과는 만들고, 무엇이 왜 빠졌는지 그 자리에 말로 남깁니다.
 
-## 폴더 구조
+## 7. 개인정보와 자료 처리
+
+- **자체 회원가입과 DB가 없습니다.** 올린 PDF는 변환이 끝나면 바로 지우고, 결과 HTML은 하루 뒤 지웁니다.
+- **AI 키를 넣었을 때만** 그림 이미지와 앞뒤 쪽의 글(수식은 그 쪽의 글)이 Claude API로 전송됩니다. 키가 없으면 밖으로 보내는 것이 없습니다.
+- 서버 기록(로그)에는 API 키와 강의자료 원문을 남기지 않도록 만들었습니다.
+- 강의자료는 저작권이 있을 수 있으므로 본인 학습 용도로만 쓰고, 변환 결과를 다시 배포하지 마세요.
+- AI Hub 데이터는 이용 약관상 원본을 재배포할 수 없습니다. 각자 신청해서 내려받아 씁니다([data/README.md](data/README.md)).
+
+## 8. 폴더 구조
 
 ```
 tool-manifest.json          도구 정보 (이름, 축 구성, 희망 주소, 환경변수 이름)
 API_SPEC.md                 주소와 응답 모양
 ENV.template.md             환경변수 이름과 예시 형식
 TEST_RESULT.md              빌드·테스트를 실제로 돌린 결과
+.env.example                AI 키를 넣을 .env의 본보기 (실제 값 없음)
 실행.bat                    서버 3개를 한 번에 켜기 (Windows)
 frontend/                   화면 (React)
-  src/pages, components, api, types, routes, styles
+  src/pages/                  올리기 · 결과 · 차트 시범 화면
+  src/components/             표 · 그림 · 수식 항목, 목차, 화면 설정
+  src/api/, types/, routes/, styles/
 backend/                    화면과 Core를 이어 주는 서버 (Spring Boot)
   src/main/java, src/test/java
 core/                       PDF 분석과 설명 (FastAPI)
-  app/main.py, routers/, schemas/, services/, tools/
-  tests/                    자동 테스트
-data/                       테스트 강의자료·정답표·평가 결과 (data/README.md 참고)
+  app/main.py
+  app/routers/                주소 정의
+  app/schemas/                요청 · 응답 모양 (Pydantic)
+  app/services/               실제 일: PDF 뽑기, 표 요약, 그림 설명, 수식 읽기, 숫자 검증
+  app/templates/, static/     내려받기용 HTML
+  app/tools/                  평가 · 비교 · 일괄 실행 도구
+  tests/                      자동 테스트
+data/                       테스트 강의자료 · 정답표 · 평가 결과 (data/README.md 참고)
 docs/                       수행 계획, 주차별 체크리스트, 수식 읽기 규칙
 samples/                    예시 PDF (강의예시/: 연습용 강의자료 + 정답 목록표)
 ```
 
-## 할 일과 일정
+## 9. 문서 모음과 개발에 참여하기
 
-주차별 체크리스트는 [`docs/`](docs/) 폴더에 있습니다.
+**문서**
 
-- [1주차 체크리스트 (11/5 ~ 11/11)](docs/1주차_체크리스트.md)
-- [프로젝트 수행 계획](docs/PROJECT_PLAN.md)
+| 문서 | 내용 |
+|---|---|
+| [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) | 배경과 근거, 기능, 시스템 구성, 일정·WBS, 목표, 위험 대응, 구현 상태, 참고 문헌 |
+| [docs/수식_읽기_규칙.md](docs/수식_읽기_규칙.md) | 수식을 한국어로 읽는 규칙과 뜻이 갈리는 기호의 후보 |
+| [docs/1주차_체크리스트.md](docs/1주차_체크리스트.md) | 주차별 할 일 (담당은 고정하지 않고 체크리스트를 따름) |
+| [API_SPEC.md](API_SPEC.md) | 엔드포인트, 요청·응답 모양, Core 연동 |
+| [ENV.template.md](ENV.template.md) | 환경 변수 전체 |
+| [TEST_RESULT.md](TEST_RESULT.md) | 실제로 돌린 검증 결과 |
+| [data/README.md](data/README.md) | 정답표 적는 법, 평가 도구 실행 |
+
+**개발에 참여하기**
+
+- 새 작업은 최신 `main`에서 `타입/짧은-주제` 브랜치를 따서 합니다. 예: `feat/table-total-row`, `fix/vision-call`
+- 커밋 제목은 `타입(범위): 설명` 형식입니다. 예: `feat(표): 합계 행 인식 추가`. 타입은 `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
+- `git add`는 파일을 골라서 하고(`git add .` 쓰지 않기), `.env`와 API 키는 절대 커밋하지 않습니다.
+- 고친 축의 테스트([빌드와 테스트](#빌드와-테스트))를 통과시킨 뒤 PR을 엽니다. 화면을 고쳤으면 고대비와 글자 200%에서도 확인합니다.
+- 주소·응답 모양을 바꾸면 `API_SPEC.md`를, 환경 변수를 바꾸면 `ENV.template.md`·`tool-manifest.json`·이 README의 표를 같이 고칩니다.
+- 자세한 규칙은 [.claude/rules/git-workflow.md](.claude/rules/git-workflow.md)와 [CLAUDE.md](CLAUDE.md)에 있습니다.
+
+**라이선스:** 아직 정하지 않았습니다. 의존 라이브러리 PyMuPDF가 AGPL이라 라이선스를 정할 때 함께 검토해야 합니다.
+
+---
+
+<sub>들리는 강의노트 · 팀 너의 목소리가 보이조 · 2026</sub>
