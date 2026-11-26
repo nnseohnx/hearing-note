@@ -894,8 +894,11 @@ def _scattered(page, pieces, x=100.0, base=300.0, size=20.0):
     ' '는 글자 크기 0.4배 틈. 끝난 x 를 돌려준다."""
     font = pymupdf.Font("tiro")
     glyphs = []
+    # 'sup': 위첨자(0.6배, 0.47배 위), 'supsub': 위첨자 안의 아래첨자(0.5배, 0.32배 위. 수치해석 4쪽 e^{−x_i} 의 i)
+    places = {"base": (1.0, 0.0), "sub": (0.6, 0.3), "sup": (0.6, -0.47), "supsub": (0.5, -0.32)}
     for text, kind in pieces:
-        s, y = (size, base) if kind == "base" else (0.6 * size, base + 0.3 * size)
+        scale, drop = places[kind]
+        s, y = scale * size, base + drop * size
         for ch in text:
             if ch == " ":
                 x += 0.4 * size
@@ -920,6 +923,16 @@ def test_formula_written_one_glyph_at_a_time_is_found(tmp_path):
     p = extract(path)[0]
     assert [f.latex for f in p.formulas] == ["0 = f(x_{i}) + g(x_{i})"]
     assert p.fragments == []
+
+
+def test_subscript_inside_superscript_is_kept(tmp_path):
+    """위첨자 안의 아래첨자(e^{−x_i} 의 i)는 위첨자에 섞지 않고 _{ } 로 감싼다.
+    (수치해석 4쪽: 'e^{−xi}'로 뽑혀 '마이너스 x i 제곱'으로 읽히며 아래첨자가 사라졌다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _scattered(page, [("x", "base"), ("i+1", "sub"), (" = e", "base"), ("−x", "sup"), ("i", "supsub")])
+    p = extract(_save(doc, tmp_path))[0]
+    assert [f.latex for f in p.formulas] == ["x_{i+1} = e^{−x_{i}}"]
 
 
 def test_fraction_with_subscripts_written_one_glyph_at_a_time_is_rebuilt(tmp_path):

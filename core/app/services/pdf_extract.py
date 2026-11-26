@@ -1183,6 +1183,30 @@ def _crosses(d_rect, rect) -> bool:
     return (d_rect.x0 <= rect.x1 and rect.x0 <= d_rect.x1 and d_rect.y0 <= rect.y1 and rect.y0 <= d_rect.y1)
 
 
+def _nested_subscripts(glyphs, kinds) -> list[bool]:
+    """첨자 안의 아래첨자인 글자. 같은 첨자 덩이(이어진 같은 종류 첨자) 안에서 덩이의 큰 글자보다 작고(0.9배 미만)
+    그 글자들보다 눈에 띄게 아래에 있으면(크기의 0.1배 넘게) 첨자의 아래첨자다. 덩이의 첫 글자는 아니다.
+    (수치해석 4쪽 e^{−x_i}: 'i'가 위첨자 '−x'보다 작고 낮은데, 예전에는 같은 위첨자로 묶여 'e^{−xi}'가 되고
+    '마이너스 x i 제곱'으로 읽혀 아래첨자가 사라졌다)"""
+    out = [False] * len(glyphs)
+    k = 0
+    while k < len(glyphs):
+        if kinds[k] is None:
+            k += 1
+            continue
+        j = k
+        while j < len(glyphs) and kinds[j] == kinds[k]:
+            j += 1
+        top = max(c.size for c in glyphs[k:j])
+        big = sorted(c.cy for c in glyphs[k:j] if c.size >= 0.9 * top)
+        big_cy = big[len(big) // 2]
+        for m in range(k + 1, j):
+            c = glyphs[m]
+            out[m] = c.size < 0.9 * top and c.cy > big_cy + 0.1 * c.size
+        k = j
+    return out
+
+
 def _glyph_rows(page, avoid, drawings=(), skip_rects=(), raw=None) -> list[_GlyphRow]:
     """글자가 하나씩(또는 숫자 덩어리로) 따로 줄로 뽑힌 식을 위치로 다시 한 줄로 모은다. (수치해석 6장 대부분의 쪽)
     수식 그림을 글자 종류별로(괄호 전부, '1' 전부 …) 오른쪽부터 써 넣은 PDF는 PyMuPDF가 글자마다 줄을 새로 열어서,
@@ -1275,18 +1299,24 @@ def _glyph_rows(page, avoid, drawings=(), skip_rects=(), raw=None) -> list[_Glyp
         base = sorted(c.cy for c in glyphs if 0.85 * base_size <= c.size <= 1.2 * base_size)
         base_cy = base[len(base) // 2]
         kinds = [("_" if c.cy > base_cy else "^") if c.size < 0.85 * base_size else None for c in glyphs]
-        text, open_kind, prev = "", None, None
-        for c, kind in zip(glyphs, kinds):
+        nested = _nested_subscripts(glyphs, kinds)
+        text, open_kind, open_nested, prev = "", None, False, None
+        for c, kind, sub in zip(glyphs, kinds, nested):
             gap = prev is not None and c.rect.x0 - prev.rect.x1 > 0.2 * c.size
             if kind != open_kind:
+                text += "}" if open_nested else ""
                 text += "}" if open_kind else ""
                 text += " " if gap else ""
                 text += (kind + "{") if kind else ""
-                open_kind = kind
+                open_kind, open_nested = kind, False
             elif gap:
                 text += " "
+            if sub != open_nested:   # 첨자 안의 아래첨자 (e^{−x_i} 의 i)
+                text += "_{" if sub else "}"
+                open_nested = sub
             text += c.c
             prev = c
+        text += "}" if open_nested else ""
         text += "}" if open_kind else ""
         rect = pymupdf.Rect()
         for c in glyphs:
