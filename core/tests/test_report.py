@@ -649,40 +649,18 @@ def test_same_frame_with_different_text_is_not_based_on_first(tmp_path, monkeypa
     assert sum(1 for prompt, _ in calls if "앞 그림" in prompt) == 1
 
 
-def test_figure_value_table_has_row_sentences_and_listen_all():
-    """그래프 값 표도 표처럼 행마다 한 문장으로 만들고(data_sentences), 내려받기 HTML에 문장 목록과
-    '값 표 전체 듣기' 단추(읽어주기를 켰을 때만 보임)를 둔다. 표에도 '표 전체 듣기' 단추를 둔다."""
-    from app.services.table_describe import row_sentences
-    assert row_sentences([["연도", "상승률(%)"], ["2020", "0.5"], ["", "2"], ["2025", ""]]) == [
-        "2020: 상승률(%) 0.5", "(빈칸): 상승률(%) 2", "2025"]
-    assert row_sentences([["연도", "값"]]) == []
+def test_listen_all_buttons_for_table_and_figure_values():
+    """표마다 '표 전체 듣기', 그래프마다 '값 전체 듣기' 단추를 둔다(읽어주기를 켰을 때만 보임).
+    그래프 단추는 상세 설명 안의 '값을 하나씩 읽으면' 목록을 읽는다. 사진으로 찍힌 표 그림에는 두지 않는다."""
     data = [["항목", "비율"], ["식료품", "28%"], ["교육", "10%"]]
-    r = {"lecture": "강의", "n_pages": 1, "n_tables": 1, "n_figures": 1, "n_formulas": 0,
+    fig = {"summary": "요약", "detail": "자세히", "img": "data:,", "data": data, "data_source": "label"}
+    r = {"lecture": "강의", "n_pages": 1, "n_tables": 1, "n_figures": 2, "n_formulas": 0,
          "pages": [{"number": 1, "title": "가", "formulas": [], "notices": [], "decorations": [],
                     "tables": [{"no": 1, "title": "분반 성적", "summary": "요약", "row_header": True,
                                 "sentences": ["1분반: 평균 71.5"], "rows": [["분반", "평균"], ["1분반", "71.5"]]}],
-                    "figures": [{"no": 1, "kind": "원그래프", "summary": "요약", "detail": "자세히", "img": "data:,",
-                                 "data": data, "data_sentences": row_sentences(data), "data_source": "label"}]}]}
+                    "figures": [{"no": 1, "kind": "원그래프", **fig}, {"no": 2, "kind": "표", **fig}]}]}
     html = export_html.render(ConvertResult.model_validate(r).model_dump(), "AI 없음")
-    assert "<li>식료품: 비율 28%</li>" in html and "그림 1에서 읽은 값을 한 줄씩 문장으로 듣기" in html
-    assert 'data-target="f1-rows" data-idle="그림 1 값 표 전체 듣기">그림 1 값 표 전체 듣기</button>' in html
-    assert "그림 1에서 읽은 값. 식료품: 비율 28%. 교육: 비율 10%." in html
     assert 'class="speak" hidden data-target="t1-rows"' in html and "표 1: 분반 성적. 1분반: 평균 71.5." in html
-
-
-def test_pipeline_fills_figure_data_sentences(tmp_path, monkeypatch):
-    """변환 결과의 그림마다 값 표 문장(data_sentences)이 들어 있다. 값 표가 없으면 빈 목록."""
-    import app.services.figure_describe as fd
-    answers = iter([[["항목", "값"], ["가", "1"], ["나", "2"]], []])
-
-    def answer(png, prompt, schema=None):
-        return json.dumps({"seen": [], "decorative": False, "kind": "막대그래프", "summary": "요약", "detail": "자세히",
-                           "data": next(answers), "data_source": "estimate", "evidence": []}, ensure_ascii=False)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
-    monkeypatch.setattr(fd, "_ask_claude", answer)
-    pdf = _deck(tmp_path, 2, {0: [((100, 100, 400, 300), _image(300, 200, seed=1))],
-                              1: [((100, 100, 400, 300), _image(300, 200, seed=2))]})
-    r = run(pdf, "t")
-    figs = [f for p in r["pages"] for f in p["figures"]]
-    assert [f["data_sentences"] for f in figs] == [["가: 값 1", "나: 값 2"], []]
-    ConvertResult.model_validate(r)
+    assert 'data-target="f1-values" data-prefix="그림 1의 값." data-idle="그림 1 값 전체 듣기"' in html
+    assert '<ul class="value-lines" id="f1-values"><li>식료품: 비율 28%</li>' in html
+    assert "그림 2 값 전체 듣기" not in html

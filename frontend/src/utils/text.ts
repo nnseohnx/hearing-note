@@ -50,3 +50,24 @@ export function reportMailto(subject: string, to = "", shown = ""): string {
     (body ? "&body=" + encodeURIComponent(body) : "")
   );
 }
+
+/**
+ * 그래프 값 표를 한 줄씩 말로 바꾼다: "PC: 2020년(%) 15.3, 2021년(%) 14.2"
+ * (첫 행은 머리글, 첫 열은 항목 이름) 그림의 상세 설명 안에 넣어, 값을 표가 아니라 글로도 듣게 한다.
+ * 내려받기 HTML(core/app/templates/result.html)에도 같은 문장이 있다.
+ */
+export function valueSentences(rows: string[][]): string[] {
+  const head = rows[0] ?? [];
+  return rows.slice(1).map((row, index) => {
+    const name = (row[0] ?? "").trim() || `${index + 1}번째 항목`;
+    const parts = row
+      .slice(1)
+      .map((cell, col) => {
+        const value = (cell ?? "").trim();
+        const label = (head[col + 1] ?? "").trim();
+        return value ? (label ? `${label} ${value}` : value) : "";
+      })
+      .filter(Boolean);
+    return parts.length > 0 ? `${name}: ${parts.join(", ")}` : name;
+  });
+}

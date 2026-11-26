@@ -40,7 +40,6 @@ class FigureItem(BaseModel):
     caption: Text = ""
     inner_text: list[Text] = []
     data: Grid = []
-    data_sentences: list[Text] = []   # data 를 행마다 한 문장으로 ('2022: 상승률(%) 5.1'). 값 표가 없으면 빈 목록
     # data 값을 얻은 방법 (코드가 원본과 대조해 정한다): label=원본 글자로 확인, estimate=AI 어림값,
     # image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
     data_source: Literal["label", "estimate", "image", "none"] = "none"
@@ -113,9 +112,20 @@ class FormulaItem(BaseModel):
     chosen_by: Literal["rule", "context", "neutral"] = "rule"
 
 
+class GlossaryTerm(BaseModel):
+    """스크린리더가 잘못 읽기 쉬운 약어·그리스 문자 하나의 읽는 법과 뜻."""
+    term: Text
+    reading: Text = ""         # 한글 읽는 법 (예: "알엔엔")
+    meaning: Text = ""         # 짧은 뜻. 모르면 빈 글자
+    # dict=사전, ai=AI가 강의 맥락으로 붙임, spell=글자를 하나씩 읽은 것(뜻 없음)
+    source: Literal["dict", "ai", "spell"] = "dict"
+    pages: list[int] = []      # 나온 쪽
+
+
 class PageItem(BaseModel):
     number: int
     title: Text = ""
+    terms: list[Text] = []     # 이 쪽에 나온 용어 (glossary 의 term)
     tables: list[TableItem] = []
     figures: list[FigureItem] = []
     formulas: list[FormulaItem] = []
@@ -138,6 +148,8 @@ class ConvertResult(BaseModel):
     n_decorations: int = 0
     ai_time_limit: AiTimeLimit | None = None
     filtered: list[FilterCount] = []
+    glossary: list[GlossaryTerm] = []     # 강의 전체의 용어 읽기 도우미 (처음 나온 순서)
+    glossary_notice: str | None = None    # 용어 뜻을 AI로 찾지 못했을 때 그 이유
     pages: list[PageItem] = []
     # 오류 신고 메일을 받을 주소(환경변수 HEARING_NOTE_REPORT_EMAIL). 비어 있으면 받는 사람 없이 메일 창이 열린다
     report_to: str = ""

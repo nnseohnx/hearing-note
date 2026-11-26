@@ -50,6 +50,10 @@ export interface ConvertResult {
   ai_time_limit?: AiTimeLimit | null;
   /** 규칙으로 거른 그림의 이유와 개수 (많은 순) */
   filtered?: FilterCount[];
+  /** 용어 읽기 도우미: 스크린리더가 잘못 읽기 쉬운 약어·그리스 문자 (처음 나온 순서) */
+  glossary?: GlossaryTerm[];
+  /** 용어 뜻을 AI로 찾지 못했을 때 그 이유. 없으면 null */
+  glossary_notice?: string | null;
   /** 표·그림·수식·장식 그림·알림이 하나라도 있는 쪽만 들어 있다 */
   pages: ResultPage[];
   /** 오류 신고 메일을 받을 주소. 비어 있으면 받는 사람 없이 메일 창이 열린다 */
@@ -70,9 +74,23 @@ export interface FilterCount {
   pages?: number[];
 }
 
+export interface GlossaryTerm {
+  term: string;
+  /** 한글 읽는 법 (예: "알엔엔") */
+  reading: string;
+  /** 짧은 뜻. 모르면 빈 글자 */
+  meaning: string;
+  /** dict=사전, ai=AI가 강의 맥락으로 붙임, spell=글자를 하나씩 읽은 것(뜻 없음) */
+  source: "dict" | "ai" | "spell";
+  /** 나온 쪽 */
+  pages: number[];
+}
+
 export interface ResultPage {
   number: number;
   title: string;
+  /** 이 쪽에 나온 용어 (glossary의 term) */
+  terms?: string[];
   tables: ResultTable[];
   figures: ResultFigure[];
   formulas: ResultFormula[];
@@ -130,8 +148,6 @@ export interface ResultFigure {
   caption: string;
   inner_text: string[];
   data: Rows;
-  /** data 를 행마다 한 문장으로 ("2022: 상승률(%) 5.1"). 이 항목이 생기기 전에 보관한 결과에는 없을 수 있다 */
-  data_sentences?: string[];
   /**
    * data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값,
    * image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음

@@ -1,6 +1,7 @@
 import type { ResultFigure } from "../types/api";
-import { gwa, reportMailto } from "../utils/text";
+import { gwa, reportMailto, valueSentences } from "../utils/text";
 import { DataTable } from "./DataTable";
+import { GraphSound } from "./GraphSound";
 import { SpeakButton } from "./SpeakButton";
 
 interface FigureItemProps {
@@ -25,33 +26,19 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
   const headingId = `f${figure.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
-  const dataSentences = figure.data_sentences ?? [];
+  // 그래프의 값은 글(상세 설명 + 값 한 줄씩)로 먼저 듣고, 표는 필요할 때 펼친다.
+  // 사진으로 찍힌 '표' 그림만은 표 자체가 내용이라 지금처럼 바로 보여 준다.
+  const isTable = figure.kind === "표";
+  const hasValues = figure.data.length > 1;
+  const valueLines = hasValues && !isTable ? valueSentences(figure.data) : [];
+
   const valueTable = (
-    <>
-      <DataTable
-        caption={`그림 ${figure.no}에서 읽은 값 (${DATA_SOURCE_TEXT[figure.data_source]})`}
-        regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
-        rows={figure.data}
-        rowHeader
-      />
-      {/* 칸을 하나씩 옮기지 않고 값 표 전체를 한 번에 듣기. 표처럼 행마다 문장으로도 둔다 (내려받기 result.html 과 같은 순서) */}
-      {dataSentences.length > 0 && (
-        <>
-          <SpeakButton
-            text={`그림 ${figure.no}에서 읽은 값. ${dataSentences.join(". ")}`}
-            label={`그림 ${figure.no} 값 표 전체 듣기`}
-          />
-          <details>
-            <summary>그림 {figure.no}에서 읽은 값을 한 줄씩 문장으로 듣기</summary>
-            <ul>
-              {dataSentences.map((sentence, index) => (
-                <li key={index}>{sentence}</li>
-              ))}
-            </ul>
-          </details>
-        </>
-      )}
-    </>
+    <DataTable
+      caption={`그림 ${figure.no}에서 읽은 값 (${DATA_SOURCE_TEXT[figure.data_source]})`}
+      regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
+      rows={figure.data}
+      rowHeader
+    />
   );
 
   return (
@@ -128,17 +115,45 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
       <details className="detail-box">
         <summary>그림 {figure.no} 상세 설명 보기</summary>
         <p className="say">{figure.detail}</p>
+        {/* AI 설명이 짧아도 값이 빠지지 않게, 값 표를 한 줄씩 글로 읽어 준다 (AI를 부르지 않음) */}
+        {valueLines.length > 0 && (
+          <>
+            <p className="say">
+              <strong>값을 하나씩 읽으면:</strong>
+            </p>
+            <ul className="value-lines">
+              {valueLines.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+          </>
+        )}
       </details>
 
-      {figure.data.length > 1 &&
-        (figure.same_as ? (
-          // 같은 그림이 다시 나온 자리는 더 짧게: 값 표는 접어 두고 원할 때 다시 본다
+      {/* 상세 설명을 펼치지 않고도 값 한 줄씩 전체를 한 번에 듣기 (읽어주기를 켰을 때만 보인다) */}
+      {valueLines.length > 0 && (
+        <SpeakButton
+          text={`그림 ${figure.no}의 값. ${valueLines.join(". ")}`}
+          label={`그림 ${figure.no} 값 전체 듣기`}
+        />
+      )}
+
+      {/* 값 표의 숫자를 음 높이로 들려준다. 추세를 귀로 느끼게 (AI를 부르지 않음) */}
+      {hasValues && !isTable && <GraphSound rows={figure.data} label={`그림 ${figure.no}`} />}
+
+      {hasValues &&
+        (isTable && !figure.same_as ? (
+          valueTable
+        ) : (
+          // 그래프의 값 표는 접어 둔다: 칸 단위로 확인하고 싶을 때만 펼친다
           <details>
-            <summary>그림 {figure.no}에서 읽은 값 표 다시 보기</summary>
+            <summary>
+              {figure.same_as
+                ? `그림 ${figure.no}에서 읽은 값 표 다시 보기`
+                : `그림 ${figure.no}의 값을 표로 보기 (칸 단위로 확인)`}
+            </summary>
             {valueTable}
           </details>
-        ) : (
-          valueTable
         ))}
 
       {figure.inner_text.length > 0 && (
