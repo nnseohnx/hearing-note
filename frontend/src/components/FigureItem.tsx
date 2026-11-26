@@ -23,6 +23,9 @@ const DATA_SOURCE_TEXT: Record<ResultFigure["data_source"], string> = {
 /** 결과 화면의 그림(그래프) 하나: 요약 제목, 접어 둔 상세 설명, 읽은 값 표 */
 export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: FigureItemProps) {
   const headingId = `f${figure.no}`;
+  const warnSentences = figure.warn_sentences ?? [];
+  const missedText = figure.missed_text ?? [];
+  const unfound = figure.evidence_unfound ?? [];
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
   const valueTable = (
@@ -65,20 +68,34 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
         </p>
       )}
       {/* 원본 글에서 찾지 못한 숫자는 숨기지 않고 "확인 필요"로 알려 준다 */}
-      {figure.warn.length > 0 &&
-        (figure.data_source === "image" ? (
-          // 글자 없는 이미지: 원본 글자가 없어 AI가 이미지에서 받아 적은 글자와 대조했다 (내려받기 result.html 과 같은 문장)
-          // 숫자 목록 뒤에 조사를 붙이지 않는다. '17은(는)'처럼 두 가지를 다 읽으면 듣기 어렵다
-          <p className="warn">
-            <strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에
-            있습니다: {figure.warn.join(", ")}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.
-          </p>
-        ) : (
-          <p className="warn">
-            <strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다:{" "}
-            {figure.warn.join(", ")}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
-          </p>
-        ))}
+      {figure.warn.length > 0 && (
+        <div className="warn">
+          {figure.data_source === "image" ? (
+            // 글자 없는 이미지: 원본 글자가 없어 AI가 이미지에서 받아 적은 글자와 대조했다 (내려받기 result.html 과 같은 문장)
+            // 숫자 목록 뒤에 조사를 붙이지 않는다. '17은(는)'처럼 두 가지를 다 읽으면 듣기 어렵다
+            <p>
+              <strong>확인 필요:</strong> AI가 이미지에서 받아 적은 글자에도 없는 숫자가 설명이나 값 표에
+              있습니다: {figure.warn.join(", ")}. 지어낸 숫자일 수 있으니 원본 이미지로 확인해 주세요.
+            </p>
+          ) : (
+            <p>
+              <strong>확인 필요:</strong> 원본 글에서 찾지 못한 숫자가 설명에 있습니다:{" "}
+              {figure.warn.join(", ")}. AI가 그래프를 보고 읽은 값일 수 있으니 주의하세요.
+            </p>
+          )}
+          {/* 어느 문장을 의심해야 하는지 알 수 있게, 그 숫자가 나온 설명 문장을 함께 보여 준다 */}
+          {warnSentences.length > 0 && (
+            <>
+              <p>그 숫자가 나온 설명 문장:</p>
+              <ul>
+                {warnSentences.map((sentence, index) => (
+                  <li key={index}>{sentence}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {figure.checks.length > 0 && (
         <div className="warn">
           <p>
@@ -91,18 +108,18 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
           </ul>
         </div>
       )}
-      {/* AI가 근거라고 든 문장이 원본에 없으면 빼고, 뺐다는 사실은 숨기지 않는다 */}
-      {figure.evidence_dropped > 0 && (
-        <p className="warn">
-          <strong>확인 필요:</strong> AI가 든 근거 문장 {figure.evidence_dropped}개를 원본 글에서 찾지 못해
-          뺐습니다. 설명에 원본에 없는 내용이 섞였을 수 있습니다.
+      {figure.note && <p className="note">{figure.note}</p>}
+      {/* 그림에 적혀 있는데 AI 설명에 빠진 글은 원본 글자 그대로 덧붙인다 (AI 설명이 실행마다 달라도 그림의 글은 언제나 전한다) */}
+      {missedText.length > 0 && (
+        <p className="say">
+          <strong>그림 속 글 보충:</strong> 그림에 적혀 있지만 설명에 없는 글이 있습니다(원본 글자 그대로):{" "}
+          {missedText.map((t) => `“${t}”`).join(", ")}.
         </p>
       )}
-      {figure.note && <p className="note">{figure.note}</p>}
       <SpeakButton
         text={`${figure.summary}. ${
           figure.based_on && figure.changes ? `달라진 점: ${figure.changes} ` : ""
-        }${figure.detail}`}
+        }${figure.detail}${missedText.length > 0 ? ` 그림 속 글 보충: ${missedText.join(", ")}.` : ""}`}
       />
       {/* 요약(제목)을 먼저 듣고, 자세한 설명은 원할 때 펼쳐서 듣는다 */}
       <details className="detail-box">
@@ -142,6 +159,27 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
               <li key={index}>{sentence}</li>
             ))}
           </ul>
+        </details>
+      )}
+      {/* 근거를 뺀 것만으로는 "확인 필요"를 붙이지 않는다. 뺀 문장을 그대로 보여 주어 스스로 판단하게 한다.
+          숫자는 따로 원본과 대조했고, 맞지 않으면 위에 "확인 필요"로 알린다 */}
+      {figure.evidence_dropped > 0 && (
+        <details>
+          <summary>
+            그림 {figure.no} 원본에서 찾지 못한 근거 문장 ({figure.evidence_dropped}개)
+          </summary>
+          <p className="help">
+            AI가 든 근거 문장 {figure.evidence_dropped}개를 원본 글에서 그대로 찾지 못해 근거 목록에서 뺐습니다. 설명
+            속 숫자는 이와 따로 원본과 대조했습니다
+            {figure.warn.length === 0 && "(원본에 없는 숫자는 없었습니다)"}.
+          </p>
+          {unfound.length > 0 && (
+            <ul>
+              {unfound.map((sentence, index) => (
+                <li key={index}>{sentence}</li>
+              ))}
+            </ul>
+          )}
         </details>
       )}
       <details className="img-box">

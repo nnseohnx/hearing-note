@@ -312,6 +312,11 @@ def test_download_html_reads_formula_once(source, in_heading):
         assert '>수식 1</h3>' in html and f'<p class="say">{reading}</p>' in html
     item = html.split('aria-labelledby="m1"')[1].split("</article>")[0]   # 목차의 줄은 빼고 수식 자리만 본다
     shown = item.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
+    # 접어 둔 MathML 상자 안의 '한국어 읽기'는 펼쳤을 때만 들린다. 스크린리더가 MathML을 영어로 읽으므로
+    # 펼친 사람에게 한국어 읽기를 먼저 들려주려고 일부러 둔 것이라 세지 않는다 (NVDA 테스트 2026-11-26 문제 2)
+    box = f'<p class="say"><strong>한국어 읽기:</strong> {reading}</p>'
+    assert box in shown
+    shown = shown.replace(box, "")
     assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳만 센다. MathML의 alttext 속성은 따옴표로 끝난다
 
 

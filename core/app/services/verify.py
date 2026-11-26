@@ -17,21 +17,135 @@ def _squeeze(text: str) -> str:
     return re.sub(r"[\s\"'“”‘’]+", "", unicodedata.normalize("NFKC", text))
 
 
-def checked_evidence(evidence: list[str], *sources: str) -> tuple[list[str], int]:
-    """AI가 '근거로 옮겨 적었다'는 문장을 원본(AI에게 준 글)에서 실제로 찾아본다 → (찾은 문장들, 찾지 못해 뺀 개수).
+def _letters(text: str) -> str:
+    """글자(한글·영문·숫자)만 남긴다. 문장 부호·괄호·화살표 차이는 같은 것으로 본다.
+    (AI가 '← 다시 가운데 값 고르기'를 '다시 가운데 값 고르기'로, 'n(n−1)/2'를 'n(n-1)/2'로 옮겨 적어도 같은 문장이다)"""
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if c.isalnum())
 
-    원본에 없는 문장을 근거라고 보여 주면, 학생은 설명이 원본에 있다고 믿게 된다. 그래서 찾지 못한 문장은 빼고 개수를 알린다.
-    띄어쓰기·따옴표 차이는 같은 것으로 본다. 너무 짧은 것(네 글자 미만)과 너무 긴 것(300자 넘게)은 근거로 치지 않는다.
-    원본은 하나씩 따로 본다. (강의 제목 끝과 쪽 글 앞을 이어 붙인 문장처럼, 원본 둘에 걸친 것은 근거가 아니다)"""
-    srcs = [_squeeze(s) for s in sources if s]
-    kept, dropped = [], 0
+
+ELLIPSIS = re.compile(r"\s*(?:…|\.{3,})\s*")
+SOURCE_TAG = re.compile(r"^\s*\[[^\]]{1,20}\]\s*")   # 문장 앞의 자료 이름표 '[이 쪽의 글]'
+
+
+def evidence_found(quote: str, srcs: list[str]) -> bool:
+    """근거 문장 하나가 원본(글자만 남긴 것) 중 하나에 들어 있는지. 줄임표(…)로 가운데를 줄였으면
+    조각마다 같은 원본에 차례로 있어야 한다. 조각이 MIN_EVIDENCE 글자보다 짧으면 그 조각은 보지 않는다."""
+    pieces = [_letters(x) for x in ELLIPSIS.split(quote)]
+    pieces = [x for x in pieces if len(x) >= MIN_EVIDENCE] or [_letters(quote)]
+    for src in srcs:
+        at = 0
+        for piece in pieces:
+            k = src.find(piece, at)
+            if k < 0:
+                break
+            at = k + len(piece)
+        else:
+            return True
+    return False
+
+
+def checked_evidence_detail(evidence: list[str], *sources: str) -> tuple[list[str], list[str]]:
+    """AI가 '근거로 옮겨 적었다'는 문장을 원본(AI에게 준 글)에서 실제로 찾아본다 → (찾은 문장들, 찾지 못해 뺀 문장들).
+
+    원본에 없는 문장을 근거라고 보여 주면, 학생은 설명이 원본에 있다고 믿게 된다. 그래서 찾지 못한 문장은 근거에서 빼고,
+    뺀 문장은 따로 돌려준다(화면이 그대로 보여 준다. 학생이 무엇을 뺐는지 알고 스스로 판단할 수 있게).
+    띄어쓰기·따옴표·문장 부호·괄호·화살표 차이는 같은 것으로 보고, 줄임표(…)로 줄인 문장은 조각마다 찾는다.
+    너무 짧은 것(네 글자 미만)과 너무 긴 것(300자 넘게)은 근거로 치지 않는다. (길이는 띄어쓰기를 빼고 센다)
+    원본은 하나씩 따로 본다. (강의 제목 끝과 쪽 글 앞을 이어 붙인 문장처럼, 원본 둘에 걸친 것은 근거가 아니다)
+    같은 입력이면 언제나 같은 답이다. (NVDA 테스트 2026-11-26 문제 4: 판정은 규칙으로만 한다)"""
+    srcs = [_letters(s) for s in sources if s]
+    kept, dropped = [], []
     for e in evidence:
         quote = _squeeze(str(e))
-        if MIN_EVIDENCE <= len(quote) <= MAX_EVIDENCE and any(quote in s for s in srcs):
+        # AI가 프롬프트의 자료 이름표('[이 쪽의 글]', '[캡션]')를 문장 앞에 붙여 옮기기도 한다. 이름표는 떼고 찾는다
+        # (자료구조_01 그림 3: '[이 쪽의 글] 수업에서 사용하는 프로그래밍 언어'를 못 찾았다고 뺐다. 재테스트 2026-11-26)
+        body = SOURCE_TAG.sub("", str(e))
+        if MIN_EVIDENCE <= len(quote) <= MAX_EVIDENCE and evidence_found(body, srcs):
             kept.append(str(e).strip())
         elif quote:   # 빈 줄은 근거도 아니고 '찾지 못한 근거'도 아니다
-            dropped += 1
+            dropped.append(str(e).strip())
     return kept, dropped
+
+
+def checked_evidence(evidence: list[str], *sources: str) -> tuple[list[str], int]:
+    """checked_evidence_detail 과 같고, 뺀 문장 대신 뺀 개수를 돌려준다."""
+    kept, dropped = checked_evidence_detail(evidence, *sources)
+    return kept, len(dropped)
+
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?。])\s+|\n+")
+
+
+def sentences_with(numbers: list[str], *texts: str) -> list[str]:
+    """설명 글에서 그 숫자가 든 문장들 (같은 문장은 한 번만). '확인 필요' 숫자가 어느 문장에서 나왔는지 함께 보여 준다."""
+    out = []
+    wanted = {_norm(n) for n in numbers}
+    for text in texts:
+        for sent in _SENTENCE_SPLIT.split(text or ""):
+            sent = sent.strip()
+            if sent and sent not in out and any(_norm(n) in wanted for n in NUM.findall(sent)):
+                out.append(sent)
+    return out
+
+
+def item_count_matches(n: str, said: str, data: list[list]) -> bool:
+    """설명의 숫자 n 이 '5가지', '5개 언어'처럼 항목 수를 센 것이고, 그 수가 값 표의 항목 수(머리글 뺀 행 수)와 같은지.
+    그림에 '5'라는 글자는 없어도 값 표로 확인되는 숫자다. (재테스트 2026-11-26: '언어 5가지'에 '확인 필요'가 붙었다)"""
+    if len(data) < 2 or not n.isdigit() or int(n) != len(data) - 1:
+        return False
+    return re.search(rf"(?<![\d.,]){n}\s*(?:가지|개|종류|항목)", said) is not None
+
+
+ARROWS = "←→↑↓⇐⇒↖↗↘↙↺↻⟵⟶"
+BRANCH_WORDS = {"예", "아니요", "아니오", "네", "yes", "no"}   # 흐름도 갈림길 이름표. 설명은 '같으면/아니면'으로 말한다
+LABEL_KINDS = ("다이어그램", "흐름도", "순서도")   # 상자 속 글자가 곧 설명할 내용인 그림 (축 눈금·범례만 있는 그래프는 빼고)
+
+
+def _initial(c: str) -> int | None:
+    """한글 글자의 첫소리 번호 (가→0, 나→2 …). 한글이 아니면 None."""
+    return (ord(c) - 0xAC00) // 588 if "가" <= c <= "힣" else None
+
+
+def _word_in(word: str, text: str) -> bool:
+    """낱말이 설명에 (끝말을 바꿔서라도) 있는지. 한글 낱말은 첫 글자와 둘째 글자의 첫소리로 견준다.
+    설명은 '고르기'를 '고릅니다', '찾음'을 '찾았으면'처럼 끝을 바꿔 쓰기 때문이다. ('고르기'와 '고릅'은 '고'+ㄹ 로 같다)
+    한글이 아닌 낱말은 앞 두 글자를 그대로 찾는다."""
+    if _initial(word[0]) is None or len(word) < 2 or _initial(word[1]) is None:
+        return word[:2] in text
+    want = _initial(word[1])
+    at = text.find(word[0])
+    while at >= 0:
+        if at + 1 < len(text) and _initial(text[at + 1]) == want:
+            return True
+        at = text.find(word[0], at + 1)
+    return False
+
+
+def missed_inner_text(inner_text: list[str], kind: str, *said: str) -> list[str]:
+    """그림 속 글자 중 AI 설명에 빠진 것. 흐름도의 '← 다시 가운데 값 고르기'(되돌아가기)처럼 빠지면 뜻이 달라지는 글을 찾는다.
+    (NVDA 테스트 2026-11-26 문제 3: 같은 PDF인데 실행마다 되돌아가기가 들어가기도 빠지기도 했다)
+    보는 글: 화살표로 시작하거나 끝나는 글(모든 그림), 다이어그램·흐름도의 글 조각(' · '로 나눈 것).
+    두 글자 이상 낱말(_word_in)을 견준다. 화살표 글은 낱말이 모두 있어야, 다이어그램의 다른 글은 3분의 2 이상 있어야
+    들어 있는 것으로 본다. (화살표 글은 '다시' 한 낱말이 반복을 뜻하므로 하나라도 빠지면 빠진 것으로 본다)
+    빠졌다고 본 글은 경고가 아니라 원본 글자 그대로 덧붙이는 데 쓰므로, 잘못 고르면 같은 내용을 한 번 더 듣는 정도다.
+    같은 입력이면 언제나 같은 답이다."""
+    text = _letters(" ".join(said))
+    diagram = any(k in (kind or "") for k in LABEL_KINDS)
+    out = []
+    for line in inner_text:
+        for piece in (p.strip() for p in line.split(" · ")):
+            arrow = piece[:1] in ARROWS or piece[-1:] in ARROWS
+            if (not (arrow or diagram) or piece.endswith("글자:") or re.match(r"^\S+색 글자:", piece)
+                    or piece.lower() in BRANCH_WORDS):
+                continue
+            words = [w for w in re.findall(r"[0-9A-Za-z가-힣]+", piece) if len(w) >= 2]
+            if not words:
+                continue
+            found = sum(1 for w in words if _word_in(w, text))
+            need = len(words) if arrow else (2 * len(words) + 2) // 3
+            if found < need and piece not in out:
+                out.append(piece)
+    return out
 
 
 def _norm(n: str) -> str:

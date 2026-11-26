@@ -146,6 +146,7 @@ class Formula:
     latex: str         # 찾은 수식 원문 (LaTeX 또는 x² 같은 글자)
     source: str        # 수식이 들어 있던 줄 전체
     bbox: tuple = ()
+    label: str = ""    # 수식 바로 위에 적힌 짧은 이름 ('버블 정렬의 비교 횟수'). 없으면 빈 글자 (_formula_labels)
 
 
 @dataclass
@@ -181,6 +182,9 @@ EDGE_LABEL_MAX = 15   # 그림 테두리에 걸친 글자를 '축 눈금·단위
 EDGE_LABEL_GAP = 14   # 테두리에 닿지 않아도 이만큼 안에 나란히 놓인 짧은 글자는 그래프의 것으로 본다 (pt)
                       # 가로 막대그래프 왼쪽의 항목 이름('파이썬'), 아래의 '(단위: %)'. 자료구조_01 4쪽은 8pt 떨어져 있었다
 EDGE_LABEL_WORDS = 3  # 떨어진 글자는 낱말이 이만큼 이하인 이름표만 넣는다 ('(단위: 억 달러)'). 그래프 바로 아래 본문 문장은 넣지 않는다
+ARROW_NOTE_GAP = 60   # 화살표로 시작·끝나는 짧은 글('← 다시 가운데 값 고르기')은 이만큼(pt) 떨어져 있어도 그림의 것으로 본다
+ARROW_NOTE_MAX = 30   # 그런 글의 최대 길이 (띄어쓰기 빼고)
+ARROW_MARKS = "←→↑↓⇐⇒↖↗↘↙↺↻⟵⟶"
 
 
 def _gap(a, b) -> float:
@@ -195,6 +199,7 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
     테두리(여백 6pt 포함)에 걸쳐 있는 짧은 글자 줄은 그래프의 것으로 보고 영역을 넓힌다.
     (잘린 채로 두면 AI가 받는 그림에서 눈금이 잘리고, '그림 속 글자'도 '0', '천'처럼 조각난다)
     테두리에 닿지 않아도 EDGE_LABEL_GAP 안에서 그래프 옆에 나란히 놓인 짧은 이름표(낱말 EDGE_LABEL_WORDS 개 이하)도 넣는다.
+    화살표로 시작하거나 끝나는 짧은 글(ARROW_NOTE_MAX 자 이하)은 ARROW_NOTE_GAP 안에 나란히 있으면 넣는다 (흐름도의 되돌아가기 글).
     '나란히'는 왼쪽·오른쪽 글자면 세로 가운데가, 위·아래 글자면 가로 가운데가 그래프 범위 안에 있다는 뜻이다.
     (가로 막대그래프의 항목 이름이 빠지면 AI가 막대 이름을 추측해야 한다)
 
@@ -215,9 +220,13 @@ def _with_edge_labels(rect, others, lines) -> pymupdf.Rect:
         beside = (len(text.split()) <= EDGE_LABEL_WORDS
                   and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= EDGE_LABEL_GAP)
                        or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= EDGE_LABEL_GAP)))
-        if not (touching or beside):
+        # 흐름도 옆에 따로 적은 화살표 글('← 다시 가운데 값 고르기'): 선 없이 글만으로 되돌아가기를 나타낸다.
+        # 빠지면 '반복'이 설명에서 사라진다 (NVDA 테스트 2026-11-26 문제 3, 자료구조_01 2쪽은 34pt 떨어져 있었다)
+        arrow = (text.strip()[:1] in ARROW_MARKS or text.strip()[-1:] in ARROW_MARKS)             and len(re.sub(r"\s", "", text)) <= ARROW_NOTE_MAX             and ((rect.y0 <= mid_y <= rect.y1 and 0 < max(rect.x0 - r.x1, r.x0 - rect.x1) <= ARROW_NOTE_GAP)
+                 or (rect.x0 <= mid_x <= rect.x1 and 0 < max(rect.y0 - r.y1, r.y0 - rect.y1) <= ARROW_NOTE_GAP))
+        if not (touching or beside or arrow):
             continue
-        if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX:
+        if len(re.sub(r"\s", "", text)) > EDGE_LABEL_MAX and not arrow:
             continue
         if any((o + (-6, -6, 6, 6)).intersects(r) or _gap(r, o) < _gap(r, rect) for o in others):
             continue
@@ -1505,6 +1514,64 @@ def _formulas(page, skip_rects, drawings=(), raw=None) -> tuple[list[Formula], l
     return found, fragments, unsure
 
 
+FORMULA_LABEL_MAX = 30    # 수식 이름으로 볼 글줄의 최대 길이 (띄어쓰기 빼고). 긴 문장은 이름이 아니다
+FORMULA_LABEL_GAP = 1.0   # 이름 줄 아래 끝과 수식 위 끝 사이가 이름 글자 높이의 이만큼 안이어야 한다
+FORMULA_LABEL_SIDE = 40   # 이름 줄이 수식보다 이만큼(pt) 넘게 왼쪽·오른쪽으로 비껴 있으면 이름으로 보지 않는다
+_SENTENCE_END = ("다", "요", ".", "?", "!", "。")
+# 이어지는 말로 끝나는 줄('다음과 같이 정의하면', '공식은')은 이름이 아니라 식으로 이어지는 문장의 앞부분이다
+_LEAD_IN_END = ("면", "은", "는", "해서", "어서", "아서", "여서", "위해", "하고", "하며", "하여", ",", "，")
+# 조사로 시작하는 줄('는 나이', '이면 → 오차 ↓')은 앞의 수식 기호가 빠진 문장 조각이다
+_JOSA_START = re.compile(r"^(?:는|은|이|가|을|를|의|에|로|으로|이면|면|와|과|란|이란)(?:\s|$|[→,])")
+_NOT_LABEL_WORDS = {"또는", "그리고", "즉", "따라서", "단", "풀이", "예", "예시", "여기서", "이때", "그러면", "증명"}
+_LABEL_MATH = re.compile(r"[=<>≤≥≈≠→←↑↓⇒⇔∝±×÷√∑∫∂∞𝐀-𝟿]")
+
+
+def _formula_labels(formulas: list[Formula], lines, title: str, skip_rects=()) -> None:
+    """수식 바로 위에 붙어 있는 짧은 글줄을 그 수식의 이름(label)으로 붙인다. (formulas 를 고친다)
+    강의자료는 수식 위에 '버블 정렬의 비교 횟수', '도함수의 정의'처럼 무엇의 식인지 적는다.
+    이것이 빠지면 학생은 기호 읽기만 듣고 그 식이 무엇인지 모른다. (NVDA 테스트 2026-11-26 문제 1)
+    lines 는 눈에 보이는 줄로 이은 쪽의 글자 줄(_dict_lines)이다.
+
+    이름으로 보는 줄: 수식 바로 위(이름 글자 높이만큼 안)에 있고, 수식과 가로로 겹치거나 FORMULA_LABEL_SIDE 안에 있으며,
+    짧고(FORMULA_LABEL_MAX 자 이하), 그 자체가 수식이 아니고, 쪽 제목이 아닌 줄.
+    문장('…이다.'), 식으로 이어지는 앞말('다음과 같이 정의하면'), 조사로 시작하는 조각('는 나이'), 글머리표 줄,
+    수식 기호가 섞인 줄('이면 → 오차 ↓'), '또는'·'풀이' 같은 이음말은 이름으로 보지 않는다.
+    줄 하나는 가장 가까운 수식 하나에만 붙인다. (이름 줄과 수식 사이에 다른 수식이 있으면 붙이지 않는다)"""
+    if not formulas or not lines:
+        return
+    rects = [pymupdf.Rect(f.bbox) if f.bbox else None for f in formulas]
+    used = set()
+    for k in sorted(range(len(formulas)), key=lambda i: rects[i].y0 if rects[i] is not None else 0):
+        r = rects[k]
+        if r is None or r.is_empty:
+            continue
+        best = None
+        for j, (text, lr, _) in enumerate(lines):
+            text = text.strip()
+            short = len(re.sub(r"\s", "", text))
+            bare = text.rstrip(":：)").strip()
+            if (j in used or not text or short > FORMULA_LABEL_MAX or text == title
+                    or not re.search(r"[가-힣]{2}|[A-Za-z]{3}", text) or bare.endswith(_SENTENCE_END + _LEAD_IN_END)
+                    or bare in _NOT_LABEL_WORDS or text[:1] in "-–•·▪●◦*" or _JOSA_START.match(text)
+                    or _LABEL_MATH.search(text) or find_formulas(text)
+                    or any(_overlaps(lr, o, 0.3) for o in skip_rects)):
+                continue
+            if not (lr.y0 < r.y0 and (lr.y0 + lr.y1) / 2 < r.y0 + 0.4 * r.height):
+                continue   # 수식 위에 있어야 한다
+            if r.y0 - lr.y1 > FORMULA_LABEL_GAP * lr.height:
+                continue   # 수식과 떨어져 있다
+            if max(lr.x0 - r.x1, r.x0 - lr.x1) > FORMULA_LABEL_SIDE:
+                continue   # 옆으로 비껴 있다
+            if any(o is not None and o is not r and lr.y1 <= o.y0 + 0.4 * o.height and o.y1 <= r.y0 + 0.4 * r.height
+                   and o.y0 > lr.y0 for o in rects):
+                continue   # 이름 줄과 이 수식 사이에 다른 수식이 있다
+            if best is None or lr.y1 > lines[best][1].y1:
+                best = j
+        if best is not None:
+            used.add(best)
+            formulas[k].label = lines[best][0].strip().rstrip(":：").strip()
+
+
 def _overlaps(a, b, ratio=0.5) -> bool:
     inter = a & b
     if inter.is_empty:
@@ -2287,6 +2354,11 @@ def _extract_doc(doc) -> list[Page]:
             p.formulas, p.fragments, p.unsure_bullet = _formulas(page, table_rects + [k[0] for k in kept], drawings, raw)
         except Exception:
             p.errors.append("수식을 찾는 중에 오류가 나서 이 쪽의 수식을 찾지 못했습니다. " + CHECK_ORIGINAL)
+        try:
+            _formula_labels(p.formulas, doc_lines[page.number], title, table_rects + [k[0] for k in kept])
+        except Exception:   # 이름을 못 붙여도 수식 읽기는 그대로 둔다. 이름이 빠졌을 수 있다는 것은 알린다
+            p.errors.append("수식 위에 적힌 이름(설명 글)을 찾는 중에 오류가 나서, 수식 제목에 이름이 빠졌을 수 있습니다. "
+                            + CHECK_ORIGINAL)
         try:
             p.broken_glyphs = _broken_glyphs(page, raw)
         except Exception:   # 못 찾아도 나머지 결과는 그대로 둔다. 알림이 빠졌을 수 있다는 것은 알린다
