@@ -13,6 +13,7 @@ import time
 
 import anthropic
 import httpx2
+import pytest
 
 from app.schemas.convert import ConvertResult
 from app.services import export_html
@@ -173,13 +174,39 @@ def test_download_html_shows_dropped_evidence():
 
 def test_table_summary_survives_empty_row():
     info = summarize([["항목", "값"], ["가", "1"], [], ["나", "3"]], "표 1. 점수")
-    assert info["row_header"] and "나이(가) 3(으)로 가장 크고" in info["summary"]
+    assert info["row_header"] and "나가 3으로 가장 크고" in info["summary"]
 
 
 def test_table_summary_row_numbers():
     info = summarize([["A", "B"], ["5", "1"], ["1", "2"], ["3", "9"]])
-    assert "A은(는) 1번째 행이(가) 5(으)로 가장 크고, 2번째 행이(가) 1(으)로 가장 작습니다." in info["summary"]
-    assert "B은(는) 3번째 행이(가) 9(으)로 가장 크고" in info["summary"]
+    assert "A는 1번째 행이 5로 가장 크고, 2번째 행이 1로 가장 작습니다." in info["summary"]
+    assert "B는 3번째 행이 9로 가장 크고" in info["summary"]
+
+
+@pytest.mark.parametrize("word, pair, expected", [
+    ("학생 수", "은는", "학생 수는"), ("평균", "은는", "평균은"), ("최고점", "이가", "최고점이"),
+    ("3분반", "이가", "3분반이"), ("2분반", "이가", "2분반이"), ("1분반", "이가", "1분반이"),
+    ("45", "으로", "45로"), ("74.9", "으로", "74.9로"), ("100", "으로", "100으로"),
+    ("10", "으로", "10으로"), ("3", "으로", "3으로"), ("6", "으로", "6으로"), ("2000", "으로", "2000으로"),
+    ("0", "으로", "0으로"), ("52%", "으로", "52%로"), ("서울", "으로", "서울로"), ("부산", "으로", "부산으로"),
+    ("y = x²", "은는", "y = x²은"), ("기울기 2x", "은는", "기울기 2x는"), ("값(명)", "은는", "값(명)은"),
+    ("1,000", "으로", "1,000으로"), ("A", "이가", "A가"), ("L", "이가", "L이"), ("", "은는", "은(는)"),
+])
+def test_korean_particles(word, pair, expected):
+    """받침에 맞는 조사 하나만 붙인다. '학생 수은(는)'처럼 두 가지를 다 읽으면 듣기 어렵다."""
+    from app.services.table_describe import josa
+    assert josa(word, pair) == expected
+
+
+def test_table_summary_key_column():
+    """첫 열이 x·연도처럼 차례로 늘어나는 숫자 열이면 'n번째 행' 대신 그 값으로 행을 가리키고, 그 열의 크고 작음은 말하지 않는다."""
+    info = summarize([["x", "y = x²", "기울기 2x"], ["0", "0", "0"], ["1", "1", "2"], ["2", "4", "4"], ["3", "9", "6"]])
+    assert "y = x²은 x가 3일 때 9로 가장 크고, x가 0일 때 0으로 가장 작습니다." in info["summary"]
+    assert ". x는" not in info["summary"] and "번째 행" not in info["summary"]
+    assert info["sentences"][3] == "x 3: y = x² 9, 기울기 2x 6"
+    # 차례가 섞인 숫자 열은 열쇠 열이 아니다
+    mixed = summarize([["A", "B"], ["5", "1"], ["1", "2"], ["3", "9"]])
+    assert "번째 행" in mixed["summary"]
 
 
 def test_old_results_are_removed(tmp_path):
@@ -220,3 +247,18 @@ def test_pdf_is_closed_after_extract(tmp_path):
     extract(pdf)
     os.remove(pdf)
     assert not os.path.exists(pdf)
+
+
+def test_download_html_reads_formula_once():
+    """내려받기 HTML: 수식 읽기 문장은 제목(h3)에 한 번만 둔다. 제목과 본문에 같은 문장이 있으면 스크린리더가 두 번 읽는다.
+    (소리 내어 읽기 단추가 읽는 숨긴 글은 화면·스크린리더에 나오지 않으므로 빼고 센다)"""
+    from app.services.math_describe import describe
+    reading = "중괄호 열고 f 괄호 열고 x 플러스 h 괄호 닫고 마이너스 f 괄호 열고 x 괄호 닫고 중괄호 닫고 나누기 h"
+    d = describe("{f(x + h) − f(x)} / h")
+    formula = {"no": 1, "source": "{f(x + h) − f(x)} / h", "latex": d["latex"], "reading": d["reading"],
+               "mathml": d["mathml"], "unknown": [], "ok": True}
+    html = export_html.render({"lecture": "t", "n_pages": 1, "n_formulas": 1,
+                               "pages": [{"number": 1, "title": "", "formulas": [formula]}]}, "Claude")
+    assert f'수식 1: {reading}</h3>' in html
+    shown = html.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
+    assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳(제목)만 센다. MathML의 alttext 속성은 따옴표로 끝난다

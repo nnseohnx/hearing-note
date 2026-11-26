@@ -154,7 +154,8 @@
   {% set picked = m.choices|selectattr("chosen_by", "equalto", "context")|rejectattr("chosen", "none")|list %}
   {% set unsure = m.choices|reject("in", picked)|list %}
   <article class="item" aria-labelledby="m{{ m.no }}">
-    <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.reading|truncate(40) }}</h3>
+    {# 읽기 문장을 제목에 다 넣는다. 제목과 본문에 같은 문장을 두면 스크린리더가 두 번 읽는다 #}
+    <h3 id="m{{ m.no }}" tabindex="-1">수식 {{ m.no }}: {{ m.reading }}</h3>
     {% if m.unknown %}
     <p class="warn"><strong>확인 필요:</strong> 읽기 규칙에 없는 기호 {{ m.unknown|join(", ") }}이(가) 있어 읽기가 정확하지 않을 수 있습니다.</p>
     {% endif %}
@@ -171,7 +172,6 @@
       <ul>{% for why in unsure|map(attribute="reason")|select|unique %}<li>{{ why }}</li>{% endfor %}</ul>
     </div>
     {% endif %}
-    <p class="say">{{ m.reading }}</p>
     <button type="button" class="speak" hidden data-target="m{{ m.no }}-say">이 설명 소리로 듣기</button>
     <div id="m{{ m.no }}-say" hidden>{{ m.reading }}</div>
     {% if m.choices %}

@@ -1,5 +1,7 @@
 """기본 테스트. 실행(core 폴더에서): poetry run pytest"""
 import pathlib
+import pytest
+
 from app.services.table_describe import summarize, to_number
 from app.services.verify import unsupported_numbers
 
@@ -265,6 +267,19 @@ def test_ask_claude_request_shape(monkeypatch):
     monkeypatch.setattr(anthropic, "Anthropic", fake_client("max_tokens"))
     with pytest.raises(ValueError, match="잘렸"):
         fd._ask_claude(b"", "")
+
+
+@pytest.mark.parametrize("lecture, filename, expected", [
+    ("  자료구조 5주차 ", "a.pdf", "자료구조 5주차"),      # 적은 제목이 먼저
+    ("", "통계학_01.pdf", "통계학 01"),                   # 비우면 파일 이름 (밑줄은 띄어쓰기로)
+    ("", r"C:\Users\me\미적분학-1주차.PDF", "미적분학-1주차"),   # 경로는 빼고 이름만
+    ("", ".pdf", "강의자료"),                             # 파일 이름도 비면 '강의자료'
+    ("", "가" * 200 + ".pdf", "가" * 80),                 # 너무 긴 이름은 자른다
+])
+def test_lecture_title_defaults_to_file_name(lecture, filename, expected):
+    """강의 제목을 비워 두면 '강의자료' 대신 올린 파일 이름을 제목으로 쓴다 (화면·탭 제목·오류 신고 메일에 쓰임)."""
+    from app.services.pipeline import lecture_title
+    assert lecture_title(lecture, filename) == expected
 
 
 def test_aihub_score():

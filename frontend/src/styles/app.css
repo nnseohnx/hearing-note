@@ -84,7 +84,15 @@ th, td { border: 1px solid var(--line); padding: .35rem .7rem; text-align: left;
 thead th { background: var(--soft); }
 
 details { margin: .5rem 0; }
-summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; list-style: none; }
+/* display: flex 이면 브라우저 기본 ▶ 표시가 사라져, 눌러서 펼치는 곳인지 눈으로 알 수 없다. 그래서 다시 그린다.
+   ▶ 글자를 넣으면 스크린리더가 소리 내어 읽을 수 있어서 글자 없이 테두리 선으로 그린다 (고대비에서도 글자색을 따름) */
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: ""; flex: none; width: .5em; height: .5em; margin: 0 .8em 0 .25em;
+  border-right: .15em solid currentColor; border-bottom: .15em solid currentColor; transform: rotate(-45deg);
+}
+details[open] > summary::before { transform: rotate(45deg); }
 /* 수식: 긴 수식은 가로 스크롤, 원문의 \ 가 ₩ 로 보이지 않게 영문 고정폭 글꼴 */
 .math { overflow-x: auto; overflow-y: hidden; font-size: 1.25rem; padding: .5rem 0; }
 code { font-family: Consolas, "Courier New", monospace; overflow-wrap: anywhere; }

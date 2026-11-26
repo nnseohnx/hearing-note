@@ -38,6 +38,19 @@ IMAGE_ONLY_NOTE = ("이 그림은 글자 정보가 없는 이미지라서, 설�
 # (수식 뜻 고르기는 60초 × 3번이라 이보다 짧다) 시간 한도 직전에 보낸 호출도 이 안에 끝난다.
 WORST_FIGURE_CALL_SECONDS = (figure_describe.FIGURE_CALL_TIMEOUT * (1 + figure_describe.FIGURE_CALL_RETRIES)) + 10
 MIN_AI_TIME_BUDGET = 60
+DEFAULT_LECTURE = "강의자료"
+MAX_LECTURE_CHARS = 80
+
+
+def lecture_title(lecture: str, filename: str) -> str:
+    """결과의 강의 제목. 사용자가 적은 제목이 먼저이고, 비어 있으면 올린 파일 이름(확장자 뺌)을 쓴다.
+    ('통계학_01.pdf' → '통계학 01'. 결과마다 '강의자료'로 똑같이 나오면 화면·탭·오류 신고 메일에서 구분이 안 된다)"""
+    title = lecture.strip()
+    if not title:
+        name = re.split(r"[\\/]", filename or "")[-1]           # 브라우저가 경로째 보내도 이름만
+        name = re.sub(r"\.pdf$", "", name, flags=re.I)
+        title = re.sub(r"\s+", " ", name.replace("_", " ")).strip()
+    return title[:MAX_LECTURE_CHARS].strip() or DEFAULT_LECTURE
 
 
 def ai_budget_for(core_timeout: float) -> float:

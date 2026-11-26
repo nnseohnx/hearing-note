@@ -1,5 +1,5 @@
 import type { ResultFormula } from "../types/api";
-import { reportMailto, shorten } from "../utils/text";
+import { reportMailto } from "../utils/text";
 import { SpeakButton } from "./SpeakButton";
 
 interface FormulaItemProps {
@@ -12,7 +12,7 @@ interface FormulaItemProps {
 }
 
 /**
- * 결과 화면의 수식 하나: 읽는 문장을 먼저, 구조(MathML)와 원문은 접어 둔다.
+ * 결과 화면의 수식 하나: 읽는 문장은 제목(h3)에 한 번만 두고, 구조(MathML)와 원문은 접어 둔다.
  * 뜻이 여러 가지인 기호가 있으면 "맥락으로 고름"(AI가 쪽 글을 보고 후보 중에서 고름) 또는
  * "확인 필요"(고르지 못해 기본 읽기)를 읽기 문장 앞에 알리고, 다른 후보는 접어 둔다.
  */
@@ -27,8 +27,9 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
 
   return (
     <article className="item" aria-labelledby={headingId}>
+      {/* 읽기 문장을 제목에 다 넣는다. 제목과 본문에 같은 문장을 두면 스크린리더가 두 번 읽는다 (목차에서만 줄여 보여 줌) */}
       <h3 id={headingId} tabIndex={-1}>
-        수식 {formula.no}: {shorten(formula.reading)}
+        수식 {formula.no}: {formula.reading}
       </h3>
       {formula.unknown.length > 0 && (
         <p className="warn">
@@ -72,7 +73,6 @@ export function FormulaItem({ formula, lecture, pageNumber, reportTo = "" }: For
           )}
         </div>
       )}
-      <p className="say">{formula.reading}</p>
       <SpeakButton text={formula.reading} />
       {choices.length > 0 && (
         <details>

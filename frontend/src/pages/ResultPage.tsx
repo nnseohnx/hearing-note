@@ -38,11 +38,12 @@ function PageLinks({ numbers }: { numbers: number[] }) {
  * 제목 순서: h1(문서) → h2(쪽) → h3(표·그림·수식). 스크린리더의 제목 이동이 이 순서에 기대므로 건너뛰지 않는다.
  */
 export function ResultPage() {
-  const { result: response } = useConvertResult();
+  const { result: response, saved } = useConvertResult();
 
-  // 새로고침했거나 주소로 바로 들어오면 보여 줄 결과가 없으므로 업로드 화면으로 돌려보낸다
+  // 이 탭에서 변환한 적이 없으면(새 탭에서 주소로 바로 들어옴 등) 보여 줄 결과가 없다.
+  // 조용히 돌려보내면 왜 첫 화면인지 모르므로, 업로드 화면이 그 이유를 알리게 표시를 넘긴다
   if (!response) {
-    return <Navigate to={paths.upload} replace />;
+    return <Navigate to={paths.upload} replace state={{ noResult: true }} />;
   }
 
   const { job, provider, result } = response;
@@ -63,6 +64,12 @@ export function ResultPage() {
         {nDecorations > 0 && `장식으로 본 그림 ${nDecorations}개는 각 쪽 끝에 한 줄씩 적었습니다. `}
         쪽은 제목2, 표·그림·수식은 제목3이라 제목 단위로 이동할 수 있습니다.
       </p>
+      {!saved && (
+        <p className="warn">
+          <strong>새로고침하면 사라집니다:</strong> 결과가 커서 브라우저에 보관하지 못했습니다. 다시 볼
+          수 있게 아래 "결과를 HTML 파일로 내려받기"로 받아 두세요.
+        </p>
+      )}
       {/* 빠진 것은 빠졌다고 맨 위에서 먼저 알린다 (조용히 넘어가지 않기) */}
       {errorPages.length > 0 && (
         <p className="error">

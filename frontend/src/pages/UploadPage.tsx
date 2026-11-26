@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { convertPdf, fetchProvider } from "../api/hearingNote";
 import { PageHeading } from "../components/PageHeading";
@@ -35,12 +35,21 @@ function doneMessage(result: ConvertResult): string {
 /** 첫 화면: PDF를 올리고 변환을 시작한다 */
 export function UploadPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { setResult } = useConvertResult();
+  // 결과 화면에서 보여 줄 결과가 없어 이리로 왔는지. 한 번 읽고 주소의 표시는 지운다 (뒤로 가기로 다시 와도 또 뜨지 않게)
+  const [noResult] = useState(
+    () => (location.state as { noResult?: boolean } | null)?.noResult === true,
+  );
   const announce = useAnnounce();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // 지금 쓰는 그래프 설명 방식. null은 아직 모름, ""은 확인 실패
   const [provider, setProvider] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (noResult) navigate(".", { replace: true, state: null });
+  }, [noResult, navigate]);
 
   useEffect(() => {
     let alive = true; // 화면을 떠난 뒤에 도착한 응답은 버리기 위한 표시
@@ -91,6 +100,13 @@ export function UploadPage() {
   return (
     <>
       <PageHeading title="들리는 강의노트">강의자료 속 표와 그래프를 말로 바꿔 드립니다</PageHeading>
+      {noResult && (
+        // 화면과 함께 처음부터 보이는 글이라 role="alert"를 쓰지 않는다 (제목 읽기를 끊지 않게). 제목 바로 뒤에 둬서 이어서 읽힌다
+        <p className="warn">
+          <strong>보여 줄 변환 결과가 없습니다.</strong> 결과는 변환한 브라우저 탭에만 보관되며, 탭을 닫거나
+          새 탭에서 열면 사라집니다. PDF를 다시 올려 주세요.
+        </p>
+      )}
       <p className="lead">
         PDF 강의자료를 올리면 표와 그래프를 찾아, 스크린리더로 듣기 좋은 문장과 표로 정리해
         드립니다.
@@ -114,7 +130,8 @@ export function UploadPage() {
             placeholder="예: 자료구조 5주차 정렬"
           />
           <p id="lecture-help" className="help">
-            강의 제목을 알려 주면 그래프 설명이 강의 내용에 더 맞춰집니다.
+            강의 제목을 알려 주면 그래프 설명이 강의 내용에 더 맞춰집니다. 비워 두면 파일 이름을
+            제목으로 씁니다.
           </p>
         </div>
         <div className="field">
