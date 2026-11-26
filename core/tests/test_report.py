@@ -275,8 +275,8 @@ def test_ai_failure_is_reported_and_not_reused(tmp_path, monkeypatch):
     """AI 설명이 실패하면 그 쪽에 오류로 알리고, 같은 그림이 다시 나오면 다시 시도한다."""
     import anthropic
     import httpx2
-    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+    res = httpx2.Response(500, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.InternalServerError("boom", response=res, body=None)
                               if n == 1 else {"summary": "두 번째에 성공"})
     chart = _image(400, 280, seed=3)
     pdf = _deck(tmp_path, 6, {0: [((280, 150, 680, 430), chart)], 2: [((280, 150, 680, 430), chart)]})
@@ -284,7 +284,7 @@ def test_ai_failure_is_reported_and_not_reused(tmp_path, monkeypatch):
     assert len(calls) == 2   # 실패한 결과는 다시 쓰지 않는다
     first, second = r["pages"][0], r["pages"][1]
     notice = first["notices"][0]
-    assert notice["level"] == "error" and "그림 1" in notice["message"] and "요청이 너무 많습니다" in notice["message"]
+    assert notice["level"] == "error" and "그림 1" in notice["message"] and "Claude 서버에 문제가 있습니다" in notice["message"]
     assert second["figures"][0]["summary"] == "두 번째에 성공" and second["figures"][0]["same_as"] is None
     assert second["notices"] == []
 
@@ -442,8 +442,8 @@ def test_marked_figure_after_failed_first_is_described_fresh(tmp_path, monkeypat
     """처음 그림의 AI 설명이 실패했으면 그 설명을 앞 설명으로 주지 않는다. (다음 그림을 처음처럼 설명하고 그것을 기준으로)"""
     import anthropic
     import httpx2
-    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+    res = httpx2.Response(500, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.InternalServerError("boom", response=res, body=None)
                               if n == 1 else {"summary": f"설명 {n}"})
     pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
     figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]

@@ -402,8 +402,8 @@ def test_pipeline_reports_call_failure_on_the_page(tmp_path, monkeypatch):
     """호출이 실패하면 그 쪽에 오류로 알리고, 수식은 기본 읽기로 만든다. 다음 쪽은 다시 부른다."""
     import anthropic
     import httpx2
-    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
-    calls = _fake_claude(monkeypatch, lambda prompt: anthropic.RateLimitError("busy", response=res, body=None)
+    res = httpx2.Response(500, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude(monkeypatch, lambda prompt: anthropic.InternalServerError("boom", response=res, body=None)
                          if len(calls) == 1 else [{"id": 1, "evidence": "행렬 A의 역행렬", "choice": "1"}])
     pdf = _math_deck(tmp_path, [
         [("집합 A의 원소 개수", True), ("|A| = 3", False), ("x + y = 3", False)],
@@ -415,7 +415,7 @@ def test_pipeline_reports_call_failure_on_the_page(tmp_path, monkeypatch):
     assert first["formulas"][0]["reading"] == "절댓값 A 이퀄 3" and first["formulas"][0]["chosen_by"] == "neutral"
     (notice,) = first["notices"]
     assert notice["level"] == "error" and "수식 1" in notice["message"] and "수식 2" not in notice["message"]
-    assert "요청이 너무 많습니다" in notice["message"] and "기본 읽기" in notice["message"]
+    assert "Claude 서버에 문제가 있습니다" in notice["message"] and "기본 읽기" in notice["message"]
     assert second["formulas"][0]["chosen_by"] == "context" and second["notices"] == []
     ConvertResult.model_validate(r)
 

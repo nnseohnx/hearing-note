@@ -125,6 +125,21 @@ def test_pipeline_time_budget_skips_ai(tmp_path, monkeypatch):
     ConvertResult.model_validate(r)
 
 
+def test_rate_limited_figure_is_asked_again_alone(tmp_path, monkeypatch):
+    """한꺼번에 부르다 분당 요청 한도(429)에 걸린 그림은 끝난 뒤 하나씩 한 번 더 부른다. (코드 리뷰: 낮은 등급 키에서
+    한꺼번에 부르면 예전보다 더 실패할 수 있다)"""
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    calls = _fake_claude_with(monkeypatch, lambda n: anthropic.RateLimitError("busy", response=res, body=None)
+                              if n == 2 else {"summary": f"설명 {n}"})
+    monkeypatch.setattr(fd, "FIGURE_CALL_RETRIES", 0, raising=False)
+    pdf = _deck(tmp_path, 3, {i: [((280, 150, 680, 430), _image(400, 280, seed=i + 1))] for i in range(3)})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert len(calls) == 4                                       # 3번 + 한도에 걸린 1개를 한 번 더
+    assert all(f["summary"].startswith("설명") for f in figs)
+    assert all(p["notices"] == [] for p in r["pages"])
+
+
 def test_pipeline_calls_ai_for_several_figures_at_once(tmp_path, monkeypatch):
     """그림이 많으면 AI를 한꺼번에 여러 개 부른다. (하나씩 부르면 곤충생태학 112개 중 34개만 시간 한도 안에 설명했다)
     처음 하나는 혼자 먼저 부르고, 결과의 그림 번호와 순서는 쪽 순서 그대로다."""
@@ -334,6 +349,13 @@ def test_values_doubted_in_description_are_not_confirmed():
     from app.services.verify import confirm_printed_values, doubts_values
     said = "2025년 값은 그림 끝에서 잘려 '2'만 보이므로 원본과 대조해 확인이 필요합니다."
     assert doubts_values(said) and not doubts_values("2022년에 가장 높습니다.")
+    # 값에 대한 의심이 아닌 말은 잡지 않는다 (확인하지 않은 말을 AI가 했다고 알리지 않게) — 코드 리뷰
+    for plain in ("y축이 0에서 시작하지 않고 잘린 축이라 차이가 과장되어 보입니다.",
+                  "원본과 대조해 보면 일치합니다.", "이 값들은 확인이 필요하지 않습니다.",
+                  "사진의 오른쪽 끝이 잘려 있습니다."):
+        assert not doubts_values(plain), plain
+    for doubt in ("소수점 아래 자리는 확인이 필요합니다.", "눈금이 흐릿해 읽기 어렵습니다.", "값이 정확하지 않을 수 있습니다."):
+        assert doubts_values(doubt), doubt
     rows = [["연도", "상승률"], ["2024", "2.3"], ["2025", "2"]]
     assert confirm_printed_values("label", rows, ["2.3", "2"], said) == ("estimate", rows)
     assert confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT, said)[0] == "estimate"

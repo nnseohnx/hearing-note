@@ -38,7 +38,7 @@ function doneMessage(result: ConvertResult): string {
   ).length;
   const failed = errorPages > 0 ? ` 처리하지 못한 곳이 ${errorPages}쪽 있습니다.` : "";
   const limited = result.ai_time_limit
-    ? ` 변환 시간 한도를 넘어 ${result.ai_time_limit.pages.length}쪽은 AI 설명 없이 처리했습니다.`
+    ? ` 변환 시간 한도를 넘어 ${result.ai_time_limit.pages.length}쪽의 일부 그림·수식은 AI 설명 없이 처리했습니다.`
     : "";
   const decorations = result.n_decorations
     ? ` 장식으로 본 그림 ${result.n_decorations}개는 각 쪽 끝에 적었습니다.`

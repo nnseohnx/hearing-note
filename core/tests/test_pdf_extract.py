@@ -256,6 +256,34 @@ def test_page_title_skips_running_footer(tmp_path):
     assert [p.title for p in pages] == ["Applied Numerical Methods", *titles[1:]]
 
 
+def test_cover_title_and_word_by_word_title(tmp_path):
+    """코드 리뷰에서 찾은 쪽 제목 두 경우.
+    - 표지: 큰 제목이 쪽 가운데에, 작은 과목 이름이 왼쪽 위에 있으면 큰 제목을 쓴다 (DX 1쪽이 '글로벌마케팅'이 되었다)
+    - 낱말마다 줄을 따로 쓴 제목: 한 글자 낱말과 '?'를 버리지 않고 잇는다 (곤충생태학 56쪽 '왜 집중분포 하는가?'가
+      '집중분포 하는가'가 되었다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((34, 36), "Global Marketing", fontsize=18)
+    page.insert_text((246, 228), "Digital Transformation Strategy", fontsize=32)
+    page = doc.new_page(width=960, height=540)
+    for x, word, font in ((48, "Why", "helv"), (130, "clumped", "tiro"), (275, "distribution", "helv"),
+                          (469, "?", "tiro")):
+        page.insert_text((x, 90), word, fontsize=36, fontname=font)   # 낱말마다 따로 쓴다 (따로 뽑히게 글꼴을 바꿔 가며)
+    page.insert_text((34, 150), "1. resources are clumped", fontsize=24)
+    pages = extract(_save(doc, tmp_path))
+    assert pages[0].title == "Digital Transformation Strategy"
+    assert pages[1].title == "Why clumped distribution?"
+
+
+def test_short_header_row_of_middle_table_is_kept():
+    """표가 쪽 위·아래 끝에 닿지 않으면, 머리말과 같은 낱말로 된 행이라도 빼지 않는다. 읽을 수 없는 기호만 든 칸은 알린다."""
+    running = {"개체군 지표와 개체군 통계분석"}
+    rows = [["개체군", ""], ["0", "12"], ["", ""], ["1", "8"]]
+    kept = _trim_table(rows, running, top=False, bottom=False)
+    assert kept[0] == ["개체군", ""] and kept[2] == ["(읽을 수 없는 기호)", ""]
+    assert _trim_table(rows, running)[0] == ["0", "12"]   # 쪽 위 끝에 닿은 표라면 머리말 행으로 보고 뺀다
+
+
 def test_running_footer_row_and_empty_column_are_trimmed():
     """표의 세로줄이 쪽 끝까지 내려가 꼬리말이 표의 행으로 들어오면 뺀다. 모든 칸이 빈 열도 뺀다."""
     running = {"Applied Numerical Methods", "6장 방정식의 근: 개방법"}

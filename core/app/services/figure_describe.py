@@ -178,6 +178,10 @@ def _parse_json(raw: str) -> dict:
     return json.loads(raw)
 
 
+# 분당 요청·토큰 한도를 넘었을 때의 이유. pipeline 이 이 이유로 실패한 것만 한꺼번에 부르기를 멈추고 하나씩 다시 부른다
+RATE_LIMITED = "요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요."
+
+
 def _why_failed(e: Exception) -> str:
     """오류 종류를 사람이 알아볼 수 있는 한국어로 바꾼다. (가장 구체적인 것부터 확인)"""
     if isinstance(e, anthropic.AuthenticationError):
@@ -187,7 +191,7 @@ def _why_failed(e: Exception) -> str:
     if isinstance(e, anthropic.NotFoundError):
         return "모델 이름이 올바르지 않습니다. .env 의 CLAUDE_MODEL 을 확인해 주세요."
     if isinstance(e, anthropic.RateLimitError):
-        return "요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요."
+        return RATE_LIMITED
     if isinstance(e, anthropic.BadRequestError):
         return "Claude가 요청을 받아들이지 않았습니다."
     if isinstance(e, anthropic.APIStatusError):

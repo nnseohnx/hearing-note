@@ -156,7 +156,8 @@ def _check_figure(raw: dict, f, p, ctx: dict) -> dict:
         # 그림에 적힌 숫자를 옮긴 표는 AI가 '어림'이라 했어도 확인한 값으로 보고 '약'을 뗀다 (verify.confirm_printed_values)
         # AI가 설명에서 스스로 '확인 필요'라고 했으면 값 표도 확인함으로 두지 않는다 (설명과 값 표가 서로 다른 말을 하지 않게)
         before = d["data_source"]
-        d["data_source"], d["data"] = confirm_printed_values(d["data_source"], data, f.inner_text, said)
+        d["data_source"], d["data"] = confirm_printed_values(d["data_source"], data, f.inner_text,
+                                                             f"{d.get('summary', '')} {d.get('detail', '')}")
         doubted = before == "label" and d["data_source"] == "estimate"
     if image_only and (len(data) > 1 or NUM.search(said)):
         d["note"] = " ".join(filter(None, [d.get("note"), IMAGE_ONLY_NOTE]))
@@ -178,9 +179,15 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
       - 서로 다른 그림(지문)마다 한 번만 부른다. 같은 원본 이미지에 표시만 더한 그림은 처음 그림의 답을 받은 뒤에
         앞 설명을 함께 주어 부른다. (처음 그림이 실패했거나 장식이면 앞 설명 없이)
       - 처음 그림 하나는 혼자 먼저 부른다. 키가 틀렸으면 그 한 번으로 알고, 나머지를 한꺼번에 보내지 않는다.
-      - 부르기 직전마다 시간 한도를 본다. 한도가 지나면 남은 것은 AI 없이 기본 안내로 바로 끝난다."""
+      - 부르기 직전마다 시간 한도를 본다. 한도가 지나면 남은 것은 AI 없이 기본 안내로 바로 끝난다.
+      - 쪽 순서대로 맡긴다(그 쪽의 그림 → 그 쪽의 수식). 한도에 걸려도 앞쪽부터 AI로 처리되게.
+      - 분당 요청 한도(RATE_LIMITED)에 걸려 실패한 것은 한꺼번에 부르기를 끝낸 뒤 하나씩 한 번 더 부른다.
+        (API 키 등급에 따라 분당 한도가 낮으면, 한꺼번에 부를 때 예전보다 더 실패할 수 있어서)
+      - 맡긴 일 하나가 예외로 끝나면 아직 시작하지 않은 AI 호출은 취소한다 (요금과 시간을 쓰지 않게).
+    시간 한도·포기 이유(gave_up)는 여러 일이 동시에 채울 수 있다. 맨 앞 이유 하나만 읽으므로 어느 것이 먼저 들어가든
+    결과는 깨지지 않지만, 먼저 들어간 이유가 시간 한도인지 연결 오류인지에 따라 쪽 알림이 limit 또는 error 가 된다."""
     figures, maths = {}, {}
-    first, later, digest_first, seen = [], [], {}, set()
+    first, later, digest_first, seen, where = [], [], {}, set(), {}
     for i, p in enumerate(pages):
         ctx = _ctx(pages, i, lecture)
         for f in p.figures:
@@ -190,10 +197,12 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
             seen.add(key)
             if f.source_digest and f.source_digest in digest_first:
                 later.append((key, f, ctx, f.source_digest))
+                where[key] = (f, ctx, f.source_digest)
             else:
                 if f.source_digest:
                     digest_first[f.source_digest] = key
-                first.append((key, f, ctx))
+                first.append((i, key, f, ctx))
+                where[key] = (f, ctx, None)
 
     def ask(f, ctx, previous):
         check_time()
@@ -208,10 +217,11 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
             return None
         return {"summary": raw.get("summary", ""), "detail": raw.get("detail", "")}
 
-    def chain(digest, items):
+    def chain(base_job, items):
         """같은 원본 이미지의 뒤 그림들은 차례로 부른다. 처음 그림이 실패했거나 장식이면, 뒤 그림 중 처음 설명에 성공한
-        그림이 기준이 된다. (run() 이 쪽 순서로 정하는 기준 그림과 같게)"""
-        base = base_of(figures.get(digest_first[digest]))
+        그림이 기준이 된다. (run() 이 쪽 순서로 정하는 기준 그림과 같게)
+        base_job 은 처음 그림의 일이다. 이 일보다 먼저 맡겼으므로 이미 돌고 있거나 끝나 있어, 기다려도 막히지 않는다."""
+        base = base_of(base_job.result())
         out = {}
         for key, f, ctx in items:
             out[key] = ask(f, ctx, base)
@@ -219,22 +229,54 @@ def _prefetch_ai(pages, lecture: str, check_time, figure_gave_up: list[str], mat
         return out
 
     if first:
-        key, f, ctx = first[0]
+        _, key, f, ctx = first[0]
         figures[key] = ask(f, ctx, None)
     by_digest = defaultdict(list)
     for key, f, ctx, digest in later:
         by_digest[digest].append((key, f, ctx))
-    with ThreadPoolExecutor(max_workers=AI_WORKERS) as pool:
-        fig_jobs = [(key, pool.submit(ask, f, ctx, None)) for key, f, ctx in first[1:]]
-        math_jobs = [(i, pool.submit(ask_math, p)) for i, p in enumerate(pages) if p.formulas]
-        for key, job in fig_jobs:
+    pool = ThreadPoolExecutor(max_workers=AI_WORKERS)
+    try:
+        fig_jobs, math_jobs = {}, []
+        rest = first[1:]
+        for i, p in enumerate(pages):   # 쪽 순서: 그 쪽의 그림 → 그 쪽의 수식
+            for _, key, f, ctx in (x for x in rest if x[0] == i):
+                fig_jobs[key] = pool.submit(ask, f, ctx, None)
+            if p.formulas:
+                math_jobs.append((i, pool.submit(ask_math, p)))
+        done_first = {key: _Done(raw) for key, raw in figures.items()}
+        chain_jobs = [pool.submit(chain, fig_jobs.get(digest_first[digest]) or done_first[digest_first[digest]], items)
+                      for digest, items in by_digest.items()]
+        for key, job in fig_jobs.items():
             figures[key] = job.result()
-        chain_jobs = [pool.submit(chain, digest, items) for digest, items in by_digest.items()]
         for job in chain_jobs:
             figures.update(job.result())
         for i, job in math_jobs:
             maths[i] = job.result()
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown()
+
+    # 분당 한도에 걸린 것은 하나씩 한 번 더 (한꺼번에 부르면 다시 걸리기 쉽다)
+    for key, raw in list(figures.items()):
+        if raw.get("failed_reason") == figure_describe.RATE_LIMITED:
+            f, ctx, digest = where[key]
+            previous = base_of(figures.get(digest_first[digest])) if digest else None
+            figures[key] = ask(f, ctx, previous)
+    for i, (described, failed) in list(maths.items()):
+        if figure_describe.RATE_LIMITED in (failed or ""):
+            maths[i] = ask_math(pages[i])
     return figures, maths
+
+
+class _Done:
+    """이미 받아 둔 답을 일(future)처럼 돌려준다. (처음 그림은 혼자 먼저 불러 일이 따로 없다)"""
+
+    def __init__(self, value):
+        self.value = value
+
+    def result(self):
+        return self.value
 
 
 def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECONDS) -> dict:
@@ -304,14 +346,18 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
                        "decorative": False}
             d = _check_figure({k: v for k, v in raw.items() if k != "failed_reason"}, f, p, ctx)
             if reused:
+                # 이 그림 자체의 AI 설명은 실패했으므로 이유를 남기고(시간 한도는 맨 위에 한 번 알리므로 빼고), 캐시에는 넣지 않는다
+                # (같은 그림이 다시 나오면 그때는 다시 불러 볼 수 있게)
+                why = "" if time_message in failed else f" ({failed})"
                 d["note"] = (f"{origin['page']}쪽 {josa('그림 ' + str(origin['no']), '과와')} 같은 원본 그림이라 그 설명을 "
-                             "옮겼습니다. 이 그림에 더해진 표시(화살표·강조 상자 등)는 AI 없이 확인하지 못했으니 원본 그림을 "
-                             "확인해 주세요.")
-                failed = None
+                             f"옮겼습니다. 이 그림에 더해진 표시(화살표·강조 상자 등)는 AI 없이 확인하지 못했으니 원본 그림을 "
+                             f"확인해 주세요.{why}")
             elif failed and time_message in failed:
                 d["note"] = LIMIT_FIGURE_NOTE
             if entry is None and not failed:
                 entry = cache[key] = {"raw": raw, "fig": None, "deco": None}
+            if reused:
+                failed = None   # 설명을 옮겼으므로 쪽 알림(처리하지 못함)으로는 올리지 않는다
             if d.get("decorative"):
                 n_deco += 1
                 first = entry["deco"] if entry else None
