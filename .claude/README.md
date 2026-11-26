@@ -9,7 +9,7 @@ Claude에게 주는 안내의 시작점은 저장소 맨 위의 `CLAUDE.md`다.
 | 이름 | 무엇 |
 |---|---|
 | `settings.json` | 어떤 훅을 언제 돌릴지 정한다 |
-| `rules/git-workflow.md` | git 규칙: main 최신 받기, 알아서 커밋하지 않기, 위험한 명령 금지, 커밋 · 브랜치 · PR 형식 |
+| `rules/git-workflow.md` | git 규칙: main 최신 받기, 알아서 커밋하지 않기, 병합한 브랜치 정리와 병합된 PR 브랜치에 푸시하지 않기, 위험한 명령 금지, 커밋 전 검사와 `git add`는 골라서, 커밋 · 브랜치 · PR 형식 |
 | `rules/coding.md` | 코드 규칙: 구조 규칙은 시험으로, PR 전 코드 리뷰, 실패를 숨기지 않기, 꺼내 쓸 도구 |
 | `hooks/` | 자동 검사. 아래 표 |
 | `agents/verify.md` | 세 축 검증을 돌리고 짧은 결과 표만 돌려주는 도우미 |

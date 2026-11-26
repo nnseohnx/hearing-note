@@ -4,10 +4,10 @@
 |---|---|---|
 | `raw/` | AI Hub 「차트 이미지-텍스트 쌍 데이터」(71706) 같은 **공개 데이터 원본** | ❌ (용량·이용약관 때문에 각자 내려받기) |
 | `charts/` | AI Hub 「차트 이미지-텍스트 쌍 데이터」(71706) **표본 100개**(꺾은선·원·가로 막대·세로 막대 각 25개, 이미지 jpg + 라벨 json)와 `목록.csv`. `core/app/services/aihub.py`가 읽음 | ✅ (지금 올라가 있음. 이용약관상 괜찮은지 팀 확인 필요) |
-| `tables/` | AI Hub 표 이미지 데이터 **표본 50개**(기본표 17·조합표 17·병합표 16, 이미지 jpg + 정답 html + 라벨 json)와 `목록.csv`. 자세한 건 [tables/README.md](tables/README.md) | ✅ (커밋하면 올라감. 이용약관 팀 확인 필요) |
+| `tables/` | AI Hub 표 이미지 데이터 **표본 50개**(기본표 17·조합표 17·병합표 16, 이미지 jpg + 정답 html + 라벨 json)와 `목록.csv`. 자세한 건 [tables/README.md](tables/README.md) | ✅ (지금 올라가 있음. 이용약관 팀 확인 필요) |
 | `testset/pdfs/` | 우리가 모은 **실제 강의자료 PDF** 20~30장 | ❌ (저작권. 팀 공유 드라이브로 공유) |
 | `testset/annotations.csv` | 강의자료 속 표·그림·수식마다 사람이 적은 **정답** | ✅ |
-| `results/` | 프로그램을 돌린 **결과**(JSON)와 평가표 | 평가표(csv/xlsx)만 ✅ |
+| `results/` | 프로그램을 돌린 **결과**(JSON)와 평가표 | `results/` 바로 아래의 평가표(csv/xlsx)만 ✅. JSON과 하위 폴더(`results/review-…/` 등)는 통째로 ❌ (강의자료 내용이 들어 있음) |
 
 ## 정답표(annotations.csv) 적는 법
 - 한 줄 = 표 하나, 그림 하나, 또는 수식 하나
@@ -69,6 +69,17 @@ poetry run python -m app.tools.run_testset
 - 정답표에는 있는데 이번에 돌리지 않은 파일이 있으면 이름을 알려 줍니다(파일명 오타 찾기)
 - 다른 폴더로 돌려 보기: `poetry run python -m app.tools.run_testset --pdfs ../samples/강의예시 --out (결과 폴더)`
 - API 키 없이 돌리면 그림 설명은 기본 안내로 대신하고, 수식은 규칙만으로 읽습니다.
+
+## 그 밖의 도구가 결과를 두는 곳
+
+| 도구 | 결과 | 깃허브에 올라가나 |
+|---|---|---|
+| `eval_aihub` (AI Hub 차트로 그래프 설명 평가) | `results/aihub_평가.csv` | ✅ |
+| `eval_tables` (표 표본 채점, 아래 절) | `results/표인식_평가.csv`, `results/표이미지_평가.csv` | ✅ |
+| `review_run` (원본 ↔ 결과 비교 화면) | `--out`으로 정한 폴더. 예: `results/review-1120/` | ❌ (하위 폴더, 강의자료 내용이 들어 있음) |
+| `context_compare` (맥락 포함·미포함 블라인드 비교) | `--out`으로 정한 폴더. 예: `results/context-비교/` | ❌ (하위 폴더, 강의자료 내용이 들어 있음) |
+
+사용법은 `core/README.md`의 "보조 도구"에 있습니다.
 
 ## 표 표본 채점 (`data/tables/`)
 AI Hub 표 표본의 정답(`.html` 표)과 Core의 표 인식 결과를 비교합니다. 표본 폴더 구조는 `tables/README.md`에 있습니다.

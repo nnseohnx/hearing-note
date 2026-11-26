@@ -33,7 +33,7 @@ tools: Bash, Read
 ```
 | 단계 | 결과 | 비고 |
 |---|---|---|
-| core (pytest) | PASS / FAIL / 안 돌림 | 통과 n개 · 실패 n개 |
+| core (pytest) | PASS / FAIL / 안 돌림 | 실패했을 때 실패한 시험 이름 |
 | frontend (build · lint) | PASS / FAIL / 안 돌림 | |
 | backend (gradlew build) | PASS / FAIL / 안 돌림 | |
 | 훅 시험 | PASS / FAIL / 안 돌림 | |
@@ -42,5 +42,7 @@ tools: Bash, Read
 ```
 
 - 실패한 단계마다 **원인 한두 줄**(실패한 시험 이름, 오류 메시지의 핵심, 파일:줄)을 표 아래에 붙인다.
-- 도구가 없어서 못 돌렸으면(Poetry · npm · JDK 17 없음) FAIL이 아니라 "안 돌림"으로 쓰고 이유를 적는다.
+- `--all`은 성공하면 `core: PASS` 한 줄만 찍어서 통과한 시험 수는 나오지 않는다. 개수가 필요하면 `core` 폴더에서 `poetry run pytest -q`를 따로 돌려 마지막 줄을 적는다.
+- 도구가 없어서 못 돌렸으면(Poetry · npm · JDK 17 없음, `frontend/node_modules` 없음) FAIL이 아니라 "안 돌림"으로 쓰고 이유를 적는다.
+  스크립트는 이때도 `FAIL`을 찍으므로, 함께 나온 오류 문구(찾지 못함, 설치되지 않음 등)를 보고 구분한다.
 - 돌리지 않은 것을 PASS로 쓰지 않는다. 이 표는 그대로 `TEST_RESULT.md`나 PR 본문 "확인한 것"에 옮겨 쓸 수 있어야 한다.

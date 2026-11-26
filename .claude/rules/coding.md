@@ -17,7 +17,7 @@ CLAUDE.md의 작업 규칙 · 접근성 규칙에 **더해서** 지킨다.
 
 | 규칙 | 지키는 곳 |
 |---|---|
-| `core/app/services/`는 `fastapi`를 불러오지 않는다(웹 프레임워크와 무관한 순수 함수) | `core/tests/test_architecture.py` |
+| `core/app/services/`는 `fastapi`·`starlette`를 불러오지 않는다(웹 프레임워크와 무관한 순수 함수) | `core/tests/test_architecture.py` |
 | `services/`가 `routers/`를 부르지 않는다(의존은 routers → services 한쪽) | 같은 파일 |
 | HTTP는 `httpx`, AI 호출은 `anthropic`만 쓴다. `requests` · Flask · 다른 AI SDK 금지 | 같은 파일 |
 | 파이썬에서 글 파일은 `encoding="utf-8"`로 연다 | 같은 파일 |
@@ -54,6 +54,7 @@ Claude가 코드를 썼으면 PR을 열기 전에 `requesting-code-review` 스�
   "AI 설명을 만들지 못해 기본 안내로 대신합니다. (이유)"를 남긴다. 새 기능도 이 방식을 따른다.
 - **오류 문장은 사용자가 할 수 있는 일을 말한다.** "오류 발생"이 아니라 "API 키가 올바르지 않습니다. .env의 ANTHROPIC_API_KEY를 확인해 주세요."처럼.
 - **다시 시도는 횟수를 정해 둔다.** 끝없이 다시 시도하지 않는다. Anthropic SDK는 기본으로 2번 다시 시도한다.
+  지금 그림 설명은 변환 시간 한도를 맞추려고 1번(`figure_describe.FIGURE_CALL_RETRIES`)으로 줄였고, 수식 뜻 고르기는 기본값 2번을 쓴다.
   직접 반복문으로 다시 시도하게 만들면 횟수 상한과 간격을 코드에 적고, 상한을 넘으면 멈추고 알린다.
 - **기록(로그)에 비밀값과 강의자료 원문을 쓰지 않는다.** 남기는 것은 언제 · 무엇을 · 성공/실패 · 실패 이유 정도로 한다.
 - **"확인했다"는 실제로 돌려 본 것만 쓴다.** 자동 시험이 통과한 것과 사람이 화면을 직접 써 본 것은 따로 적는다(TEST_RESULT.md, PR 본문).
