@@ -5,6 +5,7 @@ import { describeDataset } from "../api/hearingNote";
 import { useAnnounce } from "../hooks/settingsContext";
 import type { DatasetDescribe } from "../types/api";
 import { DataTable } from "./DataTable";
+import { GraphSound } from "./GraphSound";
 import { ScoreList } from "./ScoreList";
 
 interface AiSectionProps {
@@ -93,12 +94,15 @@ export function AiSection({ id, provider }: AiSectionProps) {
               <p className="say">{ai.detail}</p>
             </details>
             {ai.data.length > 1 && (
-              <DataTable
-                caption="AI가 그래프에서 읽은 값"
-                regionLabel="AI가 읽은 값 표"
-                rows={ai.data}
-                rowHeader
-              />
+              <>
+                <DataTable
+                  caption="AI가 그래프에서 읽은 값"
+                  regionLabel="AI가 읽은 값 표"
+                  rows={ai.data}
+                  rowHeader
+                />
+                <GraphSound rows={ai.data} label="AI가 읽은 그래프" />
+              </>
             )}
           </article>
           {result?.score && <ScoreList score={result.score} />}

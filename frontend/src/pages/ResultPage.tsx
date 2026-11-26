@@ -2,6 +2,7 @@ import { Navigate } from "react-router-dom";
 import { DecorationList } from "../components/DecorationList";
 import { FigureItem } from "../components/FigureItem";
 import { FormulaItem } from "../components/FormulaItem";
+import { GlossarySection, PageTerms } from "../components/GlossarySection";
 import { PageHeading } from "../components/PageHeading";
 import { PageNotices } from "../components/PageNotices";
 import { ResultActions } from "../components/ResultActions";
@@ -109,6 +110,9 @@ export function ResultPage() {
       )}
 
       <ResultActions job={job} lecture={result.lecture} />
+
+      {/* 약어·그리스 문자의 읽는 법과 뜻 (스크린리더가 RNN을 "런"으로 읽는 문제) */}
+      <GlossarySection glossary={result.glossary ?? []} notice={result.glossary_notice} />
       {!result.report_to && hasItems && (
         // 받는 주소를 정하지 않은 서버에서는 오류 신고 메일이 받는 사람 없이 열린다. 그림마다 적지 않고 여기서 한 번만 알린다
         <p className="help">
@@ -133,6 +137,7 @@ export function ResultPage() {
             {page.number}쪽: {page.title}
           </h2>
           <PageNotices notices={page.notices ?? []} />
+          <PageTerms terms={page.terms ?? []} glossary={result.glossary ?? []} />
           {page.tables.map((table) => (
             <TableItem
               key={table.no}

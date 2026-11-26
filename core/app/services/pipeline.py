@@ -35,6 +35,7 @@ from .table_describe import josa, summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
+from .glossary import build_glossary
 from .verify import (DOUBT_CHECK, NUM, check_data_source, checked_evidence, confirm_printed_values,
                      consistency_checks, overused_numbers, unsupported_numbers)
 
@@ -284,6 +285,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
     started = time.monotonic()
     time_message = time_limit_message(ai_time_budget)
     pages = extract(pdf_path)
+    # 스크린리더가 잘못 읽기 쉬운 약어·그리스 문자: 사전 → (키가 있으면) 강의 하나에 AI 한 번
+    glossary = build_glossary([(p.number, p.text) for p in pages], lecture)
     out_pages, n_tab, n_fig, n_math, n_deco = [], 0, 0, 0, 0
     filtered = defaultdict(set)          # 이유 → 서로 다른 그림 열쇠 (같은 로고가 50쪽에 나와도 1개)
     filtered_pages = defaultdict(set)    # 이유 → 쪽 번호
@@ -428,7 +431,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
             notices.append({"level": "check", "message": BROKEN_GLYPH_MESSAGE, "items": p.broken_glyphs})
 
         if tables or figures or formulas or decorations or notices:
-            out_pages.append({"number": p.number, "title": p.title, "tables": tables,
+            out_pages.append({"number": p.number, "title": p.title, "terms": glossary["by_page"].get(p.number, []),
+                              "tables": tables,
                               "figures": figures, "formulas": formulas,
                               "decorations": decorations, "notices": notices})
 
@@ -436,5 +440,6 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
     ai_time_limit = {"message": time_message, "pages": sorted(limited_pages)} if limited_pages else None
     return {"lecture": lecture, "pages": out_pages, "n_tables": n_tab, "n_figures": n_fig,
             "n_formulas": n_math, "n_decorations": n_deco, "n_pages": len(pages), "ai_time_limit": ai_time_limit,
+            "glossary": glossary["terms"], "glossary_notice": glossary["notice"],
             "filtered": [{"reason": r, "count": len(k), "pages": sorted(filtered_pages[r])}
                          for r, k in sorted(filtered.items(), key=lambda x: -len(x[1]))]}
