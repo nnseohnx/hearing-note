@@ -543,3 +543,30 @@ def test_no_backslash_is_read_aloud(src):
     d = describe(src)
     alt = d["mathml"].split('alttext="', 1)[-1].split('"', 1)[0]
     assert "\\" not in d["reading"] and "\\" not in alt, src
+
+
+@pytest.mark.parametrize("src, reading", [
+    # PDF에 보이는 중괄호로 분자를 묶은 식: 중괄호를 지우면 f(x)만 h로 나누는 다른 식이 된다
+    ("{f(x + h) − f(x)} / h",
+     "중괄호 열고 f 괄호 열고 x 플러스 h 괄호 닫고 마이너스 f 괄호 열고 x 괄호 닫고 중괄호 닫고 나누기 h"),
+    ("1 / {a + b}", "1 나누기 중괄호 열고 a 플러스 b 중괄호 닫고"),
+    # 나누기가 붙지 않은 LaTeX 묶음과 첨자 묶음은 지금처럼 보이지 않는 묶음으로 둔다
+    ("{a + b}", "a 플러스 b"),
+    ("x^{n} / 2", "x 의 n 제곱 나누기 2"),
+])
+def test_visible_braces_next_to_division(src, reading):
+    d = describe(src)
+    assert d["reading"] == reading
+    if "중괄호" in reading:
+        assert "<mo>{</mo>" in d["mathml"] and "<mo>}</mo>" in d["mathml"]
+
+
+@pytest.mark.parametrize("src, base", [
+    ("(1 + 1/n)^{n}", "<mo>(</mo><mn>1</mn><mo>+</mo><mn>1</mn><mo>/</mo><mi>n</mi><mo>)</mo>"),
+    ("[a + b]^{2}", "<mo>[</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo>]</mo>"),
+])
+def test_script_on_closing_paren_covers_whole_group(src, base):
+    """(…)^n 의 MathML에서 위첨자의 밑은 닫는 괄호 하나가 아니라 괄호로 묶인 전체다."""
+    mathml = describe(src)["mathml"]
+    assert f"<msup><mrow>{base}</mrow>" in mathml
+    ET.fromstring(mathml)   # 잘 짜인 XML인지

@@ -501,7 +501,14 @@ class _Parser:
         kind, val = t[0], t[1]
         if kind == "char":
             if val == "{":
-                return ("group", self.parse_list(stop_at_brace=True))
+                start = self.pos - 1
+                inner = self.parse_list(stop_at_brace=True)
+                # 나누기(/) 바로 앞뒤의 { } 는 PDF에 보이는 중괄호다. '{f(x+h) − f(x)} / h' 의 중괄호를
+                # LaTeX 묶음처럼 지우면 f(x)만 h로 나누는 다른 식으로 들린다. 그래서 중괄호로 읽고 보여 준다.
+                before = self.toks[start - 1] if start > 0 else None
+                if self.is_char("/") or (before is not None and before[0] == "char" and before[1] == "/"):
+                    return ("group", [("sym", "{"), *inner, ("sym", "}")])
+                return ("group", inner)
             if val in "^_":  # 밑 없이 첨자가 나온 경우: 빈 밑을 둔다
                 self.pos -= 1
                 return ("group", [])
@@ -1035,12 +1042,37 @@ def _row(node) -> str:
     return f"<mrow>{_ml(node)}</mrow>"
 
 
+_ML_OPENER = {")": "(", "]": "[", "}": "{"}
+
+
+def _ml_list(nodes: list) -> str:
+    """나란한 노드들의 MathML. '(1 + 1/n)^{n}' 처럼 닫는 괄호에 붙은 첨자는 괄호로 묶인 전체에 붙인다.
+    (그대로 두면 밑이 ')' 하나라서, 구조로 탐색하면 '닫는 괄호의 n 제곱'이 된다)"""
+    parts, opens = [], []   # opens: (여는 괄호, parts 안의 자리)
+    for n in nodes:
+        base = n[1] if n[0] == "script" else n
+        closer = base[1] if base[0] == "sym" and base[1] in _ML_OPENER else None
+        if closer and opens and opens[-1][0] == _ML_OPENER[closer]:
+            _, at = opens.pop()
+            if n[0] == "script":
+                inner = "".join(parts[at:]) + _ml(base)
+                del parts[at:]
+                parts.append(_ml(("script", ("mlraw", inner), n[2], n[3])))
+                continue
+        elif base[0] == "sym" and n[0] != "script" and base[1] in _ML_OPENER.values():
+            opens.append((base[1], len(parts)))
+        parts.append(_ml(n))
+    return "".join(parts)
+
+
 def _ml(node) -> str:
     if node is None:
         return ""
     kind = node[0]
     if kind == "group":
-        return "".join(_ml(n) for n in node[1])
+        return _ml_list(node[1])
+    if kind == "mlraw":   # _ml_list 가 미리 만든 MathML 조각
+        return node[1]
     if kind == "num":
         return f"<mn>{_esc(node[1])}</mn>"
     if kind == "var":
