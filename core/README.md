@@ -79,6 +79,18 @@ PDF를 실제로 변환하고 `(PDF 이름)_비교.html`을 만듭니다. 쪽마
 결과에는 강의자료 내용이 들어 있으니 커밋하지 않습니다.
 
 ```bash
+py -3.11 -m poetry run python -m app.tools.context_compare run (PDF 또는 PDF 폴더) --out ../data/results/context-비교 --max 40
+py -3.11 -m poetry run python -m app.tools.context_compare score --key ../data/results/context-비교/짝_정답.csv (평가자1.csv) (평가자2.csv)
+```
+
+맥락 포함 vs 미포함 그림 설명 블라인드 비교 실험입니다(계획서 목표 "맥락 포함 설명 선호율 70% 이상"). 키 필요, 그림마다 Claude를 2번 부릅니다.
+`run`은 같은 그림을 맥락 포함(서비스와 같음: 강의 제목·캡션·이 쪽과 앞뒤 쪽 글)과 미포함(그림과 그림 속 글자만)으로 설명시키고,
+문항마다 무작위로 A·B에 섞어 `평가지.html`·`평가지.csv`(평가자에게 줌)와 `짝_정답.csv`(주지 않음)를 만듭니다.
+평가자는 평가지.csv를 복사해 '선호' 칸에 A, B, 같음 중 하나를 적고, `score`로 맥락 포함 선호율과 평가자 일치율을 셉니다.
+`짝_정답.csv`에는 쪽마다 원본에 없는 숫자('확인 필요') 수도 들어 있어, 맥락을 넣었을 때 지어낸 숫자가 늘었는지도 볼 수 있습니다.
+같은 그림은 한 번만, AI 설명이 실패했거나 장식 그림인 것은 빼고 이유를 `요약.json`에 남깁니다. 결과에는 강의자료 내용이 있으니 커밋하지 않습니다.
+
+```bash
 py -3.11 -m poetry run python -m app.tools.eval_aihub 10
 ```
 
