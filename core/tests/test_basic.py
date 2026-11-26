@@ -23,6 +23,15 @@ def test_table_summary():
     assert s["sentences"][0] == "서울: 2023 10, 2024 12"
 
 
+def test_untitled_table_uses_page_title():
+    """캡션 없는 표는 쪽 제목을 이름으로 쓴다. 쪽 제목이 'N쪽'처럼 만든 이름이면 예전처럼 '제목 없는 표'."""
+    rows = [["i", "x"], ["0", "0.5"], ["1", "0.6"]]
+    assert summarize(rows, "", "예제 6.1 (2/2)")["title"] == "예제 6.1 (2/2)"
+    assert summarize(rows, "표 2. 반복 결과", "예제 6.1")["title"] == "반복 결과"
+    assert summarize(rows, "", "37쪽")["title"] == "제목 없는 표"
+    assert summarize(rows)["title"] == "제목 없는 표"
+
+
 def test_verify():
     assert unsupported_numbers("병합 정렬은 12ms, 버블은 500ms", "버블 412, 병합 12") == ["500"]
     assert unsupported_numbers("1,000개", "1000") == []

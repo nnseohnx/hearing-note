@@ -181,7 +181,7 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
         tables = []
         for t in p.tables:
             n_tab += 1
-            info = summarize(t.rows, t.caption)
+            info = summarize(t.rows, t.caption, p.title)
             tables.append({"no": n_tab, "rows": t.rows, **info})
 
         figures, decorations, ai_failed = [], [], []

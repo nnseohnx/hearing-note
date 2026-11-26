@@ -9,7 +9,7 @@ import math
 
 import pymupdf
 import pytest
-from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, extract
+from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, _trim_table, extract
 
 KOREAN = "korea"   # pymupdf 내장 한글 글꼴 이름
 
@@ -194,6 +194,92 @@ def test_real_tables_stay_tables(tmp_path):
     assert pages[0].tables[0].caption.startswith("표 1.")
     assert pages[0].tables[0].rows[1] == ["서울", "4.1", "61.2"]
     assert len(pages[1].tables[0].rows) == 5
+
+
+def _ruled_table(page, header, body, xs=(60, 160, 300, 440, 580), top=120, head_h=34, line_h=18, size=13):
+    """몸통에 가로줄이 없는 표 (수치해석 교재의 반복 계산표 모양).
+    위·머리 아래·맨 아래 가로줄과 칸 사이 세로줄만 있고, 몸통의 행은 줄바꿈으로만 나뉜다.
+    header: 칸마다 [(글자, 크기, 아래로 내리는 정도)] — 아래첨자를 작게 내려 쓴다. body: 행 목록 (빈칸은 "")"""
+    head_bottom = top + head_h
+    bottom = head_bottom + 10 + line_h * len(body)
+    for y in (top, head_bottom, bottom):
+        page.draw_line((xs[0], y), (xs[-1], y), color=(0, 0, 0), width=0.8)
+    for x in xs:
+        page.draw_line((x, top), (x, bottom), color=(0, 0, 0), width=0.8)
+    for c, parts in enumerate(header):
+        x = xs[c] + 10
+        for text, s, drop in parts:
+            page.insert_text((x, top + 22 + drop), text, fontsize=s)
+            x += pymupdf.get_text_length(text, fontsize=s) + 4   # 실제 교재처럼 첨자가 따로 떨어진 낱말이 되게
+    for r, row in enumerate(body):
+        for c, text in enumerate(row):
+            if text:
+                page.insert_text((xs[c] + 10, head_bottom + 6 + line_h * (r + 1) - 4), text, fontsize=size)
+
+
+ITER_HEADER = [[("i", 13, 0)], [("x", 13, 0), ("i", 9, 4)], [("e", 13, 0), ("a", 9, 4), ("(%)", 13, 0)],
+               [("e", 13, 0), ("t", 9, 4), ("(%)", 13, 0)]]
+ITER_BODY = [["0", "0.0000", "", "100.000"], ["1", "1.0000", "100.000", "76.322"],
+             ["2", "0.3679", "171.828", "35.135"], ["3", "0.6922", "46.854", "22.050"],
+             ["4", "0.5005", "38.309", "11.755"], ["5", "0.6062", "17.447", "6.894"]]
+
+
+def test_rows_stacked_without_lines_are_split(tmp_path):
+    """몸통에 가로줄이 없어 find_tables()가 여러 행을 한 칸에 줄바꿈으로 모은 표는 글자 줄 높이로 행을 나눈다.
+    (예전에는 '1행 4열 표, 행 항목은 0 1 2 3 4 5'로 읽혀 표를 들을 수 없었다)
+    첫 행의 빈칸('ε_a' 0행)이 있어도 값이 한 칸씩 밀리지 않아야 한다. 머리글의 아래첨자는 앞 글자 바로 뒤에 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=720, height=540)
+    _ruled_table(page, ITER_HEADER, ITER_BODY)
+    p = extract(_save(doc, tmp_path))[0]
+    assert len(p.tables) == 1
+    rows = p.tables[0].rows
+    assert rows[0] == ["i", "x i", "e a (%)", "e t (%)"]
+    assert rows[1:] == ITER_BODY
+
+
+def test_page_title_skips_running_footer(tmp_path):
+    """쪽 제목은 쪽 위쪽의 가장 큰 글자 줄이다. 모든 쪽 아래에 되풀이되는 꼬리말을 먼저 적은 PDF라도 꼬리말이 제목이 되지 않는다.
+    (수치해석 6장: 44쪽 중 40쪽 제목이 'Applied Numerical Methods'였다)
+    표지처럼 꼬리말과 같은 글이 쪽 가운데에 크게 있으면 그것은 제목으로 쓴다."""
+    doc = pymupdf.open()
+    titles = ["Chapter 6 Roots", "Example 6.1 (1/2)", "Example 6.1 (2/2)", "Summary"]
+    for k, title in enumerate(titles):
+        page = doc.new_page(width=720, height=540)
+        page.insert_text((40, 520), "Applied Numerical Methods", fontsize=14)   # 꼬리말을 먼저 쓴다
+        if k == 0:
+            page.insert_text((150, 270), "Applied Numerical Methods", fontsize=30)
+        else:
+            page.insert_text((40, 60), title, fontsize=32)
+        page.insert_text((40, 400), "body text of the slide", fontsize=20)
+    pages = extract(_save(doc, tmp_path))
+    assert [p.title for p in pages] == ["Applied Numerical Methods", *titles[1:]]
+
+
+def test_running_footer_row_and_empty_column_are_trimmed():
+    """표의 세로줄이 쪽 끝까지 내려가 꼬리말이 표의 행으로 들어오면 뺀다. 모든 칸이 빈 열도 뺀다."""
+    running = {"Applied Numerical Methods", "6장 방정식의 근: 개방법"}
+    rows = [["", "i", "x", ""], ["", "0", "0.5", ""], ["", "1", "51.65", ""],
+            ["", "", "", ": 개방법"], ["Applied Numerical Methods 6장 방정식의 근:", "", "", ""]]
+    assert _trim_table(rows, running) == [["i", "x"], ["0", "0.5"], ["1", "51.65"]]
+    keep = [["항목", "값"], ["개방법", "3"]]   # 꼬리말 낱말이 든 진짜 행은 다른 칸이 있으면 남는다
+    assert _trim_table(keep, running) == keep
+
+
+def test_wrapped_text_cells_are_not_split(tmp_path):
+    """글이 길어 칸 안에서 여러 줄로 줄바꿈된 행은 나누지 않는다. (숫자가 쌓인 행만 나눈다)"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=720, height=540)
+    header = [[(t, 13, 0)] for t in ("i", "x", "y", "z")]   # 머리글은 글꼴 없이 쓸 수 있는 글자로
+    _ruled_table(page, header, [["", "", "", ""]] * 3)      # 몸통 3줄 자리만 만들고 글은 아래에서 쓴다
+    xs = (60, 160, 300, 440, 580)
+    for c, lines in enumerate((["배열"], ["처음부터", "끝까지", "하나씩 본다"], ["느리지만", "단순하다", "정렬 불필요"],
+                               ["선형", "탐색", "예시"])):
+        for k, text in enumerate(lines):
+            page.insert_text((xs[c] + 10, 154 + 6 + 18 * (k + 1) - 4), text, fontsize=13, fontname=KOREAN)
+    p = extract(_save(doc, tmp_path))[0]
+    assert len(p.tables) == 1
+    assert p.tables[0].rows[1] == ["배열", "처음부터 끝까지 하나씩 본다", "느리지만 단순하다 정렬 불필요", "선형 탐색 예시"]
 
 
 @pytest.mark.parametrize("cap_xy", [(60, 460), (60, 300)], ids=["옆그림캡션", "위그림캡션"])
