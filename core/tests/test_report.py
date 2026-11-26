@@ -202,6 +202,18 @@ def test_download_html_shows_notices():
     assert 'href="#p2"' in html.split("처리하지 못한 곳이 있습니다")[1].split("</p>")[0]   # 맨 위에서 그 쪽으로 이동
 
 
+def test_download_html_shows_time_limit_once():
+    """시간 한도는 맨 위에 이유와 할 일을 한 번만, 쪽에는 'AI 설명 없음'으로 짧게. '처리하지 못한 곳'(오류)에 넣지 않는다."""
+    r = {"lecture": "강의", "n_pages": 2, "n_tables": 0, "n_figures": 1, "n_formulas": 0,
+         "ai_time_limit": {"message": "변환 시간 한도(5분 50초)를 넘어 … 나누어 올리면 …", "pages": [2]},
+         "pages": [{"number": 2, "title": "나", "figures": [{"no": 1, "summary": "그래프 또는 그림", "img": "data:,"}],
+                    "notices": [{"level": "limit", "message": "그림 1: 변환 시간 한도를 넘어 AI 설명 없이 …"}]}]}
+    html = export_html.render(ConvertResult.model_validate(r).model_dump(), "Claude")
+    assert html.count("변환 시간 한도(5분 50초)") == 1
+    assert "AI 설명 없음:</strong> 그림 1:" in html and 'href="#p2"' in html
+    assert "처리하지 못한 곳이 있습니다" not in html and "처리하지 못함" not in html
+
+
 # ---------------------------------------------------------------- 코드 리뷰에서 나온 경우
 
 def _fake_claude_with(monkeypatch, make):
@@ -420,6 +432,22 @@ def test_marked_figure_after_failed_first_is_described_fresh(tmp_path, monkeypat
     figs = [f for p in run(pdf, "t")["pages"] for f in p["figures"]]
     assert len(calls) == 2 and "앞 그림" not in calls[1]
     assert figs[1]["based_on"] is None
+
+
+def test_marked_figure_reuses_first_description_when_ai_fails(tmp_path, monkeypatch):
+    """같은 원본 이미지를 앞에서 설명했으면, 뒤 그림의 AI 설명이 실패해도(시간 한도 등) '그래프 또는 그림'으로만 두지 않고
+    앞 설명을 옮기며, 더해진 표시는 확인하지 못했다고 적는다. (곤충생태학 25쪽 그림 35 ← 6쪽 그림 8)"""
+    import anthropic
+    import httpx2
+    res = httpx2.Response(429, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    _fake_claude_with(monkeypatch, lambda n: {"summary": "히드라 개체군 그래프", "detail": "자세한 설명."}
+                      if n == 1 else anthropic.RateLimitError("busy", response=res, body=None))
+    pdf = _marked_deck(tmp_path, {0: None, 2: [(560, 170, 660, 260)]})
+    r = run(pdf, "t")
+    figs = [f for p in r["pages"] for f in p["figures"]]
+    assert figs[1]["summary"] == "히드라 개체군 그래프" and figs[1]["based_on"] == {"page": 1, "no": 1}
+    assert "1쪽 그림 1과 같은 원본 그림이라 그 설명을 옮겼습니다" in figs[1]["note"]
+    assert r["pages"][1]["notices"] == []   # 설명을 옮겼으므로 '처리하지 못함'으로 알리지 않는다
 
 
 def test_download_html_shows_based_on():

@@ -49,6 +49,7 @@ export function ResultPage() {
   const { job, provider, result } = response;
   const errorPages = pagesWith(result.pages, "error");
   const checkPages = pagesWith(result.pages, "check");
+  const timeLimit = result.ai_time_limit;
   const filtered = result.filtered ?? [];
   const nDecorations = result.n_decorations ?? 0;
   const hasItems = result.n_tables + result.n_figures + result.n_formulas > 0;
@@ -71,6 +72,13 @@ export function ResultPage() {
         </p>
       )}
       {/* 빠진 것은 빠졌다고 맨 위에서 먼저 알린다 (조용히 넘어가지 않기) */}
+      {timeLimit && (
+        // 시간 한도는 오류가 아니다. 이유와 할 일(PDF 나누기)은 여기서 한 번만 말하고, 쪽마다는 짧게 적는다
+        <p className="warn">
+          <strong>AI 설명을 다 만들지 못했습니다:</strong> {timeLimit.message} 해당 쪽:{" "}
+          <PageLinks numbers={timeLimit.pages} />.
+        </p>
+      )}
       {errorPages.length > 0 && (
         <p className="error">
           <strong>처리하지 못한 곳이 있습니다:</strong> <PageLinks numbers={errorPages} />. 오류가 나서

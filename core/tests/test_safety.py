@@ -8,7 +8,9 @@
   - 표 요약이 빈 행에서 멈추지 않는다, 오래된 결과 HTML은 지운다, PDF를 다 읽으면 파일을 닫는다
 AI는 가짜 응답으로 대신한다(요금 없음).
 """
+import json
 import os
+import threading
 import time
 
 import anthropic
@@ -19,7 +21,7 @@ from app.schemas.convert import ConvertResult
 from app.services import export_html
 from app.services import figure_describe as fd
 from app.services.pdf_extract import extract
-from app.services.pipeline import ai_budget_for, run, time_limit_message
+from app.services.pipeline import LIMIT_FIGURE_NOTE, ai_budget_for, run, time_limit_message
 from app.services.table_describe import summarize
 from app.services.verify import checked_evidence
 from tests.test_pdf_extract import _image
@@ -115,9 +117,35 @@ def test_pipeline_time_budget_skips_ai(tmp_path, monkeypatch):
     pdf = _deck(tmp_path, 2, {0: [((280, 150, 680, 430), _image(400, 280, seed=3))]})
     r = run(pdf, "t", ai_time_budget=0)
     assert calls == []
+    # 시간 한도는 '오류'가 아니다. 긴 이유와 할 일(PDF 나누기)은 결과 맨 위에 한 번만, 쪽과 그림 자리에는 짧게
+    assert r["ai_time_limit"] == {"message": time_limit_message(0), "pages": [1]}
     notice = r["pages"][0]["notices"][0]
-    assert notice["level"] == "error" and time_limit_message(0) in notice["message"]
-    assert r["pages"][0]["figures"][0]["note"]                   # 그림 자리에도 기본 안내라고 적는다
+    assert notice["level"] == "limit" and time_limit_message(0) not in notice["message"]
+    assert r["pages"][0]["figures"][0]["note"] == LIMIT_FIGURE_NOTE   # 그림 자리에도 AI 설명이 없다고 적는다
+    ConvertResult.model_validate(r)
+
+
+def test_pipeline_calls_ai_for_several_figures_at_once(tmp_path, monkeypatch):
+    """그림이 많으면 AI를 한꺼번에 여러 개 부른다. (하나씩 부르면 곤충생태학 112개 중 34개만 시간 한도 안에 설명했다)
+    처음 하나는 혼자 먼저 부르고, 결과의 그림 번호와 순서는 쪽 순서 그대로다."""
+    lock, state = threading.Lock(), {"now": 0, "most": 0, "calls": 0}
+
+    def answer(png, prompt, schema=None):
+        with lock:
+            state["now"] += 1
+            state["calls"] += 1
+            state["most"] = max(state["most"], state["now"])
+        time.sleep(0.15)
+        with lock:
+            state["now"] -= 1
+        return json.dumps({"seen": [], "decorative": False, "kind": "사진", "summary": "사진", "detail": "사진.",
+                           "data": [], "data_source": "none", "evidence": []}, ensure_ascii=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(fd, "_ask_claude", answer)
+    pdf = _deck(tmp_path, 6, {i: [((280, 150, 680, 430), _image(400, 280, seed=i + 1))] for i in range(6)})
+    r = run(pdf, "t")
+    assert state["calls"] == 6 and state["most"] >= 2
+    assert [f["no"] for p in r["pages"] for f in p["figures"]] == [1, 2, 3, 4, 5, 6]
 
 
 def test_time_budget_without_key_adds_no_notice(tmp_path, monkeypatch):

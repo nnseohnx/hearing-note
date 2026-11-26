@@ -7,6 +7,10 @@
 <p class="lead">전체 {{ r.n_pages }}쪽에서 표 {{ r.n_tables }}개, 그래프·그림 {{ r.n_figures }}개, 수식 {{ r.n_formulas }}개를 찾았습니다.
 {% if r.n_decorations %}장식으로 본 그림 {{ r.n_decorations }}개는 각 쪽 끝에 한 줄씩 적었습니다.{% endif %}
 쪽은 제목2, 표·그림·수식은 제목3이라 제목 단위로 이동할 수 있습니다.</p>
+{% if r.ai_time_limit %}
+<p class="warn"><strong>AI 설명을 다 만들지 못했습니다:</strong> {{ r.ai_time_limit.message }} 해당 쪽:
+{% for n in r.ai_time_limit.pages %}<a href="#p{{ n }}">{{ n }}쪽</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+{% endif %}
 {% if error_pages %}
 <p class="error"><strong>처리하지 못한 곳이 있습니다:</strong>
 {% for n in error_pages %}<a href="#p{{ n }}">{{ n }}쪽</a>{% if not loop.last %}, {% endif %}{% endfor %}.
@@ -43,7 +47,9 @@
 <section class="page" aria-labelledby="p{{ p.number }}">
   <h2 id="p{{ p.number }}">{{ p.number }}쪽: {{ p.title }}</h2>
   {% for n in p.notices %}
-  {% if n.level == "error" %}
+  {% if n.level == "limit" %}
+  <p class="warn"><strong>AI 설명 없음:</strong> {{ n.message }}</p>
+  {% elif n.level == "error" %}
   <p class="error"><strong>처리하지 못함:</strong> {{ n.message }}</p>
   {% else %}
   <div class="warn">
