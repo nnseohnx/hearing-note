@@ -19,11 +19,12 @@ const PROGRESS_ANNOUNCE_SECONDS = 60;
 const PROVIDER_TRIES = 3;
 const PROVIDER_RETRY_MS = 2000;
 
-/** 지난 시간을 "1분 5초"처럼 말한다 */
+/** 지난 시간을 "1분 5초"처럼 말한다. 딱 맞는 분은 "1분"으로 ("1분 0초"는 어색하게 들린다) */
 function elapsedText(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`;
+  if (minutes === 0) return `${rest}초`;
+  return rest === 0 ? `${minutes}분` : `${minutes}분 ${rest}초`;
 }
 
 /**
