@@ -20,7 +20,7 @@ export function AnswerSection({ item }: { item: DatasetItem }) {
             <h3>그래프 값 표</h3>
             <DataTable
               caption={`${item.title}: 그래프 값 (${item.table.length - 1}개 항목)`}
-              regionLabel="그래프 값 표, 가로로 스크롤 가능"
+              regionLabel="그래프 값 표"
               rows={item.table}
               rowHeader
             />

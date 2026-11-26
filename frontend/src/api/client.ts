@@ -5,6 +5,8 @@ import type { CommonResponse } from "../types/api";
 
 const FALLBACK_MESSAGE = "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 const NETWORK_MESSAGE = "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+const CANCELED_MESSAGE = "요청을 취소했습니다.";
+const CANCELED_CODE = "CANCELED";
 
 /** 화면에 그대로 보여 줄 수 있는 한국어 안내 문장을 담은 오류 */
 export class ApiError extends Error {
@@ -34,6 +36,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** axios 오류를 ApiError로 바꾼다. 서버가 보낸 message가 있으면 그 문장을 쓴다. */
 async function toApiError(error: unknown): Promise<ApiError> {
+  // 사용자가 취소한 요청(AbortController)은 실패가 아니므로 따로 표시해 둔다
+  if (axios.isCancel(error)) return new ApiError(CANCELED_MESSAGE, null, CANCELED_CODE);
   if (!axios.isAxiosError(error)) return new ApiError(FALLBACK_MESSAGE);
   if (!error.response) return new ApiError(NETWORK_MESSAGE);
 
@@ -89,4 +93,9 @@ export async function unwrap<T>(request: Promise<AxiosResponse<CommonResponse<T>
 /** catch로 잡은 오류에서 화면에 보여 줄 문장을 꺼낸다. */
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : FALLBACK_MESSAGE;
+}
+
+/** 사용자가 취소해서 끝난 요청인지 */
+export function isCanceled(error: unknown): boolean {
+  return error instanceof ApiError && error.code === CANCELED_CODE;
 }

@@ -21,12 +21,15 @@ export function SpeakButton({ text }: { text: string }) {
 
   function handleClick() {
     const synth = window.speechSynthesis;
-    // 무언가 읽는 중에 누르면 멈추기만 한다
-    if (synth.speaking) {
+    // 이 단추가 읽는 중이면 멈추기만 한다
+    if (speaking) {
       synth.cancel();
       setSpeaking(false);
       return;
     }
+    // 다른 설명을 읽는 중이면 그것을 멈추고 바로 이 설명을 읽는다 (예전에는 멈추기만 해서 두 번 눌러야 했다).
+    // 멈춘 쪽 단추는 자기 소리가 끊길 때(onend·onerror) 스스로 "이 설명 소리로 듣기"로 돌아간다
+    synth.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "ko-KR";

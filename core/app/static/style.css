@@ -50,7 +50,9 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 .3em; font-f
   padding: .5rem 16px; border-bottom: 2px solid var(--line); }
 .brand { margin: 0; font-weight: 700; }
 .settings { display: flex; flex-wrap: wrap; gap: .5rem; }
-.group { display: flex; gap: .25rem; }
+.group { display: flex; flex-wrap: wrap; gap: .25rem; }
+/* '가−', '가+' 단추 글자가 두 줄로 쪼개지지 않게 한다 (휴대폰에서 글자 200%일 때 '가' / '−'로 갈라졌다) */
+.group button { white-space: nowrap; }
 
 button, .primary, input[type=file]::file-selector-button {
   font: inherit; min-height: 44px; padding: .4rem .9rem; border-radius: 8px; cursor: pointer;
@@ -73,6 +75,12 @@ input[type=text], input[type=file] { font: inherit; width: 100%; min-height: 44p
 .toc ol { padding-left: 1.5rem; }
 .item { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; margin: 1rem 0; }
 .say { font-size: 1.05rem; }
+/* 휴대폰처럼 좁은 화면에서 글자를 키우면 카드 안쪽 여백(rem)도 같이 커져 한 줄에 4~5글자만 들어갔다.
+   좁은 화면에서는 여백을 글자 크기와 상관없는 px로 줄여 글이 들어갈 자리를 넓힌다 */
+@media (max-width: 600px) {
+  .item { padding: 12px 10px; border-radius: 8px; }
+  .error, .warn { padding: 8px 10px; border-left-width: 4px; }
+}
 
 .table-wrap { overflow-x: auto; margin: .75rem 0; }
 table { border-collapse: collapse; min-width: 50%; background: var(--bg); }

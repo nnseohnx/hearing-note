@@ -7,10 +7,25 @@ import { paths } from "../routes/paths";
 import { saveBlob } from "../utils/download";
 
 /**
+ * 내려받을 파일 이름. 강의 제목을 넣어 여러 개를 받아도 구분되게 한다.
+ * 파일 이름에 쓸 수 없는 글자(\ / : * ? " < > |)와 제어 문자는 밑줄로 바꾸고, 너무 길면 자른다.
+ */
+function resultFileName(lecture: string): string {
+  const safe = lecture
+    // eslint-disable-next-line no-control-regex -- 파일 이름에 못 쓰는 제어 문자를 일부러 찾는다
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return safe ? `들리는강의노트_${safe}.html` : "들리는강의노트_결과.html";
+}
+
+/**
  * 결과 화면 위쪽의 "내려받기"와 "다른 파일 변환하기".
  * 내려받기 요청에 로그인 토큰이 필요할 수 있어서, 일반 링크 대신 axios로 파일을 받은 뒤 저장한다.
  */
-export function ResultActions({ job }: { job: string }) {
+export function ResultActions({ job, lecture }: { job: string; lecture: string }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -29,7 +44,7 @@ export function ResultActions({ job }: { job: string }) {
     tell("파일을 준비하고 있습니다.");
     try {
       const blob = await fetchResultHtml(job);
-      saveBlob(blob, "들리는강의노트_결과.html");
+      saveBlob(blob, resultFileName(lecture));
       tell("내려받기를 시작했습니다.");
     } catch (caught) {
       setStatus("");

@@ -1,9 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import type { Rows } from "../types/api";
 
 interface DataTableProps {
   /** 표 제목. 스크린리더가 표에 들어갈 때 먼저 읽어 준다 */
   caption: string;
-  /** 표를 감싼 스크롤 영역의 이름 */
+  /** 표를 감싼 스크롤 영역의 이름. 가로로 넘칠 때만 쓰이며 ", 가로로 스크롤 가능"이 붙는다 */
   regionLabel: string;
   /** 첫 행은 머리글, 나머지는 내용 */
   rows: Rows;
@@ -20,10 +21,31 @@ interface DataTableProps {
 export function DataTable({ caption, regionLabel, rows, rowHeader, emptyHeaderText }: DataTableProps) {
   const head = rows[0] ?? [];
   const body = rows.slice(1);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+
+  // 표가 화면보다 넓어 가로로 넘칠 때만 스크롤 영역으로 알린다. 넘치지 않는데도 "가로로 스크롤 가능"이라 하고
+  // Tab 멈춤을 두면, 키보드·스크린리더 사용자가 할 일 없는 곳에 한 번씩 더 멈춘다. 글자 크기·창 너비가 바뀌면 다시 잰다.
+  useEffect(() => {
+    const element = wrap.current;
+    if (!element) return;
+    const measure = () => setScrollable(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    // 표가 화면보다 넓으면 가로로 스크롤된다. 키보드로도 스크롤할 수 있게 초점을 받을 수 있어야 한다.
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={regionLabel}>
+    // 넘칠 때는 키보드로도 스크롤할 수 있게 초점을 받을 수 있어야 한다.
+    <div
+      ref={wrap}
+      className="table-wrap"
+      tabIndex={scrollable ? 0 : undefined}
+      role={scrollable ? "region" : undefined}
+      aria-label={scrollable ? `${regionLabel}, 가로로 스크롤 가능` : undefined}
+    >
       <table>
         <caption>{caption}</caption>
         <thead>

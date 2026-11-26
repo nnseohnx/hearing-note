@@ -100,7 +100,7 @@ export function ResultPage() {
         </details>
       )}
 
-      <ResultActions job={job} />
+      <ResultActions job={job} lecture={result.lecture} />
 
       {hasItems ? (
         <ResultToc pages={result.pages} />

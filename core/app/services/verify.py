@@ -95,6 +95,46 @@ def check_data_source(claimed: str | None, rows: list[list[str]], *sources: str)
     return "estimate"
 
 
+ABOUT = re.compile(r"^\s*약\s*")
+
+
+def _tick_numbers(lines: list[str]) -> set[str]:
+    """그림 속 글자에서 눈금으로 보이는 숫자들: 같은 간격으로 늘어선 숫자 3개 이상.
+    한 줄에 숫자 하나씩 있는 줄들('25', '20', '15'…)과, '0 · 1 · 2 · 3'처럼 한 줄에 '·'로 이은 숫자들을 본다."""
+    def progression(numbers: list[str]) -> set[str]:
+        values = sorted({float(_norm(n)) for n in numbers})
+        steps = {round(b - a, 9) for a, b in zip(values, values[1:])}
+        return {_norm(n) for n in numbers} if len(values) >= 3 and len(steps) == 1 else set()
+
+    ticks = progression([line.strip() for line in lines if NUM.fullmatch(line.strip())])
+    for line in lines:
+        parts = [part.strip() for part in line.split(":")[-1].split("·")]
+        if len(parts) >= 3 and all(NUM.fullmatch(part) for part in parts):
+            ticks |= progression(parts)
+    return ticks
+
+
+def confirm_printed_values(source: str, rows: list[list[str]], inner_text: list[str]) -> tuple[str, list[list[str]]]:
+    """그림에 적힌 숫자를 옮긴 값 표는 AI가 '어림'이라고 해도 '원본으로 확인함'(label)으로 보고 '약'을 뗀다.
+
+    AI는 일부 값에만 '약'을 붙이곤 한다(그림에 0·1·4·9가 적혀 있는데 '약 0, 약 1, 약 4, 9'). 정확한 값을 어림값처럼 보여 주면
+    학생이 믿지 못하므로, 코드가 다시 본다. 확인했다고 보는 조건(모두 맞아야 함):
+      - 값 표의 숫자(첫 열 포함)가 모두 이 그림 속 글자에 있다 (쪽 글이 아니라 그림 자체의 글자)
+      - 그림 속 글자보다 여러 번 쓰인 숫자가 없다 (다른 칸의 숫자를 옮기지 않았다)
+      - 값 칸의 숫자가 모두 눈금 숫자와만 겹치지는 않는다 (막대 높이를 눈금으로 어림한 '약 20'이 눈금 '20'과 우연히 같을 수 있다)
+    이미 확인한 표(label)는 '약'만 뗀다. 숫자가 없는 표(none)와 글자 없는 이미지(image)는 건드리지 않는다."""
+    if source not in ("label", "estimate"):
+        return source, rows
+    text = " ".join(inner_text)
+    if source == "estimate":
+        values = [_norm(n) for c in _value_cells(rows) for n in NUM.findall(c)]
+        printed = (values and text and not unsupported_numbers(" ".join(_table_numbers(rows)), text)
+                   and not overused_numbers(rows, text) and not set(values) <= _tick_numbers(inner_text))
+        if not printed:
+            return source, rows
+    return "label", [row[:1] + [ABOUT.sub("", c) for c in row[1:]] for row in rows]
+
+
 MAX_WORDS = ("가장 크", "가장 많", "가장 높", "최댓값", "최고")
 MIN_WORDS = ("가장 작", "가장 적", "가장 낮", "최솟값", "최저")
 

@@ -64,7 +64,7 @@
     <p class="say">{{ t.summary }}</p>
     <button type="button" class="speak" hidden data-target="t{{ t.no }}-say">이 설명 소리로 듣기</button>
     <div id="t{{ t.no }}-say" hidden>{{ t.summary }}</div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="표 {{ t.no }} 원본, 가로로 스크롤 가능">
+    <div class="table-wrap" data-label="표 {{ t.no }} 원본">
     <table>
       <caption>표 {{ t.no }}: {{ t.title }} ({{ t.rows|length - 1 }}행 {{ t.rows[0]|length }}열)</caption>
       <thead><tr>{% for h in t.rows[0] %}<th scope="col">{{ h or "(빈칸)" }}</th>{% endfor %}</tr></thead>
@@ -119,7 +119,7 @@
 
     {% if f.data and f.data|length > 1 %}
     {% if f.same_as %}<details><summary>그림 {{ f.no }}에서 읽은 값 표 다시 보기</summary>{% endif %}
-    <div class="table-wrap" tabindex="0" role="region" aria-label="그림 {{ f.no }}에서 읽은 값 표">
+    <div class="table-wrap" data-label="그림 {{ f.no }}에서 읽은 값 표">
     <table>
       <caption>그림 {{ f.no }}에서 읽은 값 ({% if f.data_source == "label" %}그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함{% elif f.data_source == "image" %}AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함{% elif f.data_source == "estimate" %}AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함{% else %}숫자 없이 AI가 그림에서 읽은 글자를 정리함{% endif %})</caption>
       <thead><tr>{% for h in f.data[0] %}<th scope="col">{{ h or "(빈칸)" }}</th>{% endfor %}</tr></thead>

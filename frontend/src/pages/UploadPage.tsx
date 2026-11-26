@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { errorMessage } from "../api/client";
+import { errorMessage, isCanceled } from "../api/client";
 import { convertPdf, fetchProvider } from "../api/hearingNote";
 import { PageHeading } from "../components/PageHeading";
 import { useConvertResult } from "../hooks/resultContext";
@@ -12,6 +12,16 @@ import type { ConvertResult } from "../types/api";
 const MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 const BUSY_MESSAGE =
   "처리 중입니다. 그래프가 많으면 1~2분 걸릴 수 있습니다. 끝나면 결과 화면으로 이동합니다.";
+// 설명 방식 확인: 서버가 막 켜지는 중이면 처음 몇 번은 실패할 수 있어서, 2초·4초 간격으로 모두 3번까지 묻는다
+const PROVIDER_TRIES = 3;
+const PROVIDER_RETRY_MS = 2000;
+
+/** 지난 시간을 "1분 5초"처럼 말한다 */
+function elapsedText(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return minutes > 0 ? `${minutes}분 ${rest}초` : `${rest}초`;
+}
 
 /**
  * 변환이 끝났을 때 알려 줄 문장. 예: "변환이 끝났습니다. 표 1개, 그림 3개, 수식 2개를 찾았습니다."
@@ -44,8 +54,17 @@ export function UploadPage() {
   const announce = useAnnounce();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // 지금 쓰는 그래프 설명 방식. null은 아직 모름, ""은 확인 실패
+  // 지금 쓰는 그래프 설명 방식. null은 아직 모름(묻는 중), ""은 확인 실패
   const [provider, setProvider] = useState<string | null>(null);
+  // "다시 확인하기"를 누를 때마다 1씩 늘려 설명 방식을 다시 묻는다
+  const [providerCheck, setProviderCheck] = useState(0);
+  // 변환을 기다린 시간(초). 눈으로 보는 안내에만 쓰고, 스크린리더에게 매초 알리지는 않는다 (말이 끊기지 않게)
+  const [elapsed, setElapsed] = useState(0);
+  const abort = useRef<AbortController | null>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  // "다시 확인하기"를 눌렀는지. 누르면 단추가 사라지므로, 초점을 안내 문장으로 옮겨 제자리를 잃지 않게 한다
+  const [retried, setRetried] = useState(false);
+  const providerNote = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     if (noResult) navigate(".", { replace: true, state: null });
@@ -53,17 +72,50 @@ export function UploadPage() {
 
   useEffect(() => {
     let alive = true; // 화면을 떠난 뒤에 도착한 응답은 버리기 위한 표시
-    fetchProvider()
-      .then((data) => {
-        if (alive) setProvider(data.provider);
-      })
-      .catch(() => {
-        if (alive) setProvider("");
-      });
+    let timer: number | undefined;
+    function ask(attempt: number) {
+      fetchProvider()
+        .then((data) => {
+          if (alive) setProvider(data.provider);
+        })
+        .catch(() => {
+          if (!alive) return;
+          if (attempt < PROVIDER_TRIES) {
+            timer = window.setTimeout(() => ask(attempt + 1), PROVIDER_RETRY_MS * attempt);
+          } else {
+            setProvider("");
+          }
+        });
+    }
+    ask(1);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [providerCheck]);
+
+  // 처리 중에는 1초마다 지난 시간을 늘린다
+  useEffect(() => {
+    if (!busy) return;
+    setElapsed(0);
+    const timer = window.setInterval(() => setElapsed((seconds) => seconds + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
+  // 화면을 떠나면 기다리던 요청도 멈춘다
+  useEffect(() => () => abort.current?.abort(), []);
+
+  function retryProvider() {
+    setProvider(null);
+    setRetried(true);
+    setProviderCheck((count) => count + 1);
+    // 단추가 '확인하는 중' 문장으로 바뀐 뒤에 초점을 옮긴다
+    window.setTimeout(() => providerNote.current?.focus(), 0);
+  }
+
+  function cancelConvert() {
+    abort.current?.abort();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,15 +137,25 @@ export function UploadPage() {
     setBusy(true);
     setError("");
     announce(BUSY_MESSAGE);
+    const controller = new AbortController();
+    abort.current = controller;
     try {
-      const response = await convertPdf(form);
+      const response = await convertPdf(form, controller.signal);
       setResult(response);
       // 결과 화면으로 가면 초점이 결과 제목(h1)으로 옮겨지고, 끝났다는 사실과 개수는 알림 영역으로 알린다
       announce(doneMessage(response.result));
       navigate(paths.result);
     } catch (caught) {
-      setError(errorMessage(caught));
       setBusy(false);
+      if (isCanceled(caught)) {
+        // 취소 단추가 사라지므로 초점을 변환 단추로 옮겨, 초점이 화면 맨 처음으로 튀지 않게 한다
+        submitButton.current?.focus();
+        announce("변환을 취소했습니다. 같은 파일이나 다른 파일로 다시 시작할 수 있습니다.");
+        return;
+      }
+      setError(errorMessage(caught));
+    } finally {
+      abort.current = null;
     }
   }
 
@@ -149,12 +211,25 @@ export function UploadPage() {
           </p>
         </div>
         {/* disabled 대신 aria-disabled를 써서, 처리 중에도 초점이 단추에 그대로 남게 한다 */}
-        <button type="submit" id="submit" className="primary" aria-disabled={busy || undefined}>
-          {busy ? "처리 중…" : "표·그래프 설명 만들기"}
-        </button>
+        <p className="actions">
+          <button
+            ref={submitButton}
+            type="submit"
+            id="submit"
+            className="primary"
+            aria-disabled={busy || undefined}
+          >
+            {busy ? "처리 중…" : "표·그래프 설명 만들기"}
+          </button>
+          {busy && (
+            <button type="button" onClick={cancelConvert}>
+              변환 취소
+            </button>
+          )}
+        </p>
         {/* 눈으로 보는 안내. 스크린리더에게는 위의 announce()가 알림 영역 하나로 알린다 */}
         <p id="status" className="status">
-          {busy ? BUSY_MESSAGE : ""}
+          {busy ? `${BUSY_MESSAGE} (지난 시간: ${elapsedText(elapsed)})` : ""}
         </p>
       </form>
 
@@ -183,11 +258,18 @@ export function UploadPage() {
       <p>
         <Link to={paths.dataset}>AI Hub 차트 데이터로 시범 보기</Link>
       </p>
-      {provider !== null && (
-        <p className="help">
-          {provider === ""
-            ? "현재 그래프 설명 방식을 확인하지 못했습니다."
-            : `현재 그래프 설명 방식: ${provider}`}
+      {(provider !== null || retried) && (
+        <p className="help" ref={providerNote} tabIndex={-1}>
+          {provider === null && "그래프 설명 방식을 다시 확인하는 중입니다…"}
+          {provider === "" && (
+            <>
+              현재 그래프 설명 방식을 확인하지 못했습니다. 서버가 켜지는 중일 수 있습니다.{" "}
+              <button type="button" onClick={retryProvider}>
+                다시 확인하기
+              </button>
+            </>
+          )}
+          {provider && `현재 그래프 설명 방식: ${provider}`}
         </p>
       )}
     </>

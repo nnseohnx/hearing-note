@@ -262,3 +262,33 @@ def test_download_html_reads_formula_once():
     assert f'수식 1: {reading}</h3>' in html
     shown = html.replace(f'<div id="m1-say" hidden>{reading}</div>', "")
     assert shown.count(f"{reading}<") == 1   # 글로 보이는 곳(제목)만 센다. MathML의 alttext 속성은 따옴표로 끝난다
+
+
+# 미적분학 예시 3쪽 그림: 점 옆에 값이 색 글자로 적혀 있는데, AI가 일부에만 '약'을 붙이고 '어림한 값'이라 했다
+_CURVE_TEXT = ["y", "25", "y = x²", "y = 2x", "20", "15", "10", "5", "0", "0 · 1 · 2 · 3 · 4 · 5",
+               "파란색 글자: 0 · 1 · 4 · 9 · 16 · 25", "주황색 글자: 0 · 2 · 4 · 6 · 8 · 10"]
+_CURVE_DATA = [["x", "y = x²", "y = 2x"], ["0", "약 0", "0"], ["1", "약 1", "2"], ["2", "약 4", "4"],
+               ["3", "9", "6"], ["4", "16", "8"], ["5", "25", "10"]]
+
+
+def test_values_printed_in_figure_are_confirmed():
+    """값 표의 숫자가 모두 그림 속 글자에 있고 눈금 숫자만으로 맞춘 것이 아니면, AI가 '어림'이라 해도 원본으로 확인한 값으로 보고
+    '약'을 뗀다. (그림에 적힌 0·1·4를 '약 0'처럼 어림값으로 보여 주면, 정확한 값인데도 학생이 믿지 못한다)"""
+    from app.services.verify import confirm_printed_values
+    source, rows = confirm_printed_values("estimate", _CURVE_DATA, _CURVE_TEXT)
+    assert source == "label"
+    assert [r[1] for r in rows[1:]] == ["0", "1", "4", "9", "16", "25"]
+
+
+def test_values_matching_only_axis_ticks_stay_estimates():
+    """값이 모두 눈금 숫자(0·10·20…)와 겹치면, 막대 높이를 보고 눈금으로 어림했을 수 있으므로 어림값 그대로 둔다."""
+    from app.services.verify import confirm_printed_values
+    ticks = ["50", "40", "30", "20", "10", "0", "경영 · 경제 · 심리"]
+    rows = [["학과", "수강생 수"], ["경영", "약 40"], ["경제", "약 20"], ["심리", "약 30"]]
+    assert confirm_printed_values("estimate", rows, ticks) == ("estimate", rows)
+    # 그림 글자에 없는 숫자가 하나라도 있으면 그대로
+    rows2 = [["학과", "수강생 수"], ["경영", "약 48"], ["경제", "약 35"]]
+    assert confirm_printed_values("estimate", rows2, ["48", "경영"]) == ("estimate", rows2)
+    # 이미 '확인함'인 표의 '약'도 뗀다. 숫자가 없는 표는 건드리지 않는다
+    assert confirm_printed_values("label", [["a", "b"], ["x", "약 5"]], ["5"])[1] == [["a", "b"], ["x", "5"]]
+    assert confirm_printed_values("none", [["a", "b"], ["x", "높음"]], ["5"]) == ("none", [["a", "b"], ["x", "높음"]])

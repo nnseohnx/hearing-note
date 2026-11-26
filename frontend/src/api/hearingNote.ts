@@ -13,10 +13,13 @@ export function fetchProvider(): Promise<Provider> {
   return unwrap<Provider>(api.get("/provider"));
 }
 
-/** PDF를 올려 표·그림·수식 설명을 만든다. form에는 pdf(파일)와 lecture(글자)가 들어 있다. */
-export function convertPdf(form: FormData): Promise<ConvertResponse> {
+/**
+ * PDF를 올려 표·그림·수식 설명을 만든다. form에는 pdf(파일)와 lecture(글자)가 들어 있다.
+ * signal로 기다리기를 멈출 수 있다(취소 단추). 서버 쪽 변환은 멈추지 않고 끝까지 돈 뒤 버려진다.
+ */
+export function convertPdf(form: FormData, signal?: AbortSignal): Promise<ConvertResponse> {
   // FormData를 그대로 넘긴다. Content-Type을 직접 쓰면 파일 경계(boundary)가 빠져 업로드가 깨진다.
-  return unwrap<ConvertResponse>(api.post("/convert", form));
+  return unwrap<ConvertResponse>(api.post("/convert", form, { signal }));
 }
 
 /** 변환 결과 HTML 파일. 인증 머리글이 필요할 수 있어 링크 대신 axios로 받는다. */
