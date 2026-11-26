@@ -51,7 +51,8 @@
   // 이 단추가 읽는 중이면 멈추기만 하고, 다른 설명을 읽는 중이면 그것을 멈추고 바로 이 설명을 읽는다.
   // (예전에는 다른 설명을 읽는 중에 누르면 멈추기만 해서 두 번 눌러야 했다)
   var reading = null;   // 지금 읽고 있는 단추
-  function idle(b) { b.textContent = "이 설명 소리로 듣기"; if (reading === b) reading = null; }
+  // 단추마다 쉴 때의 글자가 다를 수 있다 ('표 1 전체 듣기'). data-idle 이 없으면 기본 글자
+  function idle(b) { b.textContent = b.getAttribute("data-idle") || "이 설명 소리로 듣기"; if (reading === b) reading = null; }
   document.querySelectorAll(".speak").forEach(function (b) {
     b.addEventListener("click", function () {
       if (!canSpeak) return;

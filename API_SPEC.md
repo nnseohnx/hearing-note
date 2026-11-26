@@ -83,7 +83,7 @@
             "no": 1, "kind": "막대그래프",
             "summary": "퀵 정렬이 가장 빠름", "detail": "가로축은 ...",
             "caption": "그림 1. 실행 시간", "inner_text": ["412", "버블"],
-            "data": [["알고리즘", "ms"], ["버블", "412"]], "data_source": "label",
+            "data": [["알고리즘", "ms"], ["버블", "412"]], "data_sentences": ["버블: ms 412"], "data_source": "label",
             "evidence": ["..."], "evidence_dropped": 0, "note": null, "warn": ["500"], "checks": [],
             "img": "data:image/png;base64,....", "same_as": null, "based_on": null, "changes": ""
           }
@@ -127,6 +127,7 @@
 ```
 
 - `rows`와 `data`의 첫 행은 머리글입니다. `row_header`가 true이면 각 행의 첫 칸이 행 머리글입니다.
+- `sentences`(표)와 `data_sentences`(그림의 값 표)는 표를 행마다 한 문장으로 바꾼 것입니다. 화면은 "한 줄씩 문장으로 듣기"와 "전체 듣기" 단추(읽어주기를 켰을 때만)에 씁니다. `data`의 행이 머리글뿐이면 `data_sentences`는 빈 목록입니다.
 - `warn`: 설명에 나왔지만 원본 글에서 찾지 못한 숫자 목록입니다. 화면에 "확인 필요"로 표시합니다.
   원본은 그 쪽의 글, 그림 속 글자, 캡션, 그리고 AI에게 함께 준 앞뒤 쪽 글(각 앞 700자)입니다.
 - 그림의 `evidence`: AI가 설명의 근거로 옮겨 적은 문장 중, AI에게 준 글(강의 제목, 이 쪽과 앞뒤 쪽 글, 캡션, 그림 속 글자)에서

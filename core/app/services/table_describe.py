@@ -151,3 +151,17 @@ def summarize(rows: list[list[str]], caption: str = "", page_title: str = "") ->
         "is_large": n_rows >= 6 or n_cols >= 5,
         "sentences": sentences,
     }
+
+
+def row_sentences(rows: list[list[str]]) -> list[str]:
+    """첫 칸이 행 머리글인 표(그래프에서 읽은 값 표)를 행마다 한 문장으로. '2022: 상승률(%) 5.1'
+    스크린리더로 칸을 하나씩 옮기지 않고 행 단위로 이어 들을 수 있게 한다. 빈 머리글은 '(빈칸)'으로 읽는다."""
+    if len(rows) < 2:
+        return []
+    header = rows[0]
+    out = []
+    for r in rows[1:]:
+        name = (r[0] if r else "") or "(빈칸)"
+        cells = [f"{(header[c] if c < len(header) else '') or '(빈칸)'} {r[c]}" for c in range(1, len(r)) if r[c]]
+        out.append(f"{name}: {', '.join(cells)}" if cells else name)
+    return out

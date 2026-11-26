@@ -130,6 +130,8 @@ export interface ResultFigure {
   caption: string;
   inner_text: string[];
   data: Rows;
+  /** data 를 행마다 한 문장으로 ("2022: 상승률(%) 5.1"). 이 항목이 생기기 전에 보관한 결과에는 없을 수 있다 */
+  data_sentences?: string[];
   /**
    * data 값을 얻은 방법. label=원본 글자로 확인한 값, estimate=AI가 그래프를 보고 어림한 값,
    * image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음

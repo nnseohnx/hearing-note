@@ -40,6 +40,7 @@ class FigureItem(BaseModel):
     caption: Text = ""
     inner_text: list[Text] = []
     data: Grid = []
+    data_sentences: list[Text] = []   # data 를 행마다 한 문장으로 ('2022: 상승률(%) 5.1'). 값 표가 없으면 빈 목록
     # data 값을 얻은 방법 (코드가 원본과 대조해 정한다): label=원본 글자로 확인, estimate=AI 어림값,
     # image=글자 정보가 없는 이미지에서 AI가 읽어 옮긴 값(원본 글자로 확인 못함), none=값 없음
     data_source: Literal["label", "estimate", "image", "none"] = "none"

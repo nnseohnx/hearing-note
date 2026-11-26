@@ -25,13 +25,33 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
   const headingId = `f${figure.no}`;
   const reportSubject = `[들리는 강의노트 오류 신고] ${lecture} ${pageNumber}쪽 그림 ${figure.no}`;
 
+  const dataSentences = figure.data_sentences ?? [];
   const valueTable = (
-    <DataTable
-      caption={`그림 ${figure.no}에서 읽은 값 (${DATA_SOURCE_TEXT[figure.data_source]})`}
-      regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
-      rows={figure.data}
-      rowHeader
-    />
+    <>
+      <DataTable
+        caption={`그림 ${figure.no}에서 읽은 값 (${DATA_SOURCE_TEXT[figure.data_source]})`}
+        regionLabel={`그림 ${figure.no}에서 읽은 값 표`}
+        rows={figure.data}
+        rowHeader
+      />
+      {/* 칸을 하나씩 옮기지 않고 값 표 전체를 한 번에 듣기. 표처럼 행마다 문장으로도 둔다 (내려받기 result.html 과 같은 순서) */}
+      {dataSentences.length > 0 && (
+        <>
+          <SpeakButton
+            text={`그림 ${figure.no}에서 읽은 값. ${dataSentences.join(". ")}`}
+            label={`그림 ${figure.no} 값 표 전체 듣기`}
+          />
+          <details>
+            <summary>그림 {figure.no}에서 읽은 값을 한 줄씩 문장으로 듣기</summary>
+            <ul>
+              {dataSentences.map((sentence, index) => (
+                <li key={index}>{sentence}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </>
   );
 
   return (

@@ -31,7 +31,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 from .pdf_extract import extract
-from .table_describe import josa, summarize
+from .table_describe import josa, row_sentences, summarize
 from . import figure_describe
 from .figure_describe import describe
 from .math_context import describe_formulas
@@ -411,7 +411,8 @@ def run(pdf_path: str, lecture: str, ai_time_budget: float = AI_TIME_BUDGET_SECO
                                             "summary": d.get("summary", ""), "detail": d.get("detail", "")}
             based_on = {"page": origin["page"], "no": origin["no"]} if origin else None
             figures.append({"no": n_fig, "caption": f.caption, "inner_text": f.inner_text,
-                            "img": _png_url(f.png), **d, "same_as": first, "based_on": based_on})
+                            "img": _png_url(f.png), **d, "same_as": first, "based_on": based_on,
+                            "data_sentences": row_sentences(d.get("data") or [])})
 
         # 뜻이 갈리는 기호(|A|, ≡ …)는 이 쪽의 글을 보고 후보 중에서 고른다. 쪽마다 AI를 한 번만 부른다.
         if i in fetched_math:

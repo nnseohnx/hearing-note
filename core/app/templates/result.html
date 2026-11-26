@@ -92,6 +92,8 @@
       </tbody>
     </table>
     </div>
+    <button type="button" class="speak" hidden data-target="t{{ t.no }}-rows" data-idle="표 {{ t.no }} 전체 듣기">표 {{ t.no }} 전체 듣기</button>
+    <div id="t{{ t.no }}-rows" hidden>표 {{ t.no }}: {{ t.title }}. {% for s in t.sentences %}{{ s }}. {% endfor %}</div>
     <details>
       <summary>표 {{ t.no }} 내용을 한 줄씩 문장으로 듣기</summary>
       <ul>{% for s in t.sentences %}<li>{{ s }}</li>{% endfor %}</ul>
@@ -143,6 +145,14 @@
       <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c or "(빈칸)" }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
     </table>
     </div>
+    {% if f.data_sentences %}
+    <button type="button" class="speak" hidden data-target="f{{ f.no }}-rows" data-idle="그림 {{ f.no }} 값 표 전체 듣기">그림 {{ f.no }} 값 표 전체 듣기</button>
+    <div id="f{{ f.no }}-rows" hidden>그림 {{ f.no }}에서 읽은 값. {% for s in f.data_sentences %}{{ s }}. {% endfor %}</div>
+    <details>
+      <summary>그림 {{ f.no }}에서 읽은 값을 한 줄씩 문장으로 듣기</summary>
+      <ul>{% for s in f.data_sentences %}<li>{{ s }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
     {% if f.same_as %}</details>{% endif %}
     {% endif %}
 
