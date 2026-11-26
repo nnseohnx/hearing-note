@@ -107,6 +107,33 @@ def test_web(monkeypatch, tmp_path):
     assert "<style>" in html and "/static/" not in html   # 파일 하나로 열려야 한다
 
 
+def test_report_links_use_configured_email(monkeypatch, tmp_path):
+    """HEARING_NOTE_REPORT_EMAIL 을 넣으면 결과 JSON과 내려받기 HTML의 오류 신고 링크가 그 주소로 간다."""
+    c = _client()   # 먼저 불러 둔다: 처음 불러올 때 .env 를 읽어 키가 다시 들어오지 않게 (실제 Claude를 부르지 않게)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("HEARING_NOTE_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("HEARING_NOTE_REPORT_EMAIL", " help@example.ac.kr ")
+    with open(SAMPLE, "rb") as f:
+        body = c.post("/v1/convert", files={"pdf": ("a.pdf", f, "application/pdf")}).json()
+    assert body["result"]["report_to"] == "help@example.ac.kr"
+    html = c.get(f"/v1/results/{body['job']}/html").text
+    assert 'href="mailto:help@example.ac.kr?subject=' in html and 'href="mailto:?' not in html
+
+
+def test_report_email_ignores_bad_value(monkeypatch, caplog):
+    """비어 있거나 메일 주소 모양이 아니면 받는 사람 없이 둔다. 틀린 값은 기록에 경고하되 값은 적지 않는다."""
+    from app import config
+    monkeypatch.delenv("HEARING_NOTE_REPORT_EMAIL", raising=False)
+    assert config.report_email() == ""
+    for bad in ("nohost", "a@b", "a@b.kr?cc=x@y.kr", "a b@c.kr", "a@b.kr,c@d.kr", '"x"@b.kr'):
+        monkeypatch.setenv("HEARING_NOTE_REPORT_EMAIL", bad)
+        caplog.clear()
+        assert config.report_email() == ""
+        assert "HEARING_NOTE_REPORT_EMAIL" in caplog.text and bad not in caplog.text
+    monkeypatch.setenv("HEARING_NOTE_REPORT_EMAIL", "a11y.help+note@dept.cnu.ac.kr")
+    assert config.report_email() == "a11y.help+note@dept.cnu.ac.kr"
+
+
 def test_uploaded_pdf_is_deleted(monkeypatch, tmp_path):
     """저작권 보호: 변환이 성공하든 실패하든 올린 원본 PDF가 서버에 남지 않아야 한다."""
     import tempfile

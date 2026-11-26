@@ -79,7 +79,7 @@
       <summary>표 {{ t.no }} 내용을 한 줄씩 문장으로 듣기</summary>
       <ul>{% for s in t.sentences %}<li>{{ s }}</li>{% endfor %}</ul>
     </details>
-    <p class="report"><a href="mailto:?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 표 ' ~ t.no)|urlencode }}">표 {{ t.no }} 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 표 ' ~ t.no)|urlencode }}">표 {{ t.no }} 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -145,7 +145,7 @@
       <summary>그림 {{ f.no }} 원본 이미지 보기 (저시력 사용자용)</summary>
       <img src="{{ f.img }}" alt="그림 {{ f.no }} 원본. 내용은 위 설명과 같습니다.">
     </details>
-    <p class="report"><a href="mailto:?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 그림 ' ~ f.no)|urlencode }}">그림 {{ f.no }} 설명 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 그림 ' ~ f.no)|urlencode }}">그림 {{ f.no }} 설명 오류 신고</a></p>
   </article>
   {% endfor %}
 
@@ -198,7 +198,7 @@
       <summary>수식 {{ m.no }} 원문</summary>
       <p><code>{{ m.source }}</code></p>
     </details>
-    <p class="report"><a href="mailto:?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 수식 ' ~ m.no)|urlencode }}">수식 {{ m.no }} 읽기 오류 신고</a></p>
+    <p class="report"><a href="mailto:{{ r.report_to }}?subject={{ ('[들리는 강의노트 오류 신고] ' ~ r.lecture ~ ' ' ~ p.number ~ '쪽 수식 ' ~ m.no)|urlencode }}">수식 {{ m.no }} 읽기 오류 신고</a></p>
   </article>
   {% endfor %}
 

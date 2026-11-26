@@ -73,14 +73,17 @@ def _png_url(png: bytes) -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
+def strip_figure_number(summary: str) -> str:
+    """"그림 1. 요약" → "요약". AI가 캡션의 번호를 따라 쓰는 일이 잦은데, 번호는 화면에서 따로 붙인다."""
+    return re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "", summary or "", flags=re.I) or "설명 없음"
+
+
 def _ask_figure(f, ctx: dict, previous: dict | None = None, gave_up: list[str] | None = None) -> dict:
     """AI(또는 기본 안내)의 설명. 숫자는 원본 대조 전이라 같은 그림을 다시 쓸 때 쪽마다 대조할 수 있다.
     근거 문장은 AI에게 준 글(이 그림을 처음 설명할 때의 맥락)과 여기서 대조해 둔다.
     previous: 같은 원본 이미지에서 잘라 낸 처음 그림의 설명 {"summary", "detail"}"""
     d = describe(f.png, ctx, f.inner_text, f.caption, previous, gave_up)
-    # "그림 1. 요약" → "요약" (번호는 화면에서 따로 붙임)
-    d["summary"] = re.sub(r"^\s*(그림|Figure|Fig\.)\s*\d+\s*[.:)]?\s*", "",
-                          d.get("summary", ""), flags=re.I) or "설명 없음"
+    d["summary"] = strip_figure_number(d.get("summary", ""))
     d["changes"] = str(d.get("changes") or "") if previous else ""
     # 그림 속 글자는 AI에게 준 모양(' / '로 이음) 그대로도, 한 줄씩도 대조한다
     d["evidence"], d["evidence_dropped"] = checked_evidence(

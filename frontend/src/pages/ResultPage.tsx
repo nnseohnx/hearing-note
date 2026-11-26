@@ -117,6 +117,7 @@ export function ResultPage() {
               table={table}
               lecture={result.lecture}
               pageNumber={page.number}
+              reportTo={result.report_to}
             />
           ))}
           {page.figures.map((figure) => (
@@ -125,6 +126,7 @@ export function ResultPage() {
               figure={figure}
               lecture={result.lecture}
               pageNumber={page.number}
+              reportTo={result.report_to}
             />
           ))}
           {page.formulas.map((formula) => (
@@ -133,6 +135,7 @@ export function ResultPage() {
               formula={formula}
               lecture={result.lecture}
               pageNumber={page.number}
+              reportTo={result.report_to}
             />
           ))}
           {(page.decorations ?? []).length > 0 && (

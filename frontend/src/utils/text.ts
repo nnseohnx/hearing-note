@@ -32,7 +32,11 @@ export function pageRanges(pages: number[]): string {
   return parts.join(", ");
 }
 
-/** 오류 신고 메일 링크를 만든다. 제목만 채워 두고 받는 사람은 사용자가 정한다. */
-export function reportMailto(subject: string): string {
-  return "mailto:?subject=" + encodeURIComponent(subject);
+/**
+ * 오류 신고 메일 링크를 만든다. 받는 사람(to)은 서버 설정(HEARING_NOTE_REPORT_EMAIL)에서 온 주소이고,
+ * 비어 있으면 받는 사람 없이 열려 사용자가 정한다. '@'는 메일 앱이 알아보도록 그대로 둔다.
+ */
+export function reportMailto(subject: string, to = ""): string {
+  const recipient = encodeURIComponent(to).replace(/%40/g, "@");
+  return `mailto:${recipient}?subject=` + encodeURIComponent(subject);
 }

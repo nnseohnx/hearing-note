@@ -62,6 +62,7 @@ def convert(pdf: UploadFile | None = File(None), lecture: str = Form("")):
     if raw is None:
         raise ApiError(422, "PDF_READ_FAILED", "PDF를 읽지 못했습니다. 글자를 선택할 수 있는 PDF인지 확인해 주세요.")
 
+    raw["report_to"] = config.report_email()   # 화면과 내려받기 HTML의 오류 신고 링크가 같은 주소로 가게
     result = ConvertResult.model_validate(raw)
     name = figure_describe.provider_name()
     html = export_html.render(result.model_dump(), name)

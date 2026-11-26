@@ -74,6 +74,15 @@ PROMPT = """[강의 제목] {lecture}
 
 위 그림을 규칙에 따라 설명하세요."""
 
+# 맥락 없이 묻는 모양 (맥락 포함 vs 미포함 비교 실험용, tools/context_compare.py)
+# 그림 밖의 글(강의 제목, 캡션, 이 쪽·앞뒤 쪽의 글)은 빼고, 그림 자체와 그림 영역 안에 적힌 글자만 준다.
+# 그림 안의 글자는 그림의 일부라서 남긴다. (빼면 '맥락'이 아니라 '그림 읽기 능력'을 비교하게 된다)
+PROMPT_NO_CONTEXT = """<material>
+[그림 안에 적힌 글자] {inner}
+</material>
+
+위 그림을 규칙에 따라 설명하세요."""
+
 # 같은 원본 이미지에서 잘라 낸 앞 그림이 있을 때 PROMPT 앞에 붙인다 (규칙 9)
 # 쪽·그림 번호는 넣지 않는다: AI가 따라 쓰면 그 숫자가 이 쪽 원본에 없어 '확인 필요'로 잘못 걸린다
 # 앞 설명도 자료에서 만든 글이라 <material> 안에 둔다
@@ -214,21 +223,31 @@ def _failed(inner_text: list[str], caption: str, why: str) -> dict:
     return d
 
 
+def build_prompt(ctx: dict, inner_text: list[str], caption: str, use_context: bool = True) -> str:
+    """Claude에게 보낼 글. use_context=False 면 그림 밖의 글(강의 제목·캡션·쪽 글)을 빼고 그림 속 글자만 넣는다."""
+    inner = _as_material(" / ".join(inner_text) or "(없음)")
+    if not use_context:
+        return PROMPT_NO_CONTEXT.format(inner=inner)
+    fields = {k: _as_material(v) for k, v in ctx.items()}
+    return PROMPT.format(caption=_as_material(caption or "(없음)"), inner=inner, **fields)
+
+
 def describe(png: bytes, ctx: dict, inner_text: list[str], caption: str, previous: dict | None = None,
-             gave_up: list[str] | None = None) -> dict:
+             gave_up: list[str] | None = None, use_context: bool = True) -> dict:
     """previous: 같은 원본 이미지에서 잘라 낸 앞 그림의 설명 {"summary", "detail"}.
     있으면 앞 설명을 함께 주고 달라진 점(changes)을 먼저 적게 한다. (규칙 9) AI 없이 만드는 기본 안내에는 쓰지 않는다.
 
     gave_up: 변환 한 번(PDF 하나) 동안 pipeline 이 들고 다니는 목록. 이유가 적혀 있으면 Claude를 부르지 않고
     그 이유로 실패를 알린다. 다시 해도 안 될 실패(GIVE_UP_ERRORS)가 나면 여기에 이유를 적는다.
-    (pipeline 은 변환 시간 한도를 넘었을 때도 여기에 이유를 적는다)"""
+    (pipeline 은 변환 시간 한도를 넘었을 때도 여기에 이유를 적는다)
+
+    use_context: False 면 맥락(강의 제목, 캡션, 이 쪽·앞뒤 쪽 글) 없이 그림과 그림 속 글자만으로 설명하게 한다.
+    서비스는 늘 True(맥락 포함)로 부른다. False 는 맥락 포함 vs 미포함 비교 실험(tools/context_compare.py)에서만 쓴다."""
     if _provider() is None:
         return fallback(inner_text, caption)
     if gave_up:
         return _failed(inner_text, caption, f"AI를 더 부르지 않았습니다. {gave_up[0]}")
-    fields = {k: _as_material(v) for k, v in ctx.items()}
-    prompt = PROMPT.format(caption=_as_material(caption or "(없음)"),
-                           inner=_as_material(" / ".join(inner_text) or "(없음)"), **fields)
+    prompt = build_prompt(ctx, inner_text, caption, use_context)
     try:
         if previous:
             before = PREVIOUS.format(**{k: _as_material(v) for k, v in previous.items()})
