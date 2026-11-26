@@ -116,9 +116,20 @@ class FormulaItem(BaseModel):
     chosen_by: Literal["rule", "context", "neutral"] = "rule"
 
 
+class GlossaryTerm(BaseModel):
+    """스크린리더가 잘못 읽기 쉬운 약어·그리스 문자 하나의 읽는 법과 뜻."""
+    term: Text
+    reading: Text = ""         # 한글 읽는 법 (예: "알엔엔")
+    meaning: Text = ""         # 짧은 뜻. 모르면 빈 글자
+    # dict=사전, ai=AI가 강의 맥락으로 붙임, spell=글자를 하나씩 읽은 것(뜻 없음)
+    source: Literal["dict", "ai", "spell"] = "dict"
+    pages: list[int] = []      # 나온 쪽
+
+
 class PageItem(BaseModel):
     number: int
     title: Text = ""
+    terms: list[Text] = []     # 이 쪽에 나온 용어 (glossary 의 term)
     tables: list[TableItem] = []
     figures: list[FigureItem] = []
     formulas: list[FormulaItem] = []
@@ -141,6 +152,8 @@ class ConvertResult(BaseModel):
     n_decorations: int = 0
     ai_time_limit: AiTimeLimit | None = None
     filtered: list[FilterCount] = []
+    glossary: list[GlossaryTerm] = []     # 강의 전체의 용어 읽기 도우미 (처음 나온 순서)
+    glossary_notice: str | None = None    # 용어 뜻을 AI로 찾지 못했을 때 그 이유
     pages: list[PageItem] = []
     # 오류 신고 메일을 받을 주소(환경변수 HEARING_NOTE_REPORT_EMAIL). 비어 있으면 받는 사람 없이 메일 창이 열린다
     report_to: str = ""
