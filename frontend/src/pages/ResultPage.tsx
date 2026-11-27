@@ -11,10 +11,11 @@ import { TableItem } from "../components/TableItem";
 import { useConvertResult } from "../hooks/resultContext";
 import { paths } from "../routes/paths";
 import type { ResultPage as ResultPageData } from "../types/api";
+import { checkTargets } from "../utils/checks";
 import { pageRanges } from "../utils/text";
 
-/** 그 단계(error·check)의 알림이 있는 쪽 번호. 맨 위에 모아서 알린다. */
-function pagesWith(pages: ResultPageData[], level: "error" | "check"): number[] {
+/** 오류(error) 알림이 있는 쪽 번호. 맨 위에 모아서 알린다. ("확인 필요"는 utils/checks.ts 의 checkTargets) */
+function pagesWith(pages: ResultPageData[], level: "error"): number[] {
   return pages
     .filter((page) => (page.notices ?? []).some((notice) => notice.level === level))
     .map((page) => page.number);
@@ -49,7 +50,8 @@ export function ResultPage() {
 
   const { job, provider, result } = response;
   const errorPages = pagesWith(result.pages, "error");
-  const checkPages = pagesWith(result.pages, "check");
+  // 쪽 알림뿐 아니라 그림·수식·장식 그림의 "확인 필요"까지 모은다 (그림을 다 읽어야 경고를 찾는 일이 없게)
+  const checks = checkTargets(result.pages);
   const timeLimit = result.ai_time_limit;
   const filtered = result.filtered ?? [];
   const nDecorations = result.n_decorations ?? 0;
@@ -57,7 +59,7 @@ export function ResultPage() {
 
   return (
     <>
-      <PageHeading title={`${result.lecture} - 표·그래프 설명`}>
+      <PageHeading title={`${result.lecture} - 표·그래프 설명 - 들리는 강의노트`}>
         {result.lecture}: 표·그래프 설명
       </PageHeading>
       <p className="lead">
@@ -86,10 +88,16 @@ export function ResultPage() {
           빠진 내용이 있으니 각 쪽의 안내와 원본을 함께 확인해 주세요.
         </p>
       )}
-      {checkPages.length > 0 && (
+      {checks.length > 0 && (
         <p className="warn">
-          <strong>확인 필요:</strong> <PageLinks numbers={checkPages} />에 확인이 필요한 내용이
-          있습니다. 각 쪽 맨 앞의 안내를 봐 주세요.
+          <strong>확인 필요 {checks.length}곳:</strong>{" "}
+          {checks.map((target, index) => (
+            <span key={`${target.href}-${target.label}`}>
+              {index > 0 && ", "}
+              <a href={target.href}>{target.label}</a>
+            </span>
+          ))}
+          . 링크를 누르면 그 자리로 가며, 바로 이어서 "확인 필요" 안내를 들을 수 있습니다.
         </p>
       )}
       {filtered.length > 0 && (

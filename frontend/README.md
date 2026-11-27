@@ -31,6 +31,7 @@ React로 만들었고, **Backend API(`/api/...`)만** 부릅니다. Core(파이�
 npm ci           # package-lock.json에 적힌 그대로 설치
 npm run build    # 타입 검사 후 dist/ 폴더에 빌드
 npm run lint     # 코드·접근성 규칙 검사 (오류 0개여야 함)
+npm test         # 화면 규칙 회귀 시험 (tests/*.test.ts, Node.js 내장 시험 도구라 따로 설치할 것 없음. Node.js 22.6 이상)
 ```
 
 한 줄로 확인할 때:

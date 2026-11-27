@@ -11,8 +11,10 @@ interface DecorationListProps {
  * 버리지 않되 제목(h3)은 만들지 않는다: 제목 이동(H 키)이 내용 그림에만 걸리게 하려고.
  */
 export function DecorationList({ decorations, pageNumber }: DecorationListProps) {
+  // '확인 필요'가 있는 장식 그림이 있으면 펼쳐 둔다: 맨 위 요약의 링크(#d번호)로 와서 바로 들을 수 있게
+  const hasWarn = decorations.some((decoration) => (decoration.warn ?? []).length > 0);
   return (
-    <details className="deco">
+    <details className="deco" open={hasWarn || undefined}>
       <summary>
         {pageNumber}쪽에서 장식으로 본 그림 {decorations.length}개
       </summary>
@@ -21,7 +23,7 @@ export function DecorationList({ decorations, pageNumber }: DecorationListProps)
       </p>
       <ul>
         {decorations.map((decoration) => (
-          <li key={decoration.no}>
+          <li key={decoration.no} id={`d${decoration.no}`}>
             장식 그림 {decoration.no} ({decoration.kind}): {decoration.summary}
             {decoration.same_as &&
               ` (${decoration.same_as.page}쪽 장식 그림 ${decoration.same_as.no}${gwa(decoration.same_as.no)} 같은 그림)`}
