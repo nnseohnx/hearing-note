@@ -165,6 +165,96 @@ class Page:
     broken_glyphs: list[str] = field(default_factory=list)   # 글꼴 글자표가 잘못되어 깨져 뽑힌 글자 덩이 (예: '𝑉𝑉𝑉')
 
 
+# ---------------------------------------------------------------- 빈칸 글자가 없는 PDF의 띄어쓰기 되살리기
+SPACE_GAP = 0.2            # 한글 줄에서 빈칸 글자 없이 글자 사이가 글자 크기의 이만큼보다 벌어지면 낱말 사이로 본다
+SPACELESS_MIN_HANGUL = 4   # 한글이 이만큼 이상인 줄만 본다 (수식·숫자 줄은 건드리지 않는다)
+_HANGUL = re.compile(r"[가-힣]")
+
+
+def _add_spaces(raw: dict) -> int:
+    """rawdict 의 한글 줄에서, 빈칸 글자 없이 낱말을 자리로만 띄운 곳에 빈칸 글자를 넣는다. 넣은 수를 돌려준다.
+
+    iPhone(Quartz) 등으로 저장한 PDF는 빈칸 글자 없이 낱말을 자리로만 띄워 놓아, PyMuPDF가
+    '운동부터운동화까지데이터로…'처럼 붙여 뽑았다. (DX 3 자료: 같은 낱말 안 틈은 글자 크기의 0~5%, 낱말 사이는 35~39%)
+    쉼표 뒤처럼 빈칸 글자가 있는 자리는 그대로 두고, 한글이 적은 줄(수식·숫자)과 가로가 아닌 줄은 건드리지 않는다."""
+    added = 0
+    for block in raw.get("blocks", []):
+        for line in block.get("lines", []):
+            if abs(line.get("dir", (1, 0))[0] - 1) > 1e-3:
+                continue
+            chars = [c for span in line["spans"] for c in span["chars"]]
+            if len(_HANGUL.findall("".join(c["c"] for c in chars))) < SPACELESS_MIN_HANGUL:
+                continue
+            prev = None
+            for span in line["spans"]:
+                out = []
+                for c in span["chars"]:
+                    if (prev is not None and prev[0]["c"].strip() and c["c"].strip()
+                            and c["bbox"][0] - prev[0]["bbox"][2] > SPACE_GAP * max(prev[1], span["size"])):
+                        _, y0, x1, y1 = prev[0]["bbox"]
+                        out.append({"c": " ", "origin": (x1, c["origin"][1]), "bbox": (x1, y0, c["bbox"][0], y1)})
+                        added += 1
+                    out.append(c)
+                    prev = (c, span["size"])
+                span["chars"] = out
+    return added
+
+
+class _SpacedPage:
+    """띄어쓰기를 되살린 쪽. 글자 읽기(get_text)만 바꾸고 나머지(도형, 이미지, 표 찾기 등)는 원래 쪽에 맡긴다.
+    읽을 때마다 원래 쪽의 rawdict 를 (clip 도 그대로 넘겨) 받아 빈칸을 넣고, 'dict'·'words'·'blocks'·'text'를 그것에서 만든다.
+    그래서 영역 자르기와 글상자·줄 묶음은 PyMuPDF 그대로이고, 다른 것은 빈칸뿐이다."""
+
+    def __init__(self, page):
+        self._page = page
+
+    def __getattr__(self, name):
+        return getattr(self._page, name)
+
+    def get_text(self, option: str = "text", clip=None, **kwargs):
+        if option not in ("rawdict", "dict", "words", "blocks", "text") or kwargs:
+            return self._page.get_text(option, clip=clip, **kwargs)
+        raw = self._page.get_text("rawdict", clip=clip)
+        _add_spaces(raw)
+        if option == "rawdict":
+            return raw
+        if option == "dict":
+            for b in raw["blocks"]:
+                for line in b.get("lines", []):
+                    line["spans"] = [{**{k: v for k, v in sp.items() if k != "chars"},
+                                      "text": "".join(c["c"] for c in sp["chars"])} for sp in line["spans"]]
+            return raw
+        blocks = [b for b in raw["blocks"] if b.get("type", 0) == 0]
+        if option == "words":
+            words = []
+            for bn, b in enumerate(blocks):
+                for ln, line in enumerate(b["lines"]):
+                    wn, cur = 0, []
+                    for c in [c for sp in line["spans"] for c in sp["chars"]] + [None]:
+                        if c is not None and c["c"].strip():
+                            cur.append(c)
+                        elif cur:
+                            box = pymupdf.Rect(cur[0]["bbox"])
+                            for q in cur[1:]:
+                                box |= q["bbox"]
+                            words.append((*box, "".join(q["c"] for q in cur), bn, ln, wn))
+                            wn, cur = wn + 1, []
+            return words
+        texts = ["\n".join("".join(c["c"] for sp in line["spans"] for c in sp["chars"]) for line in b["lines"]) + "\n"
+                 for b in blocks]
+        if option == "blocks":
+            return [(*b["bbox"], t, n, 0) for n, (b, t) in enumerate(zip(blocks, texts))]
+        return "".join(texts)
+
+
+def _spaced(page):
+    """빈칸 없이 띄운 한글 줄이 있는 쪽이면 띄어쓰기를 되살린 쪽(_SpacedPage)을, 아니면 원래 쪽을 돌려준다."""
+    try:
+        return _SpacedPage(page) if _add_spaces(page.get_text("rawdict")) else page
+    except Exception:   # 되살리지 못해도 예전처럼 읽는다
+        return page
+
+
 def _caption_near(page, rect) -> str:
     """그림/표 바로 위나 아래에 있는 '그림 3. ...' 같은 캡션을 찾는다."""
     best, best_d = "", 1e9
@@ -533,9 +623,70 @@ def _word_lines(words) -> list[list]:
     return [sorted(line, key=lambda w: w[0]) for line in lines]
 
 
-def _cell_text(page, cell) -> str:
-    """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)"""
-    return " ".join(w[4] for line in _word_lines(_cell_words(page, cell)) for w in line)
+CELL_BAR_MIN_H = 6     # 칸 안의 짧은 세로선을 절댓값 막대로 보는 높이 (pt). 이보다 짧으면 장식·밑줄 조각
+CELL_BAR_EDGE = 2      # 칸 테두리에서 이만큼 안쪽에 있어야 막대로 본다 (칸 선 자체를 막대로 잡지 않게)
+CELL_SPACE_GAP = 0.25  # 글자 사이가 줄 높이의 이만큼보다 벌어지면 띄어 쓴다
+
+
+def _cell_bars(drawings, cell) -> list[tuple]:
+    """칸 안에 선 하나로 따로 그린 짧은 세로선(수식편집기가 그린 절댓값 막대). → 단어 모양 (x0, y0, x1, y1, '|')
+    수치해석 6장의 반복 계산표 머리글 |ε_a| (%) 는 막대가 글자가 아니라 선이라 칸 글자에서 빠졌다."""
+    if cell is None:
+        return []
+    rect = pymupdf.Rect(cell)
+    out = []
+    for d in drawings:
+        items = d.get("items") or []
+        if len(items) != 1 or items[0][0] != "l":
+            continue
+        a, b = items[0][1], items[0][2]
+        top, bottom = min(a.y, b.y), max(a.y, b.y)
+        if (abs(a.x - b.x) > 0.6 or not CELL_BAR_MIN_H <= bottom - top < rect.height
+                or not rect.x0 + CELL_BAR_EDGE < a.x < rect.x1 - CELL_BAR_EDGE
+                or top < rect.y0 - 1 or bottom > rect.y1 + 1):
+            continue
+        out.append((a.x, top, a.x, bottom, "|"))
+    return out
+
+
+def _chars_text(page, cell, bars) -> str:
+    """칸 글자를 낱자 단위로 가로 가운데 순서에 맞춰 잇고, 막대(bars)를 그 자리에 끼운다.
+    PyMuPDF 단어는 아래첨자를 앞 글자와 한 단어로 붙이며 순서를 뒤집기도 한다(ε_t 가 'tε').
+    큰 ε 의 글자 상자가 첨자 t 와 막대까지 덮으므로 왼쪽 끝이 아니라 가운데로 줄 세운다."""
+    rect = pymupdf.Rect(cell)
+    chars = []
+    for block in page.get_text("rawdict", clip=rect)["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                for c in span["chars"]:
+                    x0, y0, x1, y1 = c["bbox"]
+                    if c["c"].strip() and rect.contains(pymupdf.Point((x0 + x1) / 2, (y0 + y1) / 2)):
+                        chars.append((x0, y0, x1, y1, c["c"]))
+    out = []
+    for line in _word_lines(chars + list(bars)):
+        line.sort(key=lambda w: (w[0] + w[2]) / 2)
+        gap = CELL_SPACE_GAP * max(w[3] - w[1] for w in line)
+        text = ""
+        for i, w in enumerate(line):
+            if i and w[0] - line[i - 1][2] > gap:
+                text += " "
+            text += w[4]
+        out.append(text)
+    return " ".join(out)
+
+
+def _cell_text(page, cell, drawings=()) -> str:
+    """표 한 칸의 글자를 줄마다 왼쪽부터 읽어 잇는다. (글자 순서가 뒤섞이는 PDF 대비)
+    선으로 그린 절댓값 막대가 짝으로 있는 칸만 낱자 단위로 다시 읽는다(_chars_text). 다른 칸은 예전과 같다.
+    짝마다 두 막대 사이(가로)에 가운데가 오고 막대 높이에 걸친 글자가 있어야 막대로 본다.
+    (글자 없이 칸 안에 그은 짧은 구분선 두 개를 '|'로 넣지 않게)"""
+    bars = sorted(_cell_bars(drawings, cell), key=lambda b: b[0])
+    words = _cell_words(page, cell)
+    if bars and len(bars) % 2 == 0 and all(
+            any(left[0] < (w[0] + w[2]) / 2 < right[0] and w[1] < left[3] and w[3] > left[1] for w in words)
+            for left, right in zip(bars[::2], bars[1::2])):
+        return _chars_text(page, cell, bars)
+    return " ".join(w[4] for line in _word_lines(words) for w in line)
 
 
 STACKED_MIN_LINES = 3      # 한 행 안에 글자 줄이 이만큼 이상 쌓여야 '여러 행이 한 칸에 모인 것'으로 본다
@@ -2194,16 +2345,18 @@ def _extract_doc(doc) -> list[Page]:
             image_infos.append([])
             image_failed.add(page.number)
     repeated = _repeated_images(image_infos)
+    # 빈칸 글자 없이 낱말을 자리로만 띄운 쪽은 띄어쓰기를 되살린 쪽으로 읽는다 (_spaced)
+    spaced = [_spaced(page) for page in doc]
     # 쪽 제목과 표 다듬기에 쓰는 글자 줄. 머리말·꼬리말은 모든 쪽을 봐야 알 수 있어 먼저 한 번 읽는다
     doc_lines = []
-    for page in doc:
+    for page in spaced:
         try:
             doc_lines.append(_dict_lines(page))
         except Exception:   # 못 읽은 쪽은 제목을 예전처럼 글자 흐름의 첫 줄로 정한다
             doc_lines.append(None)
     running = _running_lines([pl or [] for pl in doc_lines], [page.rect for page in doc])
     pages = []
-    for page in doc:
+    for page in spaced:
         text = page.get_text("text").strip()
         lines = [l.strip() for l in text.splitlines() if l.strip()]
         if doc_lines[page.number] is not None:
@@ -2237,7 +2390,7 @@ def _extract_doc(doc) -> list[Page]:
                         stacked = _stacked_rows(page, r.cells)
                     except Exception:   # 나누다 실패하면 예전처럼 한 행으로 둔다
                         stacked = None
-                    rows += stacked or [[_cell_text(page, c) for c in r.cells]]
+                    rows += stacked or [[_cell_text(page, c, drawings) for c in r.cells]]
                 box, height = pymupdf.Rect(t.bbox), page.rect.height
                 rows = _trim_table([r for r in rows if any(r)], running,
                                    top=box.y0 <= page.rect.y0 + height * RUNNING_EDGE,

@@ -32,6 +32,11 @@ export function TableItem({ table, lecture, pageNumber, reportTo = "" }: TableIt
         rows={table.rows}
         rowHeader={table.row_header}
       />
+      {/* 칸을 하나씩 옮기지 않고 표 전체를 한 번에 듣기 (읽어주기를 켰을 때만 보인다) */}
+      <SpeakButton
+        text={`표 ${table.no}: ${table.title}. ${table.sentences.join(". ")}`}
+        label={`표 ${table.no} 전체 듣기`}
+      />
       <details>
         <summary>표 {table.no} 내용을 한 줄씩 문장으로 듣기</summary>
         <ul>
