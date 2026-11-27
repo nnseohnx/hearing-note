@@ -51,7 +51,8 @@
   // 이 단추가 읽는 중이면 멈추기만 하고, 다른 설명을 읽는 중이면 그것을 멈추고 바로 이 설명을 읽는다.
   // (예전에는 다른 설명을 읽는 중에 누르면 멈추기만 해서 두 번 눌러야 했다)
   var reading = null;   // 지금 읽고 있는 단추
-  function idle(b) { b.textContent = "이 설명 소리로 듣기"; if (reading === b) reading = null; }
+  // 단추마다 쉴 때의 글자가 다를 수 있다 ('표 1 전체 듣기'). data-idle 이 없으면 기본 글자
+  function idle(b) { b.textContent = b.getAttribute("data-idle") || "이 설명 소리로 듣기"; if (reading === b) reading = null; }
   document.querySelectorAll(".speak").forEach(function (b) {
     b.addEventListener("click", function () {
       if (!canSpeak) return;
@@ -60,7 +61,10 @@
       speechSynthesis.cancel();
       if (mine) return;
       var t = document.getElementById(b.getAttribute("data-target"));
-      var u = new SpeechSynthesisUtterance(t ? t.textContent : "");
+      // 목록(값 한 줄씩)이면 줄마다 마침표로 끊어 읽는다. 그냥 이으면 '28%교육'처럼 붙어 들린다
+      var items = t ? t.querySelectorAll("li") : [];
+      var said = !t ? "" : items.length ? Array.prototype.map.call(items, function (li) { return li.textContent; }).join(". ") : t.textContent;
+      var u = new SpeechSynthesisUtterance((b.getAttribute("data-prefix") || "") + " " + said);
       u.lang = "ko-KR"; u.rate = 1.0;
       u.onend = u.onerror = function () { if (reading === b) idle(b); };
       b.textContent = "멈추기";

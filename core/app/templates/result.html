@@ -106,11 +106,13 @@
       <thead><tr>{% for h in t.rows[0] %}<th scope="col">{{ h or ("항목" if loop.first else "(빈칸)") }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for row in t.rows[1:] %}<tr>
-        {% for c in row %}{% if loop.first and t.row_header %}<th scope="row">{{ c }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}
+        {% for c in row %}{% if loop.first and t.row_header %}<th scope="row">{{ c or "(빈칸)" }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}
       </tr>{% endfor %}
       </tbody>
     </table>
     </div>
+    <button type="button" class="speak" hidden data-target="t{{ t.no }}-rows" data-idle="표 {{ t.no }} 전체 듣기">표 {{ t.no }} 전체 듣기</button>
+    <div id="t{{ t.no }}-rows" hidden>표 {{ t.no }}: {{ t.title }}. {% for s in t.sentences %}{{ s }}. {% endfor %}</div>
     <details>
       <summary>표 {{ t.no }} 내용을 한 줄씩 문장으로 듣기</summary>
       <ul>{% for s in t.sentences %}<li>{{ s }}</li>{% endfor %}</ul>
@@ -161,9 +163,13 @@
       {# AI 설명이 짧아도 값이 빠지지 않게, 값 표를 한 줄씩 글로 읽어 준다 (화면의 valueSentences 와 같은 문장) #}
       {% if f.data and f.data|length > 1 and f.kind != "표" %}
       <p class="say"><strong>값을 하나씩 읽으면:</strong></p>
-      <ul class="value-lines">{% for row in f.data[1:] %}{% set ns = namespace(parts=[]) %}{% for c in row[1:] %}{% set v = (c or "")|trim %}{% set h = (f.data[0][loop.index] if loop.index < f.data[0]|length else "")|trim %}{% if v %}{% set ns.parts = ns.parts + [(h ~ " " ~ v) if h else v] %}{% endif %}{% endfor %}<li>{{ ((row[0] or "")|trim) or (loop.index ~ "번째 항목") }}{% if ns.parts %}: {{ ns.parts|join(", ") }}{% endif %}</li>{% endfor %}</ul>
+      <ul class="value-lines" id="f{{ f.no }}-values">{% for row in f.data[1:] %}{% set ns = namespace(parts=[]) %}{% for c in row[1:] %}{% set v = (c or "")|trim %}{% set h = (f.data[0][loop.index] if loop.index < f.data[0]|length else "")|trim %}{% if v %}{% set ns.parts = ns.parts + [(h ~ " " ~ v) if h else v] %}{% endif %}{% endfor %}<li>{{ ((row[0] or "")|trim) or (loop.index ~ "번째 항목") }}{% if ns.parts %}: {{ ns.parts|join(", ") }}{% endif %}</li>{% endfor %}</ul>
       {% endif %}
     </details>
+    {# 상세 설명을 펼치지 않고도 값 한 줄씩 전체를 한 번에 듣기. app.js 가 목록 줄마다 끊어 읽는다 #}
+    {% if f.data and f.data|length > 1 and f.kind != "표" %}
+    <button type="button" class="speak" hidden data-target="f{{ f.no }}-values" data-prefix="그림 {{ f.no }}의 값." data-idle="그림 {{ f.no }} 값 전체 듣기">그림 {{ f.no }} 값 전체 듣기</button>
+    {% endif %}
 
     {% if f.data and f.data|length > 1 %}
     {% set fold = f.same_as or f.kind != "표" %}
@@ -174,7 +180,7 @@
     <table>
       <caption>그림 {{ f.no }}에서 읽은 값 ({% if f.data_source == "label" %}그림에 적힌 숫자를 옮긴 값, 원본 글자로 확인함{% elif f.data_source == "image" %}AI가 이미지 속 글자를 읽어 옮긴 값, 원본 글자로 확인하지 못함{% elif f.data_source == "estimate" %}AI가 그래프를 보고 어림한 값, 원본으로 확인하지 못함{% else %}숫자 없이 AI가 그림에서 읽은 글자를 정리함{% endif %})</caption>
       <thead><tr>{% for h in f.data[0] %}<th scope="col">{{ h or ("항목" if loop.first else "(빈칸)") }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+      <tbody>{% for row in f.data[1:] %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ c or "(빈칸)" }}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
     </table>
     </div>
     {% if fold %}</details>{% endif %}

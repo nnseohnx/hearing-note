@@ -32,6 +32,8 @@ body {
   margin: 0; background: var(--bg); color: var(--fg);
   font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   line-height: 1.75; word-break: keep-all;
+  /* 띄어쓰기가 빠진 긴 제목(PDF에서 뽑은 글)이 한 줄에 안 들어가면 그때만 끊는다. 표 칸이 한 글자씩 쌓이지 않게 anywhere 대신 break-word */
+  overflow-wrap: break-word;
 }
 main { max-width: 52rem; margin: 0 auto; padding: 1rem 16px 4rem; }
 main:focus { outline: none; }
@@ -74,6 +76,8 @@ input[type=text], input[type=file] { font: inherit; width: 100%; min-height: 44p
 .error, .warn { background: var(--warn-bg); color: var(--warn-fg); border-left: 6px solid var(--warn-fg); padding: .6rem .9rem; }
 .note { color: var(--muted); font-style: italic; }
 .actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+/* 단추 옆 링크("다른 파일 변환하기")도 누르는 자리를 44px 이상으로 */
+.actions a { min-height: 44px; display: inline-flex; align-items: center; }
 
 .toc ol { padding-left: 1.5rem; }
 .item { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; margin: 1rem 0; }

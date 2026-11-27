@@ -63,8 +63,9 @@ export function DataTable({ caption, regionLabel, rows, rowHeader, emptyHeaderTe
             <tr key={rowIndex}>
               {row.map((cell, index) =>
                 index === 0 && rowHeader ? (
+                  // 빈 행 머리글도 열 머리글처럼 "(빈칸)"으로 채운다 (비어 있으면 스크린리더가 그 행에서 아무 말도 하지 않는다)
                   <th key={index} scope="row">
-                    {cell}
+                    {cell || "(빈칸)"}
                   </th>
                 ) : (
                   <td key={index}>{cell}</td>

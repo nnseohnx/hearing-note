@@ -2339,3 +2339,63 @@ def test_stacked_scripts_are_not_joined_wrongly():
                          _ch("j", 140, 306, 14)]) == "x_{i}+y_{j}"
     # 분수 바로 뒤의 위첨자 하나: 본 줄 글자 크기(big)로 재면 위첨자다 (그 덩이의 가장 큰 글자를 본 글자로 보지 않게)
     assert _script_join([_ch("2", 100, 294, 14)], mid=300, big=20) == "^{2}"
+
+
+def test_drawn_bars_in_table_header_become_absolute_value(tmp_path):
+    """머리글 칸 안에 선 하나씩으로 그린 절댓값 막대를 '|'로 되살리고, 첨자를 본 글자 뒤에 둔다.
+    (수치해석 6장의 반복 계산표 머리글 |ε_a| (%) 가 'ε a (%)', |ε_t| (%) 가 'tε (%)' 로 뽑혔다)
+    막대가 없는 칸과 몸통 칸은 예전처럼 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _grid_table(page, [["i", "", "x"], ["0", "100.000", "0.5"], ["1", "76.322", "0.6"], ["2", "35.135", "0.7"]])
+    # 가운데 칸(300~450, 130~166): | ε_t | (%)
+    page.insert_text((320, 154), "ε", fontsize=16, fontname=KOREAN)
+    page.insert_text((329, 158), "t", fontsize=10, fontname=KOREAN)
+    page.insert_text((345, 154), "(%)", fontsize=14, fontname="Times-Roman")
+    for x in (316, 336):
+        page.draw_line((x, 138), (x, 160), color=(0, 0, 0), width=0.9)
+    rows = extract(_save(doc, tmp_path))[0].tables[0].rows
+    assert rows[0] == ["i", "|εt| (%)", "x"]
+    assert rows[1] == ["0", "100.000", "0.5"]
+
+
+def _spaceless_line(page, words, y, size=24, gap=0.37):
+    """빈칸 글자 없이 낱말을 자리로만 띄워 쓴 줄 (iPhone으로 저장한 PDF 모양: 낱말 사이 틈이 글자 크기의 35~39%)"""
+    font, x = pymupdf.Font(KOREAN), 60
+    tw = pymupdf.TextWriter(page.rect)
+    for w in words:
+        tw.append((x, y), w, font=font, fontsize=size)
+        x += font.text_length(w, fontsize=size) + gap * size
+    tw.write_text(page)
+
+
+def test_spaces_are_restored_where_words_are_only_set_apart(tmp_path):
+    """빈칸 글자 없이 낱말을 자리로만 띄운 한글 줄은 띄어쓰기를 되살린다. 쪽 제목·쪽 글 모두.
+    (DX 3 자료의 '운동부터운동화까지데이터로고객경험을통합하다'). 원래 빈칸이 있는 쪽은 그대로 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _spaceless_line(page, ["운동부터", "운동화까지", "데이터로", "통합하다"], 60, size=28)
+    _spaceless_line(page, ["스포츠", "신발,", "의류를", "판매함"], 140)
+    page = doc.new_page(width=960, height=540)
+    page.insert_text((60, 60), "보통 쪽의 제목", fontsize=28, fontname=KOREAN)
+    pages = extract(_save(doc, tmp_path))
+    assert pages[0].title == "운동부터 운동화까지 데이터로 통합하다"
+    assert "스포츠 신발, 의류를 판매함" in pages[0].text
+    assert pages[1].title == "보통 쪽의 제목"
+
+
+def _bar_cell_table(page, header_cell_text, bars):
+    _grid_table(page, [["i", "", "x"], ["0", "100.000", "0.5"], ["1", "76.322", "0.6"]])
+    for x, text, size in header_cell_text:
+        page.insert_text((x, 154), text, fontsize=size, fontname=KOREAN)
+    for x in bars:
+        page.draw_line((x, 138), (x, 160), color=(0, 0, 0), width=0.9)
+
+
+def test_short_rules_without_text_between_are_not_bars(tmp_path):
+    """칸 안의 짧은 세로선 두 개 사이에 글자가 없으면 절댓값 막대로 보지 않는다 (구분선 등). 칸은 예전처럼 읽는다."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=960, height=540)
+    _bar_cell_table(page, [(310, "평균", 12), (400, "최대", 12)], (360, 380))
+    rows = extract(_save(doc, tmp_path))[0].tables[0].rows
+    assert rows[0][1] == "평균 최대" and "|" not in rows[0][1]

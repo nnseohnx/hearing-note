@@ -9,8 +9,9 @@ let stopCurrent: (() => void) | null = null;
  * "이 설명 소리로 듣기" 단추.
  * 사용자가 위쪽 설정에서 "읽어주기 버튼 보이기"를 켰을 때만 나타나고, 눌렀을 때만 소리를 낸다.
  * (앱이 스스로 소리를 내면 스크린리더의 목소리와 겹치기 때문)
+ * label 을 주면 쉴 때 그 글자를 쓴다 (예: "표 1 전체 듣기").
  */
-export function SpeakButton({ text }: { text: string }) {
+export function SpeakButton({ text, label = "이 설명 소리로 듣기" }: { text: string; label?: string }) {
   const { speechOn, canSpeak } = useSettings();
   const [speaking, setSpeaking] = useState(false);
 
@@ -52,7 +53,7 @@ export function SpeakButton({ text }: { text: string }) {
 
   return (
     <button type="button" className="speak" onClick={handleClick}>
-      {speaking ? "멈추기" : "이 설명 소리로 듣기"}
+      {speaking ? "멈추기" : label}
     </button>
   );
 }

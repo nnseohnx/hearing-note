@@ -147,6 +147,14 @@ export function FigureItem({ figure, lecture, pageNumber, reportTo = "" }: Figur
         )}
       </details>
 
+      {/* 상세 설명을 펼치지 않고도 값 한 줄씩 전체를 한 번에 듣기 (읽어주기를 켰을 때만 보인다) */}
+      {valueLines.length > 0 && (
+        <SpeakButton
+          text={`그림 ${figure.no}의 값. ${valueLines.join(". ")}`}
+          label={`그림 ${figure.no} 값 전체 듣기`}
+        />
+      )}
+
       {/* 값 표의 숫자를 음 높이로 들려준다. 추세를 귀로 느끼게 (AI를 부르지 않음) */}
       {hasValues && !isTable && <GraphSound rows={figure.data} label={`그림 ${figure.no}`} />}
 
