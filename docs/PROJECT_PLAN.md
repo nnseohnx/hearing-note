@@ -99,7 +99,7 @@
 [사용자] 자신의 스크린리더로 열람 / HTML 다운로드
 ```
 
-코드와의 대응: 1 → `pdf_extract.py`, 2 → `pipeline.py`, 3-1 → `figure_describe.py`, 3-2 → `table_describe.py`(글자가 살아 있는 표, 이미지 표는 `figure_describe.py`), 3-3 → `math_describe.py`(규칙 사전·MathML) + `math_context.py`(뜻이 갈리는 기호를 Claude가 후보 중에서 고름), 4 → `verify.py` + `pipeline._check_figure`(1~4는 `core/app/services/` 안), 5 → `frontend/`(화면) + `backend/`(연결 서버) + `core/app/services/export_html.py`·`core/app/templates/`(내려받기용 HTML). 평가·비교 도구는 `core/app/tools/`(`run_testset`, `eval_tables`, `eval_aihub`, `review_run`, `context_compare`, `make_samples`)
+코드와의 대응: 1 → `pdf_extract.py`(부품은 `pdf/` 폴더에 역할별로), 2 → `pipeline.py`, 3-1 → `figure_describe.py`, 3-2 → `table_describe.py`(글자가 살아 있는 표, 이미지 표는 `figure_describe.py`), 3-3 → `math_describe.py`(규칙 사전·MathML) + `math_context.py`(뜻이 갈리는 기호를 Claude가 후보 중에서 고름), 4 → `verify.py` + `pipeline._check_figure`(1~4는 `core/app/services/` 안), 5 → `frontend/`(화면) + `backend/`(연결 서버) + `core/app/services/export_html.py`·`core/app/templates/`(내려받기용 HTML). 평가·비교 도구는 `core/app/tools/`(`run_testset`, `eval_tables`, `eval_aihub`, `review_run`, `context_compare`, `make_samples`)
 
 ## 6. 활용 데이터
 
