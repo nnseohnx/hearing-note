@@ -9,7 +9,9 @@ import math
 
 import pymupdf
 import pytest
-from app.services.pdf_extract import Line, _bullet_kind, _drawn_parens, _lines_with_scripts, _trim_table, extract
+from app.services.pdf_extract import extract
+from app.services.pdf.formula_lines import Line, _bullet_kind, _drawn_parens, _lines_with_scripts
+from app.services.pdf.tables import _trim_table
 
 KOREAN = "korea"   # pymupdf 내장 한글 글꼴 이름
 
@@ -1307,7 +1309,7 @@ def test_many_small_shapes_next_to_chart_keep_legend_search_quick(tmp_path):
     (이런 쪽은 PyMuPDF의 표 찾기·도형 묶기 자체가 수십 초 걸려서, extract() 전체가 아니라 범례 찾기만 잰다.
     extract() 전체 속도는 11절 test_page_with_thousands_of_isolated_dots_is_quick 에서 본다)"""
     import time
-    from app.services.pdf_extract import _with_legends
+    from app.services.pdf.figures import _with_legends
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     _two_line_chart(page)
@@ -1612,7 +1614,7 @@ def _random_shapes(page, seed):
 @pytest.mark.parametrize("seed", range(12))
 def test_own_drawing_clusters_match_pymupdf(tmp_path, seed):
     """PyMuPDF cluster_drawings()를 빠르게 다시 쓴 _cluster_drawings()는 결과(묶음 영역과 순서)가 똑같아야 한다."""
-    from app.services.pdf_extract import _cluster_drawings
+    from app.services.pdf.figures import _cluster_drawings
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     _random_shapes(page, seed)
@@ -1686,7 +1688,7 @@ def test_page_characters_are_read_once_for_formulas(tmp_path, monkeypatch):
     """수식 찾기는 쪽의 글자 정보(rawdict)를 한 번만 읽는다. (줄 읽기·분수 묶기·글자 줄 모으기가 따로 읽어 쪽마다 2~3번
     읽던 것. 75쪽 강의자료에서 전체 시간의 절반 넘게 이것이었다) 결과는 그대로.
     (PyMuPDF의 find_tables()도 자기 설정으로 따로 한 번 읽는데, 그것은 PyMuPDF 안이라 여기서 세지 않는다)"""
-    from app.services.pdf_extract import _formulas
+    from app.services.pdf.formulas import _formulas
     doc = pymupdf.open()
     _editor_fraction_line(doc.new_page(width=960, height=540))   # 분수선이 있어 분수 묶기도 글자를 본다
     page = pymupdf.open(_save(doc, tmp_path))[0]
@@ -1743,7 +1745,7 @@ def test_table_drawn_cell_by_cell_is_quick(tmp_path):
     """칸마다 따로 네모를 그린 큰 표(오피스 내보내기)에서 도식인지 보는 데 오래 걸리지 않는다. (상자끼리 견주기가 칸 수의 제곱:
     천 칸이면 몇 초). 쪽 전체가 아니라 도식 판단만 잰다. (칸마다 글자를 따로 읽는 _cell_text 가 이런 쪽에서 몇 초 걸리는 것은 예전부터)"""
     import time
-    from app.services.pdf_extract import _is_diagram
+    from app.services.pdf.tables import _is_diagram
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     sh = page.new_shape()
@@ -1810,7 +1812,7 @@ def test_table_with_shaded_bands_and_segment_borders_stays_table(tmp_path):
 def test_two_line_box_text_stays_together():
     """흐름도 마름모(도형) 안의 두 줄('찾는 값과' + '같은가?')은 한 덩이로 읽는다.
     옆 상자의 '찾음: 끝'처럼 높이만 비슷한 글자가 두 줄 사이에 끼어들지 않고, 멀리 떨어진 것은 ' · '로 잇는다."""
-    from app.services.pdf_extract import _inner_text
+    from app.services.pdf.figures import _inner_text
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     diamond = pymupdf.Rect(40, 235, 200, 315)
@@ -1827,7 +1829,7 @@ def test_two_line_box_text_stays_together():
 def test_column_text_is_read_row_by_row():
     """칸을 맞춰 적은 글(MATLAB 출력표처럼)은 행마다 읽는다. 위아래로 붙은 같은 열의 칸을 한 덩이로 묶지 않는다.
     (수치해석 28쪽: 열마다 묶으면 '1 0.5 -0.999023 initial' 같은 행이 흩어진다)"""
-    from app.services.pdf_extract import _inner_text
+    from app.services.pdf.figures import _inner_text
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     page.draw_rect(pymupdf.Rect(40, 80, 600, 200), color=(0, 0, 0))   # 표를 두른 상자 (줄이 많아 한 덩이로 묶지 않음)
@@ -1980,7 +1982,7 @@ def test_two_thin_bars_without_text_between_are_not_inserted(tmp_path):
     ("a_{)}", "a_{)}"),                                # 첨자가 괄호뿐이면 건드리지 않는다
 ])
 def test_unmatched_closer_moves_out_of_script(text, expected):
-    from app.services.pdf_extract import _closers_out
+    from app.services.pdf.formula_lines import _closers_out
     assert _closers_out(text) == expected
 
 
@@ -2060,7 +2062,7 @@ class _FakePage:
 ])
 def test_broken_glyph_runs_are_found(chars, expected):
     """서로 다른 글자 모양이 같은 글자로 이어져 뽑힌 덩이를 찾는다. 원래 글자는 지어내지 않고 알리기만 한다."""
-    from app.services.pdf_extract import _broken_glyphs
+    from app.services.pdf.formulas import _broken_glyphs
     assert _broken_glyphs(_FakePage(chars)) == expected
 
 
@@ -2138,7 +2140,7 @@ def test_colored_value_labels_are_grouped_by_color(tmp_path):
 
 def test_one_colored_series_is_not_grouped(tmp_path):
     """색 있는 값 글자가 한 가지 색뿐이면(막대 하나짜리 그래프) 묶지 않고 지금처럼 읽는다."""
-    from app.services.pdf_extract import _colored_labels
+    from app.services.pdf.figures import _colored_labels
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     for i, v in enumerate(("48", "35", "22")):
@@ -2151,12 +2153,12 @@ def test_one_colored_series_is_not_grouped(tmp_path):
 # 보내 준 수학 강의 PDF(PowerPoint 수식)의 Chebyshev 부등식 P(|X − 𝔼[X]| ≥ a) ≤ Var(X)/a² 가 '확인 필요' 조각으로만 나오던 것을 고친다.
 
 def _ch(c, x, cy, size=20.0):
-    from app.services.pdf_extract import _Char
+    from app.services.pdf.formula_lines import _Char
     return _Char(pymupdf.Rect(x, cy - 0.45 * size, x + 0.5 * size, cy + 0.45 * size), c, size)
 
 
 def test_script_join_wraps_small_raised_and_lowered_letters():
-    from app.services.pdf_extract import _script_join
+    from app.services.pdf.formula_lines import _script_join
     assert _script_join([_ch("a", 100, 300), _ch("2", 110, 295, 14)]) == "a^{2}"
     assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14)]) == "x_{i}"
     assert _script_join([_ch("a", 100, 300), _ch("b", 112, 300)]) == "ab"
@@ -2182,7 +2184,7 @@ def test_fraction_with_squared_denominator_is_rebuilt(tmp_path):
 
 def test_too_tall_glyph_box_is_rebuilt_from_baseline():
     """글자 크기의 몇 배나 되는 상자(Cambria Math)는 바닥선에서 글자 크기만큼으로 다시 잡고, 보통 상자는 그대로 둔다."""
-    from app.services.pdf_extract import _glyph_rect
+    from app.services.pdf.formula_lines import _glyph_rect
     tall = _glyph_rect({"bbox": (100, 168, 112, 279), "origin": (100, 230)}, 20)
     assert (tall.y0, tall.y1) == (215, 234)
     assert tuple(_glyph_rect({"bbox": (100, 214, 112, 236), "origin": (100, 230)}, 20)) == (100, 214, 112, 236)
@@ -2190,7 +2192,7 @@ def test_too_tall_glyph_box_is_rebuilt_from_baseline():
 
 def test_sentence_words_stop_a_formula_but_function_names_do_not():
     """'For any positive r' 같은 영어 낱말(세 글자 이상)은 식의 경계지만, log·Var 같은 이름과 대문자 낱말(FAIL)은 식이다."""
-    from app.services.pdf_extract import _sentence_word_chars
+    from app.services.pdf.formulas import _sentence_word_chars
     chars, x = [], 100.0
     for word in ("any", "r", "log", "FAIL", "dN"):
         for c in word:
@@ -2204,7 +2206,7 @@ def test_sentence_words_stop_a_formula_but_function_names_do_not():
 def test_split_line_after_drawn_bracket_is_joined():
     """같은 바닥선에서 바로 이어지는 줄은 한 줄로 잇는다. (도형 괄호 뒤의 위첨자에서 줄이 끊기던 것)
     빈칸 조각이 올라간 자리에 있어도 기준으로 삼지 않는다. 떨어진 줄과 바닥선이 다른 줄은 잇지 않는다."""
-    from app.services.pdf_extract import _joined_lines
+    from app.services.pdf.formula_lines import _joined_lines
 
     def line(x0, x1, spans):
         return {"dir": (1, 0), "bbox": (x0, 190, x1, 220),
@@ -2219,7 +2221,7 @@ def test_split_line_after_drawn_bracket_is_joined():
 
 def test_small_raised_span_is_superscript_without_the_flag():
     """위첨자 표시(flag)가 없어도 기준 조각보다 작고 바닥선이 올라간 조각은 위첨자다. ('𝔼[X²]'가 'X 2'로 읽히던 것)"""
-    from app.services.pdf_extract import _is_superscript
+    from app.services.pdf.formula_lines import _is_superscript
     ref = {"size": 20, "origin": (0, 212.3), "flags": 4}
     assert _is_superscript({"size": 14.6, "origin": (0, 205.0), "flags": 4}, ref, True, False)
     assert not _is_superscript({"size": 20, "origin": (0, 212.3), "flags": 4}, ref, True, False)
@@ -2254,7 +2256,7 @@ def test_drawn_radical_is_restored(tmp_path):
 
 def test_mismapped_big_sum_glyph_is_read_as_sum():
     """수식 글꼴이 큰 ∑ 에 싱할라 문자 '෍'(U+0DCD)를 적어 둔 것은 ∑ 로 읽는다."""
-    from app.services.pdf_extract import MISMAPPED
+    from app.services.pdf.formula_lines import MISMAPPED
     assert MISMAPPED["෍"] == "∑"
 
 
@@ -2315,7 +2317,7 @@ def test_drawn_braces_are_restored(tmp_path):
 
 def test_similar_series_colors_are_not_merged(tmp_path):
     """이름이 같은 비슷한 색(남색·파란색)의 두 계열은 섞지 않고 '파란색 1', '파란색 2'로 가른다."""
-    from app.services.pdf_extract import _colored_labels
+    from app.services.pdf.figures import _colored_labels
     doc = pymupdf.open()
     page = doc.new_page(width=960, height=540)
     for i, (v, w) in enumerate((("10", "70"), ("20", "80"))):
@@ -2331,7 +2333,7 @@ def test_similar_series_colors_are_not_merged(tmp_path):
 def test_stacked_scripts_are_not_joined_wrongly():
     """위아래로 겹쳐 쓴 첨자(E_{t,i}² 가 'E t 2 ,i' 순서로 뽑힌 것)는 묶지 않는다. 이으면 겹아래첨자가 되어 t 가 빠진 채 읽혔다.
     (수치해석 15쪽, 2026-11-23 리뷰) 흔한 x_i² (아래 다음 위)와 본 글자를 사이에 둔 첨자는 그대로 묶는다."""
-    from app.services.pdf_extract import _script_join
+    from app.services.pdf.formula_lines import _script_join
     e_t2i = [_ch("E", 100, 300), _ch("t", 112, 306, 14), _ch("2", 118, 294, 14), _ch(",", 124, 306, 14), _ch("i", 128, 306, 14)]
     assert _script_join(e_t2i) is None
     assert _script_join([_ch("x", 100, 300), _ch("i", 110, 306, 14), _ch("2", 116, 294, 14)]) == "x_{i}^{2}"

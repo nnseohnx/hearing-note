@@ -43,7 +43,15 @@ app/
   routers/                    주소만 정의 (convert.py, dataset.py)
   schemas/                    요청·응답 모양 (Pydantic)
   services/                   실제 일을 하는 곳
-    pdf_extract.py              PDF에서 표·그림·글자 뽑기
+    pdf_extract.py              PDF에서 표·그림·글자 뽑기: 쪽마다 아래 부품을 차례로 부르는 extract()
+    pdf/                        pdf_extract.py가 쓰는 부품 (역할별로 나눔)
+      models.py                   뽑은 결과의 모양 (Page, Table, Figure, Formula)
+      page_text.py                글 줄 읽기, 띄어쓰기 되살리기, 머리말·꼬리말, 쪽 제목
+      tables.py                   표 찾기, 칸 글자 읽기, 차트·도식 가르기, 색칠한 바둑판 표
+      figures.py                  그림 찾기·거르기, 범례·축 눈금 합치기, 그림 속 글자, PNG로 자르기
+      formula_lines.py            수식 글줄의 바탕: 위·아래첨자, 도형으로 그린 괄호·근호, 글자 위치
+      formulas.py                 수식 찾기: 분수 다시 묶기, 낱글자 줄 모으기, 수식 이름, 깨진 글꼴 알림
+      geometry.py, common.py      영역 거리·겹침 계산, 함께 쓰는 기준값
     table_describe.py           표 요약·문장 만들기 (AI 없음)
     math_describe.py            수식 → 한국어 읽기 + MathML, 뜻이 갈리는 자리의 후보 (AI 없음)
     math_context.py             뜻이 갈리는 자리를 쪽 글을 보고 후보 중에서 고르기 (Claude API / 키가 없으면 기본 읽기)

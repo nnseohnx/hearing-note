@@ -160,7 +160,7 @@ flowchart LR
 
 | 단계 | 하는 일 | 코드 (`core/app/services/`) |
 |---|---|---|
-| 1. 파싱 | 쪽마다 글, 그림·표·수식 영역을 찾고 읽기 순서를 정함 | `pdf_extract.py` |
+| 1. 파싱 | 쪽마다 글, 그림·표·수식 영역을 찾고 읽기 순서를 정함 | `pdf_extract.py`(부품은 `pdf/`의 `page_text`·`tables`·`figures`·`formulas` 등) |
 | 2. 나누기 | 요소별로 일을 나누고, 그림마다 앞뒤 쪽 글·캡션·강의 제목을 "맥락"으로 묶음 | `pipeline.py` |
 | 3-1. 그림 | 그림 종류 판단 → 한 줄 요약·자세한 설명·값 표·근거 문장 (Claude) | `figure_describe.py` |
 | 3-2. 표 | 머리글 판정 → 요약 → 한 줄씩 문장 (AI 없이 규칙으로) | `table_describe.py` |
