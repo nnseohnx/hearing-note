@@ -1250,7 +1250,7 @@ def describe(src: str, picks: dict[int, int] | None = None) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 7. 글 한 줄에서 수식 찾기 (pdf_extract.py 에서 사용)
+# 7. 글 한 줄에서 수식 찾기 (pdf/formulas.py 에서 사용)
 # ---------------------------------------------------------------------------
 _INLINE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]")
 _LATEX_CMD = re.compile(r"\\(frac|dfrac|sqrt|sum|int|prod|lim|cdot|times|leq|geq|neq|infty|partial"
@@ -1267,7 +1267,7 @@ _UNIT_ONLY = re.compile(r"[\d.,\s]*(?:[kcmμµn]?m|kg|g|m?s|m?L|k?Hz|°C)(?:²|�
 _SCALE_ONLY = re.compile(r"10(?:[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+|\^\{?[-−]?\d+\}?)")             # 축 배율: "× 10³"
 _FUNC_NAMES = ({n for n, v in SYMBOLS.items() if n.isalpha() and n.islower() and len(n) >= 3 and n.isascii()}
                | {w.lower() for w in OPERATOR_WORDS})   # 영어 문장으로 보지 않을 함수 이름
-FUNC_NAMES = _FUNC_NAMES   # pdf_extract 가 분수 식 옆 영어 낱말을 가를 때도 쓴다
+FUNC_NAMES = _FUNC_NAMES   # pdf/formulas.py 가 분수 식 옆 영어 낱말을 가를 때도 쓴다
 
 
 # 줄 앞 번호표: 1) a) 가) iv) Step 1). 뒤에 빈칸이 오고 그다음이 관계 기호가 아니어야 한다

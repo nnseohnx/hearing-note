@@ -69,7 +69,6 @@ import pymupdf
 # formula_lines·formulas: 수식, geometry: 영역 계산, common: 함께 쓰는 기준값). 여기서는 쪽마다 차례로 부르기만 한다.
 from .pdf.models import (
     Figure,
-    Formula,
     Page,
     Table,
 )
