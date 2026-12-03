@@ -48,6 +48,7 @@ app/
     math_describe.py            수식 → 한국어 읽기 + MathML, 뜻이 갈리는 자리의 후보 (AI 없음)
     math_context.py             뜻이 갈리는 자리를 쪽 글을 보고 후보 중에서 고르기 (Claude API / 키가 없으면 기본 읽기)
     figure_describe.py          그래프 설명 (Claude API / 키가 없으면 기본 안내)
+    glossary.py                 용어 읽기 도우미: 약어·그리스 문자의 읽는 법과 뜻 (사전, 사전에 없는 약어만 Claude API / 키가 없으면 글자 읽기)
     verify.py                   원본에 없는 숫자 "확인 필요"
     pipeline.py                 전체 연결
     export_html.py              내려받기용 접근성 HTML 만들기

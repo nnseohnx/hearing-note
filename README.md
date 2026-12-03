@@ -148,7 +148,7 @@ flowchart LR
     U["사용자<br/>(스크린리더)"] -->|PDF 올리기| F["Frontend<br/>React · 5173"]
     F -->|"/api/tools/hearing-note/..."| B["Backend<br/>Spring Boot · 8080"]
     B -->|"/v1/..."| C["Core<br/>FastAPI · 8000"]
-    C -. 선택: 그림 설명·수식 뜻 고르기 .-> A["Claude API"]
+    C -. 선택: 그림 설명·수식 뜻 고르기·용어 뜻 .-> A["Claude API"]
     C -->|결과 HTML| O[("core/output/")]
 ```
 
@@ -166,6 +166,7 @@ flowchart LR
 | 3-2. 표 | 머리글 판정 → 요약 → 한 줄씩 문장 (AI 없이 규칙으로) | `table_describe.py` |
 | 3-3. 수식 | LaTeX 정리 → MathML + 한국어 읽기 (규칙 사전), 뜻이 갈리는 기호만 Claude가 후보 중에서 고름 | `math_describe.py`, `math_context.py` |
 | 4. 검증 | 설명 속 숫자와 근거 문장을 원본 글자와 대조, 맞지 않으면 "확인 필요" | `verify.py` |
+| 3-4. 용어 | 스크린리더가 잘못 읽기 쉬운 약어·그리스 문자를 모아 읽는 법과 뜻 붙이기 (사전, 사전에 없는 약어만 Claude) | `glossary.py` |
 | 5. 조립 | 화면용 JSON과 내려받기용 접근성 HTML 만들기 | `export_html.py`, `core/app/templates/` |
 
 수식 읽기 규칙은 [docs/수식_읽기_규칙.md](docs/수식_읽기_규칙.md)에 정리했습니다.
@@ -251,7 +252,7 @@ npm run dev
 
 | 축 | 명령 (각 폴더에서) | 무엇을 보나 |
 |---|---|---|
-| Core | `py -3.11 -m poetry run pytest` | PDF 파싱, 표 요약, 수식 읽기, 숫자 검증, 구조 규칙 등 자동 테스트 1,447개(2026-11-26 기준). Claude는 가짜 응답으로 대신해 실제 호출·요금이 없습니다 |
+| Core | `py -3.11 -m poetry run pytest` | PDF 파싱, 표 요약, 수식 읽기, 숫자 검증, 구조 규칙 등 자동 테스트 1,556개(2026-12-03 기준). Claude는 가짜 응답으로 대신해 실제 호출·요금이 없습니다 |
 | Frontend | `npm run build`, `npm run lint`, `npm test` | 타입 검사와 빌드, 접근성 규칙(`jsx-a11y`) 포함 lint, 화면 규칙 회귀 시험(`tests/`) |
 | Backend | `.\gradlew.bat clean build` | 빌드와 테스트 |
 
@@ -278,7 +279,7 @@ npm run dev
 
 | 변수명 | 설명 | 예시 형식 |
 |--------|------|-----------|
-| `ANTHROPIC_API_KEY` | (Core) Claude로 그림 설명을 만들고, 수식에서 뜻이 여러 가지인 기호의 뜻을 고를 때 쓰는 키 | `sk-ant-` 로 시작하는 글자 |
+| `ANTHROPIC_API_KEY` | (Core) Claude로 그림 설명을 만들고, 수식에서 뜻이 여러 가지인 기호의 뜻을 고르고, 사전에 없는 약어의 뜻을 붙일 때 쓰는 키 | `sk-ant-` 로 시작하는 글자 |
 | `CLAUDE_MODEL` | (Core) 사용할 Claude 모델 이름. 없으면 `claude-haiku-5-5` | 모델 이름 |
 | `HEARING_NOTE_OUTPUT_DIR` | (Core) 내려받기용 결과 HTML을 저장할 폴더. 없으면 `core/output` | 폴더 경로 |
 | `HEARING_NOTE_MAX_UPLOAD_MB` | (Core) 올릴 수 있는 PDF 최대 크기(MB). 없으면 250 | 숫자 |
@@ -305,9 +306,10 @@ npm run dev
 ## 5. 외부 의존성
 
 - **DB:** 없음. 변환 결과 HTML만 `core/output/` 폴더에 파일로 저장하고, 하루가 지난 결과는 다음 변환 때 지웁니다. 올린 원본 PDF는 변환이 끝나면 바로 지웁니다.
-- **Core/API:** 그림 설명을 만들 때와, 수식에서 뜻이 여러 가지인 기호의 뜻을 고를 때만 외부 AI API를 부릅니다(Anthropic의 Claude API, 선택).
+- **Core/API:** 그림 설명을 만들 때, 수식에서 뜻이 여러 가지인 기호의 뜻을 고를 때, 용어 사전에 없는 약어의 뜻을 붙일 때만 외부 AI API를 부릅니다(Anthropic의 Claude API, 선택).
   그림은 서로 다른 그림마다 한 번(그림, 캡션, 그 쪽과 앞뒤 쪽의 글. 같은 원본 그림을 다시 쓴 그림이면 처음 그림의 설명도) 보내고,
-  똑같은 그림이 다시 나오면 부르지 않습니다. 수식은 그런 기호가 있는 쪽마다 한 번(그 쪽의 글) 보냅니다. 키가 없으면 부르지 않습니다.
+  똑같은 그림이 다시 나오면 부르지 않습니다. 수식은 그런 기호가 있는 쪽마다 한 번(그 쪽의 글) 보냅니다.
+  용어는 사전에 없는 약어가 있을 때만 강의 하나에 한 번(강의 제목과 그 약어가 나온 줄, 약어마다 최대 두 줄) 보냅니다. 키가 없으면 부르지 않습니다.
 - **기타:** PDF를 읽는 데 PyMuPDF를 씁니다. PyMuPDF는 AGPL 라이선스이므로 서비스에 넣어도 되는지 **확인 필요**입니다.
 
 주요 라이브러리
@@ -333,7 +335,7 @@ npm run dev
 ## 7. 개인정보와 자료 처리
 
 - **자체 회원가입과 DB가 없습니다.** 올린 PDF는 변환이 끝나면 바로 지우고, 결과 HTML은 하루 뒤 지웁니다.
-- **AI 키를 넣었을 때만** 그림 이미지와 앞뒤 쪽의 글(수식은 그 쪽의 글)이 Claude API로 전송됩니다. 키가 없으면 밖으로 보내는 것이 없습니다.
+- **AI 키를 넣었을 때만** 그림 이미지와 앞뒤 쪽의 글(수식은 그 쪽의 글, 용어는 사전에 없는 약어가 나온 줄)이 Claude API로 전송됩니다. 키가 없으면 밖으로 보내는 것이 없습니다.
 - 서버 기록(로그)에는 API 키와 강의자료 원문을 남기지 않도록 만들었습니다.
 - 강의자료는 저작권이 있을 수 있으므로 본인 학습 용도로만 쓰고, 변환 결과를 다시 배포하지 마세요.
 - AI Hub 데이터는 이용 약관상 원본을 재배포할 수 없습니다. 각자 신청해서 내려받아 씁니다([data/README.md](data/README.md)).
@@ -362,7 +364,7 @@ core/                       PDF 분석과 설명 (FastAPI)
   app/tools/                  평가 · 비교 · 일괄 실행 도구
   tests/                      자동 테스트
 data/                       테스트 강의자료 · 정답표 · 평가 결과 (data/README.md 참고)
-docs/                       수행 계획, 주차별 체크리스트, 수식 읽기 규칙
+docs/                       수행 계획, 주차별 체크리스트, 수식 읽기 규칙, 스크린리더 점검표
 samples/                    예시 PDF (강의예시/: 연습용 강의자료 + 정답 목록표)
 ```
 
@@ -374,6 +376,7 @@ samples/                    예시 PDF (강의예시/: 연습용 강의자료 + 
 |---|---|
 | [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) | 배경과 근거, 기능, 시스템 구성, 일정·WBS, 목표, 위험 대응, 구현 상태, 참고 문헌 |
 | [docs/수식_읽기_규칙.md](docs/수식_읽기_규칙.md) | 수식을 한국어로 읽는 규칙과 뜻이 갈리는 기호의 후보 |
+| [docs/스크린리더_점검표.md](docs/스크린리더_점검표.md) | NVDA·센스리더·VoiceOver로 결과 화면을 들으며 항목별로 확인하는 표 |
 | [docs/1주차_체크리스트.md](docs/1주차_체크리스트.md) | 주차별 할 일 (담당은 고정하지 않고 체크리스트를 따름) |
 | [API_SPEC.md](API_SPEC.md) | 엔드포인트, 요청·응답 모양, Core 연동 |
 | [ENV.template.md](ENV.template.md) | 환경 변수 전체 |
